@@ -1,0 +1,65 @@
+# Arquitectura de NanoOS
+
+NanoOS distingue mecanismo (kernel) de política y presentación (programas). El objetivo es que un usuario pueda seguir el flujo completo desde el primer byte ejecutado hasta una aplicación gráfica, sin sacrificar la protección básica.
+
+## Arquitectura futura (no implementada aún)
+
+```mermaid
+flowchart TD
+    A["Aplicaciones EL0"] --> L["libnano"]
+    A --> D["Escritorio EL0: ventanas y composición"]
+    L --> S["ABI: SVC 0"]
+    D --> S
+    subgraph K["Kernel EL1"]
+        S --> P["Procesos / scheduler"]
+        S --> M["Memoria física y virtual"]
+        S --> I["IPC y objetos compartidos"]
+        S --> F["VFS"]
+        P --> E["Excepciones y temporizador"]
+        F --> R["Drivers"]
+        E --> R
+    end
+    R --> H["CPU / RAM / MMIO / dispositivos"]
+    M --> H
+```
+
+## Principios
+
+1. Un kernel monolítico, modular por archivos; llamadas de función internas directas.
+2. Mantener servicios y UI no privilegiados cuando sea posible; sin escritorio dentro del núcleo.
+3. Proteger espacios de direcciones: EL0 para aplicaciones, EL1 para el núcleo; no exponer MMIO a aplicaciones sin autorización.
+4. Sin POSIX completo por defecto. ABI pequeña basada en descriptores, memoria y mensajes.
+5. Evitar asignación dinámica en caminos críticos; estructuras con límites explícitos y errores por agotamiento.
+6. Primero un único CPU y un perfil de hardware; ampliar solo después de medir.
+7. No confundir mínimo tamaño con rendimiento. Medir bytes cargados, memoria, arranque e IPC.
+
+## Diferencias de ARM respecto a x86
+
+| Concepto | x86-64 | AArch64 |
+|---|---|---|
+| Privilegio kernel/usuario | Ring 0/3 | EL1/EL0 |
+| Llamada al sistema | SYSCALL | SVC mediante vectores de excepción |
+| Retorno de excepción | SYSRET o IRET | ERET |
+| Tabla de excepciones | IDT | VBAR_EL1 y tabla de vectores |
+| Directorio de traducción | CR3 | TTBR0_EL1 / TTBR1_EL1 |
+| Memoria | Tablas de páginas | Tablas de traducción, TCR/MAIR/SCTLR |
+| Controlador de interrupciones | PIC / APIC | GIC (perfil QEMU inicialmente v2) |
+| Espera CPU | HLT | WFI / WFE |
+
+Los registros y mecanismos de la tabla son conceptos de diseño, no declaraciones de funcionalidad presente.
+
+## Memoria futura
+
+- Asignador físico con una página de 4096 bytes y bitmap.
+- Reservar DTB, código, datos, pilas, MMIO y todas las zonas no utilizables antes de liberar páginas.
+- Espacios virtuales separados mediante tablas de traducción; marcar datos NX y código de solo lectura.
+- Validar todo puntero de usuario y longitud antes de copiar o compartir datos.
+- Cambiar de contexto preservando registros de acuerdo con AAPCS64 y la ABI propia; gestionar estado FP/SIMD cuando exista multitarea.
+
+## ABI propuesta (a revisar antes de implementar)
+
+15 operaciones iniciales: exit, spawn, yield, sleep, wait, map, unmap, open, close, read, write, send, recv, share, info. Propuesta: SVC #0, identificador en x8, argumentos x0–x5, resultado x0, errores documentados. No está congelada; validar permisos, semántica y ciclo de vida de descriptores antes de programarla.
+
+## Rendimiento
+
+Las primeras mediciones distinguirán tamaño ELF, suma de `p_filesz`, suma de `p_memsz`, páginas físicas usadas y latencia. El arranque del kernel no incluye el tiempo del host, firmware o emulador. No hay cifras verificadas hasta que las pruebas se ejecuten.

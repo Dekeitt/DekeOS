@@ -1,0 +1,30 @@
+# Hoja de ruta
+
+Cada fase deberá pasar su prueba antes de marcarse como terminada. «Implementado» no significa «verificado».
+
+| Hito | Criterio de aceptación | Estado inicial |
+|---|---|---|
+| 01 Arranque | ELF válido, EL1, BSS a cero y UART transmite marcador | Implementado, test pendiente |
+| 02 CPU | Tabla VBAR_EL1, excepción deliberada diagnosticada, GIC y temporizador controlados | Pendiente |
+| 03 Memoria física | Bitmap, reservas correctas, asignar/liberar y detectar agotamiento | Pendiente |
+| 04 Memoria virtual | Tablas 4 KiB, MMU activa, protección y fallos de página | Pendiente |
+| 05 Heap | Asignación/liberación, alineación y recuperación probadas | Pendiente |
+| 06 Multitarea | Dos hilos progresan por interrupciones de temporizador | Pendiente |
+| 07 EL0 | Código de usuario aislado; acceso no permitido provoca excepción | Pendiente |
+| 08 Syscalls | SVC/ERET, argumentos validados y errores | Pendiente |
+| 09 Procesos | Cargar ELF64 estático y liberar sus recursos | Pendiente |
+| 10 Archivos | RAM disk + VFS, lectura y escritura temporal | Pendiente |
+| 11 Shell | Comandos help, ls, cat, sysinfo y ejecución de programas | Pendiente |
+| 12 IPC | Mensajes y memoria compartida con controles de permisos | Pendiente |
+| 13 Gráficos | Framebuffer software y primitivas básicas | Pendiente |
+| 14 Ventanas | Escritorio EL0, regiones modificadas, teclado/ratón | Pendiente |
+| 15 Aplicaciones | Editor, explorador y calculadora originales | Pendiente |
+| 16 Persistencia | VirtIO Block, FAT inicialmente, pruebas con imágenes desechables | Pendiente |
+
+## Portabilidad
+
+Primero AArch64 en QEMU. La elección de placa física se hará con el usuario; la arquitectura común se separará de la plataforma, con DTB, GIC y MMIO abstractos conforme crezca el código. Elegir Raspberry Pi, una placa SBC o hardware comercial implica boot paths distintos.
+
+## Presupuesto y revisión
+
+Priorizar kernel pequeño, arranque sin servicios superfluos, mediciones reproducibles y documentación didáctica en español. Revisar cada decisión cuando una prueba indique que su coste/beneficio ya no favorece al proyecto.

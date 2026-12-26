@@ -1,0 +1,46 @@
+//! Consola UART PL011 por sondeo, exclusiva de la máquina QEMU virt-8.2.
+//! La dirección y el reloj son constantes del perfil de plataforma, no de ARM.
+
+const base: usize = 0x0900_0000;
+const clock_hz: u32 = 24_000_000;
+const baud: u32 = 115_200;
+
+const dr = 0x00;
+const fr = 0x18;
+const ibrd = 0x24;
+const fbrd = 0x28;
+const lcr_h = 0x2c;
+const cr = 0x30;
+const imsc = 0x38;
+const icr = 0x44;
+
+fn reg(offset: usize) *volatile u32 {
+    return @ptrFromInt(base + offset);
+}
+
+/// 8 bits, sin paridad, 1 bit de parada; FIFO habilitada.
+pub fn init() void {
+    reg(cr).* = 0;
+    reg(imsc).* = 0;
+    reg(icr).* = 0x7ff;
+
+    // Divisor PL011 escalado por 64 y redondeado al entero más próximo.
+    const divisor = (4 * clock_hz + baud / 2) / baud;
+    reg(ibrd).* = divisor / 64;
+    reg(fbrd).* = divisor % 64;
+    reg(lcr_h).* = (3 << 5) | (1 << 4);
+    reg(cr).* = (1 << 9) | (1 << 8) | 1;
+}
+
+fn rawByte(byte: u8) void {
+    while ((reg(fr).* & (1 << 5)) != 0) {} // TXFF: FIFO de transmisión llena.
+    reg(dr).* = byte;
+}
+
+/// Normaliza LF a CRLF para terminales serie.
+pub fn write(bytes: []const u8) void {
+    for (bytes) |byte| {
+        if (byte == '\n') rawByte('\r');
+        rawByte(byte);
+    }
+}
