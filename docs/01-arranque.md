@@ -69,3 +69,17 @@ La espera al final es deliberada: no hay apagado PSCI implementado, ni procesos,
 - [Arm: excepciones y privilegio AArch64](https://developer.arm.com/documentation/102412/latest/).
 - [Arm: PL011 UART TRM](https://developer.arm.com/documentation/ddi0183/latest/).
 - [AAPCS64](https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst).
+
+## Resultado verificado
+
+[GitHub Actions #2](https://github.com/Dekeitt/nano-os/actions/runs/52020694456) (commit `2dd55465c0bfe9b4c5665404cc9e98e483aee7d1`), 2026-12-26:
+
+```text
+ELF OK: AArch64, entry=0x40080000, archivo=8744 bytes, memoria PT_LOAD=16897 bytes
+NanoOS 0.1 | AArch64 / Zig
+CPU: EL1; BSS: OK
+NANO_BOOT_OK
+SMOKE OK: kernel AArch64 alcanzó la espera en EL1.
+```
+
+Todos los pasos del job concluyeron con éxito. Son 8.54 KiB de archivo ELF y 16.50 KiB de memoria PT_LOAD, incluida la pila de 16 KiB. No se ha medido todavía el uso global de RAM ni la latencia de arranque. Los marcadores comprueban este camino de arranque en el emulador, no la compatibilidad con placas físicas ni todas las propiedades del estado de la CPU.

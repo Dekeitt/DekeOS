@@ -18,3 +18,14 @@ Próximo paso: verificar la CI y, una vez superado el primer hito, implementar v
 - `zig build` pasa. `check_elf.py` pasa: entry=0x40080000, archivo=8744 bytes, memoria PT_LOAD=16897 bytes (incluye la pila).
 - QEMU sale con código 1 antes de ejecutar el kernel: no se encuentra la ROM `efi-virtio.rom` del dispositivo de red predeterminado. No es un fallo probado del código del núcleo.
 - Corrección: pasar `-nic none` tanto en arranque interactivo como en la prueba de humo, evitando un dispositivo que todavía no necesitamos. La nueva ejecución deberá verificar el arranque.
+
+### CI #2: primer arranque verificado
+
+- [Ejecución 52020694456](https://github.com/Dekeitt/nano-os/actions/runs/52020694456), commit `2dd5546`.
+- Resultado: **success** en compilación, comprobación ELF y arranque QEMU.
+- Tamaño del ELF: 8.744 bytes. Memoria PT_LOAD: 16.897 bytes, incluida pila (16 KiB). La VM configura 32 MiB; no es una medición de uso global o mínimo.
+- Salida: `NanoOS 0.1 | AArch64 / Zig`, `CPU: EL1; BSS: OK`, `NANO_BOOT_OK` y `SMOKE OK`.
+- La segunda ejecución resuelve la dependencia de ROM de red sin instalar dispositivos innecesarios.
+- [Issue #1](https://github.com/Dekeitt/nano-os/issues/1): siguientes tareas de vectores de excepción, GICv2 y temporizador.
+
+Hito 01 cerrado como verificado para QEMU. No hay prueba en hardware físico.

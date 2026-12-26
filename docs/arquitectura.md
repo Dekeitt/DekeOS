@@ -62,4 +62,4 @@ Los registros y mecanismos de la tabla son conceptos de diseño, no declaracione
 
 ## Rendimiento
 
-Las primeras mediciones distinguirán tamaño ELF, suma de `p_filesz`, suma de `p_memsz`, páginas físicas usadas y latencia. El arranque del kernel no incluye el tiempo del host, firmware o emulador. No hay cifras verificadas hasta que las pruebas se ejecuten.
+Las primeras mediciones distinguirán tamaño ELF, suma de `p_filesz`, suma de `p_memsz`, páginas físicas usadas y latencia. El arranque del kernel no incluye el tiempo del host, firmware o emulador. La [CI del hito 01](https://github.com/Dekeitt/nano-os/actions/runs/52020694456) verificó un ELF de 8.744 bytes y PT_LOAD de 16.897 bytes, con 32 MiB de RAM configurada; no se ha medido aún el consumo global ni la latencia.

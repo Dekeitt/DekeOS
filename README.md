@@ -6,7 +6,15 @@ Inspirado en la filosofía educativa de Nand2Tetris y la sencillez de KolibriOS,
 
 ## Estado
 
-Hito 01: primer kernel bare-metal para QEMU. El código de arranque, la consola serie, la validación del ELF y la prueba de humo están implementados. La primera CI verificó la compilación y el ELF; una dependencia de ROM de la tarjeta de red predeterminada de QEMU impidió el arranque. Se desactiva la red hasta que se implemente su driver y se repite la prueba. La prueba de arranque requiere Zig y QEMU; consulta [Actions](../../actions) para comprobar el resultado, y la [bitácora](docs/bitacora.md) para el estado y las limitaciones. Aún no hay MMU, multitarea, modo usuario, almacenamiento persistente ni escritorio.
+**Hito 01 verificado.** El kernel se compila y arranca en QEMU virt-8.2 con Zig 0.15.2. La [CI #2](https://github.com/Dekeitt/nano-os/actions/runs/52020694456) del commit `2dd5546` pasa la validación ELF y la prueba de humo (el marcador proviene de la UART del invitado). Consulta [Actions](../../actions) y la [bitácora](docs/bitacora.md).
+
+| Medición inicial (ReleaseSmall) | Resultado CI #2 |
+|---|---:|
+| Archivo ELF | 8.744 bytes |
+| Memoria total de segmentos PT_LOAD, incluida pila | 16.897 bytes |
+| RAM configurada en la VM | 32 MiB |
+
+Aún no hay MMU, multitarea, modo usuario, almacenamiento persistente ni escritorio. La RAM de la VM no representa la RAM mínima necesaria. El tiempo de arranque todavía no se ha medido.
 
 ## Objetivos de diseño
 
@@ -38,7 +46,7 @@ zig build check
 zig build run
 ```
 
-El ejecutable se instala en `zig-out/bin/nano.elf`. Salida esperada (protocolo de la prueba, no una captura de ejecución):
+El ejecutable se instala en `zig-out/bin/nano.elf`. Salida verificada por CI #2 (consola serie):
 
 ```text
 NanoOS 0.1 | AArch64 / Zig
@@ -50,7 +58,7 @@ QEMU sigue ejecutándose en espera; utiliza Ctrl+C para terminar. Si quieres com
 
 ```sh
 zig build -Doptimize=Debug
-zig build test
+zig build test -Doptimize=Debug
 ```
 
 `zig build test` valida el ELF y ejecuta QEMU durante 5 segundos; requiere todos los marcadores de arranque. GitHub Actions ejecuta estas comprobaciones.
