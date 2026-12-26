@@ -9,6 +9,7 @@ COMMAND = [
     "-cpu", "cortex-a53",
     "-smp", "1",
     "-m", "32M",
+    "-nic", "none",
     "-display", "none",
     "-monitor", "none",
     "-serial", "stdio",

@@ -6,7 +6,7 @@ Arrancar un programa Zig freestanding AArch64 y obtener por UART, desde el kerne
 
 ## Plataforma
 
-QEMU `virt-8.2`, Cortex-A53, un CPU, 32 MiB RAM, GICv2, sin virtualización ni Secure World. El perfil se fija porque no todos los dispositivos MMIO de `virt` tienen direcciones garantizadas entre versiones. La UART PL011 usa 0x09000000 en este perfil y un reloj de 24 MHz. Un futuro lector DTB sustituirá las constantes específicas de plataforma.
+QEMU `virt-8.2`, Cortex-A53, un CPU, 32 MiB RAM, GICv2, sin virtualización ni Secure World; sin dispositivos de red predeterminados (`-nic none`). El perfil se fija porque no todos los dispositivos MMIO de `virt` tienen direcciones garantizadas entre versiones. La UART PL011 usa 0x09000000 en este perfil y un reloj de 24 MHz. Un futuro lector DTB sustituirá las constantes específicas de plataforma.
 
 En el arranque bare-metal de un ELF con `-kernel`, QEMU coloca el DTB al comienzo de RAM; en el arranque Linux mediante imagen no ELF el contrato es diferente (x0 contiene la dirección). No asumimos el segundo protocolo.
 

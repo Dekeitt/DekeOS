@@ -6,7 +6,7 @@ Inspirado en la filosofía educativa de Nand2Tetris y la sencillez de KolibriOS,
 
 ## Estado
 
-Hito 01: primer kernel bare-metal para QEMU. El código de arranque, la consola serie, la validación del ELF y la prueba de humo están implementados. La prueba de arranque requiere Zig y QEMU; consulta [Actions](../../actions) para comprobar el resultado, y la [bitácora](docs/bitacora.md) para el estado y las limitaciones. Aún no hay MMU, multitarea, modo usuario, almacenamiento persistente ni escritorio.
+Hito 01: primer kernel bare-metal para QEMU. El código de arranque, la consola serie, la validación del ELF y la prueba de humo están implementados. La primera CI verificó la compilación y el ELF; una dependencia de ROM de la tarjeta de red predeterminada de QEMU impidió el arranque. Se desactiva la red hasta que se implemente su driver y se repite la prueba. La prueba de arranque requiere Zig y QEMU; consulta [Actions](../../actions) para comprobar el resultado, y la [bitácora](docs/bitacora.md) para el estado y las limitaciones. Aún no hay MMU, multitarea, modo usuario, almacenamiento persistente ni escritorio.
 
 ## Objetivos de diseño
 
