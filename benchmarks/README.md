@@ -38,3 +38,7 @@ compute_compare.py valida identidad, checksum, frecuencia y diez muestras positi
 ## CI independiente de cómputo
 
 nanobench-compute.yml ejecuta las dos referencias en un mismo runner y conserva nanobench-compute durante 90 días. Se ejecuta en push, PR y manualmente; no espera a los perfiles gráficos. La CI principal conserva los benchmarks históricos y su referencia automática. Ambos ejecutables usan opciones explícitas idénticas de máquina QEMU, sin red ni reinicio. Esto no iguala MMU/caché ni interrupciones.
+
+## Zephyr experimental
+
+Adaptador para v4.1.0, board qemu_cortex_a53, mismo work.S, contador físico y checksum. El workflow independiente se activa manualmente o en PR con cambios relevantes; no bloquea cada push hasta validar toolchain, arranque y consola. Conserva manifest congelado y muestras. El tag de Zephyr está seleccionado pero las dependencias Python y paquetes apt todavía no están fijados por hash. No comparar cifras de runners distintos como si fueran un A/B; integrar en el mismo runner tras validar. No hay resultados confirmados aún.
