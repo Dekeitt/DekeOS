@@ -10,6 +10,8 @@ const timer = @import("../drivers/generic_timer.zig");
 const scheduler = @import("../scheduler/kernel.zig");
 const protocol = @import("protocol.zig");
 const sys = @import("../syscall/kernel.zig");
+const vfs = @import("../fs/vfs.zig");
+const std = @import("std");
 
 extern const nano_process_image: u8;
 extern const nano_process_image_end: u8;
@@ -39,6 +41,7 @@ const State = enum { ready, running, stopped };
 const Process = struct {
     branch: paging.ProcessBranch,
     window: sys.Window,
+    files: vfs.Table,
     entry: u64,
     state: State = .ready,
     completion: ?Completion = null,
@@ -48,6 +51,7 @@ const Process = struct {
 // Un solo dueño explícito, evitando grandes copias de estructuras y
 // error unions en la pila EL1, especialmente en Debug.
 var process_slot: Process = undefined;
+var ramdisk: vfs.Store = undefined;
 var active: ?*Process = null;
 fn currentSlot() *volatile ?*Process {
     return &active;
@@ -73,7 +77,7 @@ pub fn onSync(frame: *Frame) !void {
     if (frame.esr & ~@as(u64, 0xffff) == 0x56000000 and
         frame.elr >= 4 and process.window.executable(frame.elr - 4))
     {
-        switch (try sys.handle(frame, &process.window)) {
+        switch (try sys.handleContext(frame, &process.window, .{ .disk = &ramdisk, .table = &process.files })) {
             .value => {},
             .exit_code => |status| finish(process, frame, .{ .exited = status }),
         }
@@ -117,6 +121,7 @@ fn load(process: *Process, image: []const u8, budget: ?usize) !void {
     try checkStack();
     try virtual.publishProcess(branch);
     process.window.initProcess(branch);
+    process.files = .{};
     process.entry = plan.entry;
     process.state = .ready;
     process.completion = null;
@@ -167,15 +172,16 @@ fn checkRetired(addresses: []const paging.ImageMapping, frames: []const u64, ini
     }
 }
 
-fn runOne(image: []const u8, mode: u64, initial: usize) !void {
+fn runOne(image: []const u8, mode: u64, sequence: usize, initial: usize) !void {
     const process = &process_slot;
     try load(process, image, null);
     var attached = true;
+    defer _ = process.files.closeAll();
     defer if (attached) virtual.detachProcess(&process.branch) catch unreachable;
     try checkMaps(process);
     const count = process.branch.count;
     const frame_count = process.branch.frame_count;
-    if (physical.allocator.free_pages + frame_count != initial) return error.ProcessAccounting;
+    if (physical.allocator.free_pages + frame_count != initial or process.files.count() != 0) return error.ProcessAccounting;
 
     uart.write("PROC: run mode=");
     uart.writeDecimal(mode);
@@ -192,12 +198,24 @@ fn runOne(image: []const u8, mode: u64, initial: usize) !void {
     const saved_sp = cpu.nano_read_sp_el0();
     process.state = .running;
     currentSlot().* = process;
-    const returned = nano_enter_user(process.entry, elf.stack_top, mode, 0, 0, 0, 0, 0);
+    const returned = nano_enter_user(process.entry, elf.stack_top, mode, sequence, 0, 0, 0, 0);
     currentSlot().* = null;
     if (returned != 1 or process.state != .stopped or cpu.nano_read_current_el() != 1 or
         !cpu.irqsMasked() or cpu.nano_read_sp_el0() != saved_sp or timer.ticks() -% ticks_before != process.irqs)
         return error.ProcessReturn;
     const completion = process.completion orelse return error.ProcessNoCompletion;
+    // Cierre en EL1 fuera de la excepción, también si EL0 abortó.
+    const closed = process.files.closeAll();
+    if (closed != (if (mode == 0) @as(usize, 2) else 1) or process.files.count() != 0) {
+        uart.write("VFS: unexpected closed=");
+        uart.writeDecimal(closed);
+        if (completion == .exited) {
+            uart.write(" exit=");
+            uart.writeDecimal(completion.exited);
+        }
+        uart.write("\n");
+        return error.ProcessFileLeak;
+    }
     try virtual.detachProcess(&process.branch);
     attached = false;
     try checkRetired(process.branch.mappings[0..count], process.branch.frames[0..frame_count], initial);
@@ -254,6 +272,12 @@ fn runOne(image: []const u8, mode: u64, initial: usize) !void {
     uart.writeDecimal(physical.allocator.free_pages);
     uart.write(" unmapped=");
     uart.writeDecimal(count);
+    uart.write("\nVFS: reaped mode=");
+    uart.writeDecimal(mode);
+    uart.write(" closed=");
+    uart.writeDecimal(closed);
+    uart.write(" remaining=");
+    uart.writeDecimal(process.files.count());
     uart.write("\n");
 }
 
@@ -262,6 +286,20 @@ pub fn run() !void {
         scheduler.thread(1).state != .empty or scheduler.thread(2).state != .empty)
         return error.ProcessInitialState;
     bootCanary().* = canary_value;
+    ramdisk.init();
+    uart.write("VFS: ready files=");
+    uart.writeDecimal(ramdisk.count());
+    uart.write(" slots=");
+    uart.writeDecimal(vfs.max_files);
+    uart.write(" fds=");
+    uart.writeDecimal(vfs.max_fds);
+    uart.write(" capacity=");
+    uart.writeDecimal(vfs.max_file_bytes);
+    uart.write(" store=");
+    uart.writeDecimal(@sizeOf(vfs.Store));
+    uart.write(" table=");
+    uart.writeDecimal(@sizeOf(vfs.Table));
+    uart.write("\n");
     try checkStack();
     const image_ptr: [*]const u8 = @ptrFromInt(@intFromPtr(&nano_process_image));
     const len = @intFromPtr(&nano_process_image_end) - @intFromPtr(&nano_process_image);
@@ -298,7 +336,22 @@ pub fn run() !void {
     uart.write("\n");
     // Una ejecución normal, cuatro abortos sin recuperar instrucción,
     // otra ejecución normal que comprueba .data y BSS iniciales de nuevo.
-    for ([_]u64{ 0, 1, 2, 3, 4, 0 }) |mode| try runOne(image, mode, initial);
+    for ([_]u64{ 0, 1, 2, 3, 4, 0 }, 0..) |mode, sequence| try runOne(image, mode, sequence, initial);
+    if (ramdisk.count() != 4 or
+        !std.mem.eql(u8, try ramdisk.contents("/welcome.txt"), vfs.welcome) or
+        !std.mem.eql(u8, try ramdisk.contents("/note.txt"), "Nano file\n") or
+        (try ramdisk.contents("/spare")).len != 0) return error.VfsContent;
+    const full = try ramdisk.contents("/full.bin");
+    if (full.len != vfs.max_file_bytes) return error.VfsContent;
+    for (full) |byte| {
+        if (byte != 0x5a) return error.VfsContent;
+    }
     try checkStack();
-    uart.write("NANO_PROCESS_OK\n");
+    uart.write("NANO_PROCESS_OK\nVFS: final files=");
+    uart.writeDecimal(ramdisk.count());
+    uart.write(" handles=");
+    uart.writeDecimal(process_slot.files.count());
+    uart.write(" restored=");
+    uart.writeDecimal(physical.allocator.free_pages);
+    uart.write("\nNANO_VFS_OK\n");
 }

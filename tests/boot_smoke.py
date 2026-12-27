@@ -36,17 +36,17 @@ def validate(output: bytes, memory_mib: int = 32, probes: bool = True) -> int:
         markers += [f"USER: fault step={step} ".encode() for step in range(1, 8)]
         markers += [b"USER: SVC ", b"SYSCALL: begin ", b"USER stdout: code", b"USER stdout: data",
                     b"USER stdout: stack", b"SYSCALL: result ", b"USER: return ", b"NANO_USER_OK",
-                    b"NANO_SYSCALL_OK", b"PROC: rollback ", b"PROC: run mode=0 ", b"ELF stdout: hello",
-                    b"ELF cross: OK", b"PROC: exit mode=0 ", b"PROC: run mode=1 ", b"PROC: fault mode=1 ",
+                    b"NANO_SYSCALL_OK", b"VFS: ready ", b"PROC: rollback ", b"PROC: run mode=0 ", b"ELF stdout: hello",
+                    b"ELF cross: OK", b"VFS user: OK", b"PROC: exit mode=0 ", b"PROC: run mode=1 ", b"PROC: fault mode=1 ",
                     b"PROC: run mode=2 ", b"PROC: fault mode=2 ", b"PROC: run mode=3 ", b"PROC: fault mode=3 ",
                     b"PROC: run mode=4 ", b"PROC: fault mode=4 ", b"PROC: run mode=0 ", b"ELF stdout: hello",
-                    b"ELF cross: OK", b"PROC: exit mode=0 ", b"NANO_PROCESS_OK", b"TIMER: IRQ count=", b"NANO_TIMER_OK"]
+                    b"ELF cross: OK", b"VFS user: OK", b"PROC: exit mode=0 ", b"NANO_PROCESS_OK", b"VFS: final ", b"NANO_VFS_OK", b"TIMER: IRQ count=", b"NANO_TIMER_OK"]
     else:
         markers += [b"NANO_IDLE_READY"]
         if any(m in output for m in (b"EXC: BRK ", b"EXC: DATA_ABORT ", b"PMM: probe_pages=",
                                     b"MMU: alias=", b"HEAP: packed=", b"NANO_HEAP_OK", b"SCHED: stack_a=", b"SCHED: switches=",
                                     b"NANO_SCHED_OK", b"USER: ", b"USER stdout:", b"SYSCALL: ", b"NANO_USER_READY", b"NANO_USER_OK",
-                                    b"NANO_SYSCALL_OK", b"PROC: ", b"ELF stdout:", b"ELF cross:", b"NANO_PROCESS_OK", b"NANO_TIMER_OK")):
+                                    b"NANO_SYSCALL_OK", b"PROC: ", b"ELF stdout:", b"ELF cross:", b"NANO_PROCESS_OK", b"VFS:", b"VFS user:", b"NANO_VFS_OK", b"NANO_TIMER_OK")):
             raise ValueError("autopruebas presentes en el arranque normal")
     position = 0
     for marker in markers:
@@ -244,6 +244,12 @@ def validate(output: bytes, memory_mib: int = 32, probes: bool = True) -> int:
 
 
 def validate_process(output: bytes, remaining: int) -> int:
+    ready = re.search(rb"VFS: ready files=1 slots=4 fds=4 capacity=512 store=([0-9]+) table=([0-9]+)\r?\n", output)
+    final = re.search(rb"VFS: final files=4 handles=0 restored=([0-9]+)\r?\n", output)
+    if not ready or not final or not 2048 <= int(ready[1]) <= 4096 or not 1 <= int(ready[2]) <= 128 or int(final[1]) != remaining:
+        raise ValueError("VFS: presupuesto, persistencia temporal o contabilidad inválidos")
+    if len(re.findall(rb"VFS: reaped ", output)) != 6 or len(re.findall(rb"VFS user: OK", output)) != 2:
+        raise ValueError("VFS: pruebas o recolecciones incompletas")
     rollback = re.search(rb"PROC: rollback attempts=([0-9]+) invalid=2 restored=([0-9]+)\r?\n", output)
     runs = list(re.finditer(rb"PROC: run mode=([0-9]+) entry=(0x[0-9a-f]{16}) pages=([0-9]+) frames=([0-9]+) free=([0-9]+)\r?\n", output))
     if not rollback or int(rollback[2]) != remaining or len(runs) != 6:
@@ -267,8 +273,12 @@ def validate_process(output: bytes, remaining: int) -> int:
                 mode, first_entry, first_pages, first_frames, remaining - first_frames):
             raise ValueError("cargador ELF: modo, entrada o contabilidad inválidos")
         body = output[run.end():runs[i+1].start() if i+1 < len(runs) else end]
+        reap = re.search(rb"VFS: reaped mode=([0-9]+) closed=([0-9]+) remaining=0\r?\n$", body)
+        if not reap or (int(reap[1]), int(reap[2])) != (mode, 2 if mode == 0 else 1):
+            raise ValueError("VFS: descriptores no cerrados tras salida o aborto")
+        body = body[:reap.start()]
         if mode == 0:
-            finish = re.fullmatch(rb"ELF stdout: hello\r?\nELF cross: OK\r?\nPROC: exit mode=0 status=23 irq=([0-9]+) restored=([0-9]+) unmapped=([0-9]+)\r?\n", body)
+            finish = re.fullmatch(rb"ELF stdout: hello\r?\nELF cross: OK\r?\nVFS user: OK\r?\nPROC: exit mode=0 status=23 irq=([0-9]+) restored=([0-9]+) unmapped=([0-9]+)\r?\n", body)
             if not finish:
                 raise ValueError("cargador ELF: stdout, BSS o exit incorrecto")
             irq, restored, unmapped = map(int, finish.groups())
@@ -326,7 +336,7 @@ def main() -> None:
         ticks = validate(output, memory_mib, probes)
     except ValueError as error:
         raise SystemExit(f"Fallo de prueba: {error}") from error
-    print(f"SMOKE OK: {memory_mib} MiB, MMU, heap, scheduler, EL0, syscalls y procesos; " + (f"BRK/Data Abort/PMM/preempción/EL0/SVC/ELF/IRQ ({ticks} ticks)." if probes else "arranque normal sin autopruebas."))
+    print(f"SMOKE OK: {memory_mib} MiB, MMU, heap, scheduler, EL0, syscalls, procesos y VFS; " + (f"BRK/Data Abort/PMM/preempción/EL0/SVC/ELF/VFS/IRQ ({ticks} ticks)." if probes else "arranque normal sin autopruebas."))
 
 
 if __name__ == "__main__":

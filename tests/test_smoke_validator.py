@@ -53,24 +53,35 @@ SYSCALL: result calls=29 ok=8 errors=20 bytes=55 exit=42 irq=1 free=7909
 USER: return el=1 faults=7 irq=1 data=28225 restored=7913 unmapped=3
 NANO_USER_OK
 NANO_SYSCALL_OK
+VFS: ready files=1 slots=4 fds=4 capacity=512 store=2192 table=24
 PROC: rollback attempts=8 invalid=2 restored=7913
 PROC: run mode=0 entry=0x00000000c0000000 pages=6 frames=8 free=7905
 ELF stdout: hello
 ELF cross: OK
+VFS user: OK
 PROC: exit mode=0 status=23 irq=1 restored=7913 unmapped=6
+VFS: reaped mode=0 closed=2 remaining=0
 PROC: run mode=1 entry=0x00000000c0000000 pages=6 frames=8 free=7905
 PROC: fault mode=1 esr=0x0000000092000007 pc=0x00000000c0000020 far=0x00000000c01fd000 irq=0 restored=7913 unmapped=6
+VFS: reaped mode=1 closed=1 remaining=0
 PROC: run mode=2 entry=0x00000000c0000000 pages=6 frames=8 free=7905
 PROC: fault mode=2 esr=0x000000009200004f pc=0x00000000c0000024 far=0x00000000c0000000 irq=0 restored=7913 unmapped=6
+VFS: reaped mode=2 closed=1 remaining=0
 PROC: run mode=3 entry=0x00000000c0000000 pages=6 frames=8 free=7905
 PROC: fault mode=3 esr=0x000000008200000f pc=0x00000000c0005000 far=0x00000000c0005000 irq=0 restored=7913 unmapped=6
+VFS: reaped mode=3 closed=1 remaining=0
 PROC: run mode=4 entry=0x00000000c0000000 pages=6 frames=8 free=7905
 PROC: fault mode=4 esr=0x000000009200000f pc=0x00000000c0000028 far=0x0000000008000004 irq=0 restored=7913 unmapped=6
+VFS: reaped mode=4 closed=1 remaining=0
 PROC: run mode=0 entry=0x00000000c0000000 pages=6 frames=8 free=7905
 ELF stdout: hello
 ELF cross: OK
+VFS user: OK
 PROC: exit mode=0 status=23 irq=1 restored=7913 unmapped=6
+VFS: reaped mode=0 closed=2 remaining=0
 NANO_PROCESS_OK
+VFS: final files=4 handles=0 restored=7913
+NANO_VFS_OK
 TIMER: IRQ count=11
 NANO_TIMER_OK
 """
@@ -127,7 +138,7 @@ class TestValidator(unittest.TestCase):
     def test_normal(self):
         normal = b"\n".join(line for line in VALID.splitlines() if not line.startswith((
             b"EXC: ", b"NANO_EXCEPTION_OK", b"PMM: probe_pages=", b"NANO_PMM_OK",
-            b"MMU: alias=", b"MMU: rodata=", b"NANO_MMU_OK", b"HEAP: packed=", b"NANO_HEAP_OK", b"SCHED: stack_a=", b"SCHED: switches=", b"NANO_SCHED_OK", b"USER: ", b"USER stdout:", b"SYSCALL: ", b"NANO_USER_READY", b"NANO_USER_OK", b"NANO_SYSCALL_OK", b"PROC: ", b"ELF stdout:", b"ELF cross:", b"NANO_PROCESS_OK", b"TIMER: IRQ count=", b"NANO_TIMER_OK",
+            b"MMU: alias=", b"MMU: rodata=", b"NANO_MMU_OK", b"HEAP: packed=", b"NANO_HEAP_OK", b"SCHED: stack_a=", b"SCHED: switches=", b"NANO_SCHED_OK", b"USER: ", b"USER stdout:", b"SYSCALL: ", b"NANO_USER_READY", b"NANO_USER_OK", b"NANO_SYSCALL_OK", b"PROC: ", b"ELF stdout:", b"ELF cross:", b"NANO_PROCESS_OK", b"VFS:", b"VFS user:", b"NANO_VFS_OK", b"TIMER: IRQ count=", b"NANO_TIMER_OK",
         ))) + b"\nNANO_IDLE_READY\n"
         normal = normal.replace(b"tables=8 pages=260 blocks=15 scratch=1 free=7913",
                                 b"tables=6 pages=259 blocks=15 scratch=0 free=7916")
@@ -236,6 +247,23 @@ class TestValidator(unittest.TestCase):
                          (b"far=0x00000000c01fd000", b"far=0x00000000c01fe000"),
                          (b"ELF cross: OK", b"ELF cross: NO"),
                          (b"NANO_PROCESS_OK\n", b"")):
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                validate(VALID.replace(old, new))
+
+    def test_vfs_reap(self):
+        for old, new in ((b"closed=2 remaining=0", b"closed=1 remaining=0"),
+                         (b"closed=1 remaining=0", b"closed=1 remaining=1"),
+                         (b"VFS user: OK\n", b"VFS user: FAIL\n"),
+                         (b"VFS: reaped mode=4", b"VFS: reaped mode=3")):
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                validate(VALID.replace(old, new))
+
+    def test_vfs_budget(self):
+        for old, new in ((b"capacity=512 store=2192", b"capacity=1024 store=2192"),
+                         (b"store=2192", b"store=8192"),
+                         (b"files=4 handles=0", b"files=3 handles=0"),
+                         (b"handles=0 restored=7913", b"handles=0 restored=7912"),
+                         (b"NANO_VFS_OK\n", b"")):
             with self.subTest(old=old), self.assertRaises(ValueError):
                 validate(VALID.replace(old, new))
 

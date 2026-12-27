@@ -1,4 +1,4 @@
-//! Plan de lectura de memoria EL0, sin desreferenciar ninguna direccion.
+//! Plan de acceso a memoria EL0, sin desreferenciar ninguna direccion.
 const std = @import("std");
 const abi = @import("abi.zig");
 
@@ -25,7 +25,13 @@ comptime {
     if (abi.max_write > page_size) @compileError("plan necesita mas de dos hojas");
 }
 
+pub const Direction = enum { from_user, to_user };
+
 pub fn plan(pages: []const Page, address: u64, length: usize) !Plan {
+    return planAccess(pages, address, length, .from_user);
+}
+
+pub fn planAccess(pages: []const Page, address: u64, length: usize, direction: Direction) !Plan {
     var result: Plan = .{};
     if (length == 0) return result;
     if (length > abi.max_write or address == 0 or address >= va_limit) return error.InvalidRange;
@@ -44,6 +50,7 @@ pub fn plan(pages: []const Page, address: u64, length: usize) !Plan {
         const page = selected orelse return error.NotUserPage;
         if (page.access == .none or page.pa == 0 or page.pa >= pa_limit or page.pa % page_size != 0)
             return error.NotUserPage;
+        if (direction == .to_user and page.access != .rw) return error.NotWritable;
         const offset = cursor - base;
         const count = @min(end[0] - cursor, page_size - offset);
         if (result.count >= result.chunks.len) return error.InvalidRange;
@@ -101,4 +108,21 @@ test "dos paginas virtuales contiguas con PA dispersas; acceso denegado y duplic
     try t.expectError(error.NotUserPage, plan(&adjacent, 0x1ffe, 4));
     adjacent[1].va = 0x1000;
     try t.expectError(error.AmbiguousPage, plan(&adjacent, 0x1000, 1));
+}
+
+test "copy_to_user: dos páginas RW, rechazo previo de segunda RO/RX o hueco" {
+    const t = std.testing;
+    var adjacent = [_]Page{
+        .{ .va = 0x1000, .pa = 0x8000, .access = .rw },
+        .{ .va = 0x2000, .pa = 0x3000, .access = .rw },
+    };
+    const full = try planAccess(&adjacent, 0x1ffe, 4, .to_user);
+    try t.expectEqual(@as(usize, 2), full.count);
+    adjacent[1].access = .ro;
+    try t.expectError(error.NotWritable, planAccess(&adjacent, 0x1ffe, 4, .to_user));
+    try t.expectEqual(@as(usize, 2), (try planAccess(&adjacent, 0x1ffe, 4, .from_user)).count);
+    adjacent[1].access = .rx;
+    try t.expectError(error.NotWritable, planAccess(&adjacent, 0x1ffe, 4, .to_user));
+    try t.expectError(error.NotUserPage, planAccess(adjacent[0..1], 0x1ffe, 4, .to_user));
+    try t.expectEqual(@as(usize, 0), (try planAccess(&adjacent, 0, 0, .to_user)).count);
 }

@@ -38,8 +38,8 @@ pub fn build(b: *std.Build) void {
     check.addArtifactArg(kernel);
     b.step("check", "Validar el ELF AArch64 sin ejecutar QEMU").dependOn(&check.step);
 
-    const unit = b.step("unit", "Pruebas nativas del DTB, PMM, MMU, heap, scheduler, protocolo EL0, syscalls y ELF");
-    for ([_][]const u8{ "src/memory/fdt.zig", "src/memory/pmm.zig", "src/memory/paging.zig", "src/memory/heap.zig", "src/scheduler/table.zig", "src/user/protocol.zig", "src/syscall/range.zig", "src/user/elf.zig" }) |source| {
+    const unit = b.step("unit", "Pruebas nativas del DTB, PMM, MMU, heap, scheduler, protocolo EL0, syscalls, ELF y VFS");
+    for ([_][]const u8{ "src/memory/fdt.zig", "src/memory/pmm.zig", "src/memory/paging.zig", "src/memory/heap.zig", "src/scheduler/table.zig", "src/user/protocol.zig", "src/test_vfs.zig", "src/user/elf.zig" }) |source| {
         const tests = b.addTest(.{ .root_module = b.createModule(.{
             .root_source_file = b.path(source),
             .target = b.graph.host,
@@ -48,7 +48,7 @@ pub fn build(b: *std.Build) void {
         const execute = b.addRunArtifact(tests);
         unit.dependOn(&execute.step);
     }
-    const test_step = b.step("test", "Validar ELF, MMU, PMM, heap, scheduler, EL0, syscalls, procesos ELF, excepciones e IRQ");
+    const test_step = b.step("test", "Validar ELF, MMU, PMM, heap, scheduler, EL0, syscalls, procesos ELF, VFS, excepciones e IRQ");
     test_step.dependOn(unit);
     const probe_check = b.addSystemCommand(&.{ "python3", "tests/check_elf.py" });
     probe_check.addArtifactArg(probe_kernel);

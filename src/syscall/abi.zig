@@ -6,13 +6,24 @@ pub const max_write: usize = 256;
 pub const info: u64 = 0;
 pub const write: u64 = 1;
 pub const exit: u64 = 2;
+pub const open_file: u64 = 3;
+pub const close_file: u64 = 4;
+pub const read_file: u64 = 5;
+pub const max_path: usize = 32;
 pub const stdout: u64 = 1;
 
 pub const errno = struct {
+    pub const no_entry: i64 = -2;
+    pub const io: i64 = -5;
     pub const bad_fd: i64 = -9;
     pub const again: i64 = -11;
+    pub const access: i64 = -13;
     pub const fault: i64 = -14;
+    pub const is_dir: i64 = -21;
     pub const invalid: i64 = -22;
+    pub const too_many_files: i64 = -24;
+    pub const no_space: i64 = -28;
+    pub const name_too_long: i64 = -36;
     pub const no_sys: i64 = -38;
     pub const overflow: i64 = -75;
     pub const too_large: i64 = -90;
@@ -56,6 +67,63 @@ pub fn dispatch(number: u64, args: [6]u64, backend: anytype) Reply {
         else
             .{ .value = errno.invalid },
         else => return .{ .value = errno.no_sys },
+    }
+}
+
+fn fileError(err: anyerror) Reply {
+    return .{ .value = switch (err) {
+        error.BadFd => errno.bad_fd,
+        error.AccessDenied => errno.access,
+        error.NoEntry => errno.no_entry,
+        error.NoSpace => errno.no_space,
+        error.TooManyFiles => errno.too_many_files,
+        error.NameTooLong => errno.name_too_long,
+        error.IsDirectory => errno.is_dir,
+        error.Invalid => errno.invalid,
+        else => errno.io,
+    } };
+}
+
+/// Extensión opt-in de v1 para un dueño ELF. El probe estático conserva
+/// dispatch() sin archivos, no se puede abrir nada desde su ventana.
+pub fn dispatchFiles(number: u64, args: [6]u64, backend: anytype, disk: anytype, table: anytype) Reply {
+    switch (number) {
+        open_file => {
+            if (args[1] > max_path) return .{ .value = errno.name_too_long };
+            if (args[1] == 0) return .{ .value = errno.invalid };
+            var path: [max_path]u8 = undefined;
+            const bytes = path[0..@intCast(args[1])];
+            backend.copyFromUser(args[0], bytes) catch return .{ .value = errno.fault };
+            const fd = disk.open(table, bytes, args[2]) catch |err| return fileError(err);
+            return .{ .value = @intCast(fd) };
+        },
+        close_file => {
+            table.close(args[0]) catch |err| return fileError(err);
+            return .{ .value = 0 };
+        },
+        read_file => {
+            if (args[2] > max_write) return .{ .value = errno.too_large };
+            const requested: usize = @intCast(args[2]);
+            const bytes = disk.peekRead(table, args[0], requested) catch |err| return fileError(err);
+            // EOF o solicitud vacía no toca el puntero. En otro caso
+            // validar todo lo solicitado, y copiar solo bytes disponibles.
+            if (bytes.len == 0) return .{ .value = 0 };
+            backend.copyToUser(args[1], bytes, requested) catch return .{ .value = errno.fault };
+            disk.commitRead(table, args[0], bytes.len);
+            return .{ .value = @intCast(bytes.len) };
+        },
+        write => {
+            if (args[0] == stdout) return dispatch(number, args, backend);
+            disk.checkWrite(table, args[0]) catch |err| return fileError(err);
+            if (args[2] > max_write) return .{ .value = errno.too_large };
+            if (args[2] == 0) return .{ .value = 0 };
+            var buffer: [max_write]u8 = undefined;
+            const bytes = buffer[0..@intCast(args[2])];
+            backend.copyFromUser(args[1], bytes) catch return .{ .value = errno.fault };
+            const accepted = disk.write(table, args[0], bytes) catch |err| return fileError(err);
+            return .{ .value = @intCast(accepted) };
+        },
+        else => return dispatch(number, args, backend),
     }
 }
 

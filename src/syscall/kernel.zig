@@ -10,10 +10,12 @@ const Frame = @import("../arch/aarch64/context.zig").Frame;
 const uart = @import("../drivers/pl011.zig");
 const timer = @import("../drivers/generic_timer.zig");
 const protocol = @import("../user/protocol.zig");
+const vfs = @import("../fs/vfs.zig");
 
 comptime {
     if (span.page_size != paging.page_size or span.va_limit != paging.va_limit or span.pa_limit != paging.pa_limit)
         @compileError("geometria de rango y MMU incompatible");
+    if (abi.max_path != vfs.max_path) @compileError("limite de ruta ABI/VFS incompatible");
 }
 
 /// Capturar solo marcos de la rama del contexto actual, nunca datos de EL0.
@@ -59,7 +61,7 @@ pub const Window = struct {
         return false;
     }
 
-    fn validatePage(self: *const Window, page: span.Page) !void {
+    fn validatePage(self: *const Window, page: span.Page, writable: bool) !void {
         const kind: paging.Kind = switch (page.access) {
             .rx => .user_code,
             .ro => .user_rodata,
@@ -67,7 +69,8 @@ pub const Window = struct {
             .none => return error.NotUserPage,
         };
         if (!virtual.matchesUserPage(page.va, page.pa, kind)) return error.UserDescriptorMismatch;
-        const par = cpu.nano_translate_user_read(page.va);
+        if (writable and page.access != .rw) return error.NotWritable;
+        const par = if (writable) cpu.nano_translate_user_write(page.va) else cpu.nano_translate_user_read(page.va);
         if (par & 1 != 0 or par & paging.address_mask != page.pa) return error.UserTranslationMismatch;
         switch (page.access) {
             .rx, .ro => {
@@ -88,7 +91,7 @@ pub const Window = struct {
         const plan = try span.plan(self.pages[0..self.count], address, destination.len);
         // Primero validar TODAS las hojas efectivas. Ninguna lectura parcial
         // y ninguna referencia a VA arbitraria; usar solo PA identidad.
-        for (plan.chunks[0..plan.count]) |chunk| try self.validatePage(chunk.page);
+        for (plan.chunks[0..plan.count]) |chunk| try self.validatePage(chunk.page, false);
         var copied: usize = 0;
         for (plan.chunks[0..plan.count]) |chunk| {
             const source: [*]const volatile u8 = @ptrFromInt(chunk.page.pa + chunk.offset);
@@ -96,6 +99,23 @@ pub const Window = struct {
             copied += chunk.len;
         }
         if (copied != destination.len) return error.CopyAccounting;
+    }
+
+    pub fn copyToUser(self: *Window, address: u64, source: []const u8, requested: usize) !void {
+        if (!cpu.irqsMasked()) return error.IrqMustBeMasked;
+        if (source.len > requested) return error.InvalidCopyLength;
+        const plan = try span.planAccess(self.pages[0..self.count], address, requested, .to_user);
+        // Verificar la petición completa antes de escribir un solo byte,
+        // incluso si EOF limita la longitud efectiva de la transferencia.
+        for (plan.chunks[0..plan.count]) |chunk| try self.validatePage(chunk.page, true);
+        var copied: usize = 0;
+        for (plan.chunks[0..plan.count]) |chunk| {
+            const n = @min(chunk.len, source.len - copied);
+            const dest: [*]volatile u8 = @ptrFromInt(chunk.page.pa + chunk.offset);
+            for (0..n) |i_byte| dest[i_byte] = source[copied + i_byte];
+            copied += n;
+        }
+        if (copied != source.len) unreachable;
     }
 
     pub fn ticks(_: *Window) u64 {
@@ -109,13 +129,20 @@ pub const Window = struct {
 
 /// ERET normal conserva PC/SPSR y todos los registros menos x0. Exit se
 /// devuelve como accion al dueño del contexto; nunca toma PC de EL0.
+pub const Files = struct { disk: *vfs.Store, table: *vfs.Table };
+
 pub fn handle(frame: *Frame, window: *Window) !abi.Reply {
+    return handleContext(frame, window, null);
+}
+
+pub fn handleContext(frame: *Frame, window: *Window, files: ?Files) !abi.Reply {
     if (!cpu.irqsMasked() or frame.slot != 8 or !protocol.userOrigin(frame.spsr) or
         frame.esr & ~@as(u64, 0xffff) != 0x56000000 or
         frame.elr < 4 or !window.executable(frame.elr - 4))
         return error.InvalidSyscallOrigin;
     const reply: abi.Reply = if (frame.esr & 0xffff == 0)
-        abi.dispatch(frame.gpr[8], frame.gpr[0..6].*, window)
+        if (files) |f| abi.dispatchFiles(frame.gpr[8], frame.gpr[0..6].*, window, f.disk, f.table) else
+            abi.dispatch(frame.gpr[8], frame.gpr[0..6].*, window)
     else
         .{ .value = abi.errno.no_sys }; // no confundir con SVC privado
     switch (reply) {
