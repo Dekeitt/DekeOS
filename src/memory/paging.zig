@@ -114,18 +114,36 @@ pub const Builder = struct {
         }
     }
 
-    /// Consulta software de las tablas; la prueba en QEMU usa AT y PAR_EL1.
-    pub fn resolve(self: *const Builder, storage: anytype, va: u64) ?u64 {
+    const Leaf = struct { bits: u64, size: Size };
+
+    fn leaf(self: *const Builder, storage: anytype, va: u64) ?Leaf {
         if (self.table_count == 0 or va >= va_limit) return null;
         const l1 = storage.table(self.root)[index(va, 30)];
         if (l1 & 3 != 3) return null;
         const l2 = storage.table(l1 & address_mask)[index(va, 21)];
-        if (l2 & 3 == 1) return (l2 & address_mask) + va % block_size;
+        if (l2 & 3 == 1) return .{ .bits = l2, .size = .block };
         if (l2 & 3 != 3) return null;
         const l3 = storage.table(l2 & address_mask)[index(va, 12)];
         if (l3 & 3 != 3) return null;
-        return (l3 & address_mask) + va % page_size;
+        return .{ .bits = l3, .size = .page };
     }
+
+    /// Consulta software de las tablas; la prueba en QEMU usa AT y PAR_EL1.
+    pub fn resolve(self: *const Builder, storage: anytype, va: u64) ?u64 {
+        const entry = self.leaf(storage, va) orelse return null;
+        const alignment = if (entry.size == .page) page_size else block_size;
+        return (entry.bits & address_mask) + va % alignment;
+    }
+
+    /// Asegura que la hoja real describe memoria Normal, identidad, RW/NX,
+    /// sin permisos EL0. No modifica las tablas activas.
+    pub fn isIdentityData(self: *const Builder, storage: anytype, va: u64) bool {
+        const entry = self.leaf(storage, va) orelse return false;
+        const alignment = if (entry.size == .page) page_size else block_size;
+        const expected = descriptor(va & ~(alignment - 1), entry.size, .data) catch return false;
+        return entry.bits == expected;
+    }
+
 };
 
 const Fake = struct {
@@ -169,11 +187,17 @@ test "tablas dispersas, alias, bloque y conflictos" {
     try builder.init(&storage);
     defer builder.deinit(&storage);
     try builder.map(&storage, 0x40100000, 0x40100000, .page, .code);
+    try builder.map(&storage, 0x40101000, 0x40101000, .page, .data);
     try builder.map(&storage, 0x40200000, 0x40200000, .block, .data);
     try builder.map(&storage, 0x80000000, 0x40300000, .page, .rodata);
     try t.expectEqual(@as(?u64, 0x40300123), builder.resolve(&storage, 0x80000123));
     try t.expectEqual(@as(?u64, 0x403fffff), builder.resolve(&storage, 0x403fffff));
     try t.expect(builder.resolve(&storage, 0x40000000) == null);
+    try t.expect(builder.isIdentityData(&storage, 0x40300000));
+    try t.expect(builder.isIdentityData(&storage, 0x40101000));
+    try t.expect(!builder.isIdentityData(&storage, 0x40100000));
+    try t.expect(!builder.isIdentityData(&storage, 0x80000000));
+    try t.expect(!builder.isIdentityData(&storage, 0x40000000));
     try t.expect(builder.resolve(&storage, va_limit) == null);
     try t.expectEqual(@as(usize, 5), builder.table_count);
     try t.expectError(error.MappingConflict, builder.map(&storage, 0x40201000, 0x40201000, .page, .data));

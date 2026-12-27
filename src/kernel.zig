@@ -1,10 +1,11 @@
-//! NanoOS: arranque, PMM, MMU, excepciones y reloj. Sin multitarea aún.
+//! NanoOS: arranque, PMM, MMU, heap, excepciones y reloj. Sin multitarea aún.
 const uart = @import("drivers/pl011.zig");
 const cpu = @import("arch/aarch64/cpu.zig");
 const exceptions = @import("arch/aarch64/exceptions.zig");
 const gic = @import("drivers/gicv2.zig");
 const physical = @import("memory/physical.zig");
 const virtual = @import("memory/virtual.zig");
+const heap = @import("memory/kernel_heap.zig");
 const options = @import("boot_options");
 const timer = @import("drivers/generic_timer.zig");
 
@@ -37,6 +38,8 @@ export fn kernel_main(exception_level: u64) callconv(.c) noreturn {
     physical.init() catch |err| bootError(@errorName(err));
     if (options.probes) physical.probe() catch |err| bootError(@errorName(err));
     virtual.init(options.probes) catch |err| bootError(@errorName(err));
+    heap.init() catch |err| bootError(@errorName(err));
+    if (options.probes) heap.probe() catch |err| bootError(@errorName(err));
 
     const frequency = timer.prepare() orelse bootError("invalid CNTFRQ");
     gic.init();

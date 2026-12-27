@@ -1,4 +1,4 @@
-"""Prueba del kernel invitado: arranque, BRK recuperable y varias IRQ reales."""
+"""Prueba del invitado: arranque, PMM, MMU, heap, excepciones e IRQ."""
 import re
 import subprocess
 import sys
@@ -23,13 +23,16 @@ def validate(output: bytes, memory_mib: int = 32, probes: bool = True) -> int:
     if probes:
         markers += [b"MMU: alias=", b"EXC: DATA_ABORT ", b"EXC: DATA_ABORT ",
                     b"MMU: rodata=", b"NANO_MMU_OK"]
+    markers += [b"HEAP: header=", b"NANO_HEAP_READY"]
+    if probes:
+        markers += [b"HEAP: packed=", b"NANO_HEAP_OK"]
     markers += [b"GICv2: timer INTID=30", b"TIMER: frequency="]
     if probes:
         markers += [b"TIMER: IRQ count=", b"NANO_TIMER_OK"]
     else:
         markers += [b"NANO_IDLE_READY"]
         if any(m in output for m in (b"EXC: BRK ", b"EXC: DATA_ABORT ", b"PMM: probe_pages=",
-                                    b"MMU: alias=", b"NANO_TIMER_OK")):
+                                    b"MMU: alias=", b"HEAP: packed=", b"NANO_HEAP_OK", b"NANO_TIMER_OK")):
             raise ValueError("autopruebas presentes en el arranque normal")
     position = 0
     for marker in markers:
@@ -126,6 +129,13 @@ def validate(output: bytes, memory_mib: int = 32, probes: bool = True) -> int:
                 raise ValueError("FAR, ELR o SPSR de Data Abort incorrectos")
         if faults[0][1] != faults[1][1]:
             raise ValueError("los abortos no proceden de la misma instrucción de prueba")
+    heap = re.search(rb"HEAP: header=([0-9]+) quantum=([0-9]+) max_request=([0-9]+) pages=([0-9]+) free=([0-9]+)\r?\n", output)
+    if not heap or tuple(map(int, heap.groups())) != (80, 16, 4016, 0, remaining):
+        raise ValueError("cabecera, límite o contabilidad inicial del heap incorrectos")
+    if probes:
+        heap_probe = re.search(rb"HEAP: packed=([0-9]+) peak_pages=([0-9]+) exhausted=([0-9]+) restored=([0-9]+) pages=([0-9]+) live=([0-9]+) bytes=([0-9]+)\r?\n", output)
+        if not heap_probe or tuple(map(int, heap_probe.groups())) != (3, 3, remaining - 3, remaining, 0, 0, 0):
+            raise ValueError("heap no empaquetó, agotó y recuperó exactamente la memoria")
     clock = re.search(rb"TIMER: frequency=([1-9][0-9]*) Hz, rate=10 Hz\r?\n", output)
     if not clock:
         raise ValueError("frecuencia o tasa de temporizador inválida")
@@ -167,7 +177,7 @@ def main() -> None:
         ticks = validate(output, memory_mib, probes)
     except ValueError as error:
         raise SystemExit(f"Fallo de prueba: {error}") from error
-    print(f"SMOKE OK: {memory_mib} MiB, MMU y " + (f"BRK/Data Abort/PMM/IRQ ({ticks} ticks)." if probes else "arranque normal sin autopruebas."))
+    print(f"SMOKE OK: {memory_mib} MiB, MMU y heap; " + (f"BRK/Data Abort/PMM/IRQ ({ticks} ticks)." if probes else "arranque normal sin autopruebas."))
 
 
 if __name__ == "__main__":

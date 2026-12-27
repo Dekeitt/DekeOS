@@ -23,6 +23,10 @@ EXC: DATA_ABORT slot=4 ESR=0x000000009600004f ELR=0x0000000040101900 FAR=0x00000
 EXC: DATA_ABORT slot=4 ESR=0x000000009600004f ELR=0x0000000040101900 FAR=0x0000000040104000 SPSR=0x00000000000003c5
 MMU: rodata=0x0000000040104000 unchanged
 NANO_MMU_OK
+HEAP: header=80 quantum=16 max_request=4016 pages=0 free=7913
+NANO_HEAP_READY
+HEAP: packed=3 peak_pages=3 exhausted=7910 restored=7913 pages=0 live=0 bytes=0
+NANO_HEAP_OK
 GICv2: timer INTID=30
 TIMER: frequency=62500000 Hz, rate=10 Hz
 TIMER: IRQ count=3
@@ -81,13 +85,28 @@ class TestValidator(unittest.TestCase):
     def test_normal(self):
         normal = b"\n".join(line for line in VALID.splitlines() if not line.startswith((
             b"EXC: ", b"NANO_EXCEPTION_OK", b"PMM: probe_pages=", b"NANO_PMM_OK",
-            b"MMU: alias=", b"MMU: rodata=", b"NANO_MMU_OK", b"TIMER: IRQ count=", b"NANO_TIMER_OK",
+            b"MMU: alias=", b"MMU: rodata=", b"NANO_MMU_OK", b"HEAP: packed=", b"NANO_HEAP_OK", b"TIMER: IRQ count=", b"NANO_TIMER_OK",
         ))) + b"\nNANO_IDLE_READY\n"
         normal = normal.replace(b"tables=8 pages=260 blocks=15 scratch=1 free=7913",
                                 b"tables=6 pages=259 blocks=15 scratch=0 free=7916")
+        normal = normal.replace(b"max_request=4016 pages=0 free=7913", b"max_request=4016 pages=0 free=7916")
         self.assertEqual(validate(normal, probes=False), 0)
         with self.assertRaises(ValueError):
             validate(VALID, probes=False)
+
+    def test_bad_heap_initial(self):
+        with self.assertRaises(ValueError):
+            validate(VALID.replace(b"header=80", b"header=96"))
+
+    def test_heap_exhaustion_and_recovery(self):
+        with self.assertRaises(ValueError):
+            validate(VALID.replace(b"exhausted=7910", b"exhausted=7909"))
+        with self.assertRaises(ValueError):
+            validate(VALID.replace(b"restored=7913 pages=0", b"restored=7912 pages=1"))
+
+    def test_heap_live_objects(self):
+        with self.assertRaises(ValueError):
+            validate(VALID.replace(b"live=0 bytes=0", b"live=1 bytes=16"))
 
     def test_wrong_origin(self):
         with self.assertRaises(ValueError):

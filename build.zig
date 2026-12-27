@@ -33,8 +33,8 @@ pub fn build(b: *std.Build) void {
     check.addArtifactArg(kernel);
     b.step("check", "Validar el ELF AArch64 sin ejecutar QEMU").dependOn(&check.step);
 
-    const unit = b.step("unit", "Pruebas nativas del DTB, PMM y tablas de traducción");
-    for ([_][]const u8{ "src/memory/fdt.zig", "src/memory/pmm.zig", "src/memory/paging.zig" }) |source| {
+    const unit = b.step("unit", "Pruebas nativas del DTB, PMM, MMU y heap");
+    for ([_][]const u8{ "src/memory/fdt.zig", "src/memory/pmm.zig", "src/memory/paging.zig", "src/memory/heap.zig" }) |source| {
         const tests = b.addTest(.{ .root_module = b.createModule(.{
             .root_source_file = b.path(source),
             .target = b.graph.host,
@@ -43,7 +43,7 @@ pub fn build(b: *std.Build) void {
         const execute = b.addRunArtifact(tests);
         unit.dependOn(&execute.step);
     }
-    const test_step = b.step("test", "Validar ELF, MMU, memoria física, excepciones e IRQ");
+    const test_step = b.step("test", "Validar ELF, MMU, PMM, heap, excepciones e IRQ");
     test_step.dependOn(unit);
     const probe_check = b.addSystemCommand(&.{ "python3", "tests/check_elf.py" });
     probe_check.addArtifactArg(probe_kernel);
