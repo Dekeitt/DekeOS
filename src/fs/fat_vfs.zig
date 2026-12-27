@@ -24,14 +24,20 @@ pub const Table = struct {
     }
 };
 pub fn Store(comptime Device: type) type {
+    return StoreConfigured(Device, true);
+}
+// La variante sin caché se usa únicamente en el benchmark A/B.
+pub fn StoreConfigured(comptime Device: type, comptime cached: bool) type {
     return struct {
         const Self = @This();
         device: *Device,
         vol: fat.Volume = .{},
         scratch: fat.Sector = undefined,
         read_buffer: [256]u8 = undefined,
+        cached_lba: ?u64 = null,
         pub fn mount(s: *Self) !void {
-            try s.vol.mount(s.device);
+            s.cached_lba = null;
+            try s.vol.mountConfigured(s.device, cached);
         }
         pub fn nameAt(s: *const Self, ordinal: u64) ?[]const u8 {
             if (ordinal >= s.vol.count) return null;
@@ -62,7 +68,11 @@ pub fn Store(comptime Device: type) type {
             while (pos < length) {
                 const off = h.offset+pos;
                 const sector = try s.vol.geometry.sector(f.chain[off/512]);
-                try s.device.readSector(sector, &s.scratch);
+                if (!cached or s.cached_lba != sector) {
+                    s.cached_lba = null;
+                    try s.device.readSector(sector, &s.scratch);
+                    s.cached_lba = sector;
+                }
                 const n = @min(length-pos, 512-off%512);
                 @memcpy(s.read_buffer[pos..][0..n], s.scratch[off%512..][0..n]);
                 pos += n;
@@ -85,6 +95,9 @@ pub fn Store(comptime Device: type) type {
             if (h.offset > f.size or bytes.len > f.size-h.offset) return error.NoSpace;
             if (bytes.len == 0) return 0;
             const lba = try s.vol.geometry.sector(f.chain[0]);
+            // RMW siempre fresco. Invalidar incluso si el write/flush falla:
+            // no devolver bytes antiguos ni publicar datos no confirmados.
+            s.cached_lba = null;
             try s.device.readSector(lba, &s.scratch);
             @memcpy(s.scratch[h.offset..][0..bytes.len], bytes);
             try s.device.writeSector(lba, &s.scratch);

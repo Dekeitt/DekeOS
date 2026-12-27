@@ -39,3 +39,10 @@ jobs:
         run: zig build test --summary all
       - name: Comprobar también el modo Debug
         run: zig build test -Doptimize=Debug --summary all
+
+      - name: Benchmark reproducible A/B (QEMU TCG)
+        run: |
+          zig build storage-image
+          zig build storage-image -Dstorage-benchmark=true --prefix "$RUNNER_TEMP/nano-bench-small"
+          zig build storage-image -Dstorage-benchmark=true -Doptimize=ReleaseFast --prefix "$RUNNER_TEMP/nano-bench-fast"
+          python3 tests/performance.py --minimum zig-out/bin/nano.elf --storage zig-out/bin/nano-storage.elf --small "$RUNNER_TEMP/nano-bench-small/bin/nano-storage.elf" --fast "$RUNNER_TEMP/nano-bench-fast/bin/nano-storage.elf"

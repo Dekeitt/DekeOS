@@ -6,6 +6,7 @@ pub extern fn nano_enable_irq() void;
 pub extern fn nano_dsb() void;
 pub extern fn nano_wait_irq() void;
 pub extern fn nano_wait_event() void;
+pub extern fn nano_timer_counter() u64;
 pub extern fn nano_timer_frequency() u64;
 pub extern fn nano_timer_disable() void;
 pub extern fn nano_timer_program(ticks: u64) void;

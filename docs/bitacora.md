@@ -288,3 +288,12 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
 - Hoja de ruta inicial verificada. Siguiente propuesta: consolidar VFS
   y persistencia de apps, mantener ABI y aislamiento, introducir
   métricas antes de optimizar.
+
+## 2026-12-27 — Hito 17a: optimización guiada por medidas
+
+- Identificadas lecturas repetidas de FAT y datos. Ventanas FAT por
+  montaje, tag en el scratch de VFS, invalidación anterior a RMW.
+- Benchmark A/B en RO con verificación de bytes y recuentos, host
+  arranque al marcador serie, ReleaseSmall/ReleaseFast; ADR 0017.
+  Nuevas pruebas de cambio de ventana, espejos, invalidación incluso
+  ante FLUSH fallido y parser de benchmark. CI pendiente.

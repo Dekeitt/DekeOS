@@ -16,16 +16,21 @@ const Fake = struct {
     boot: Sector = [_]u8{0} ** 512,
     first: Sector = [_]u8{0} ** 512,
     second: Sector = [_]u8{0} ** 512,
+    first_next: Sector = [_]u8{0} ** 512,
+    second_next: Sector = [_]u8{0} ** 512,
     root: Sector = [_]u8{0} ** 512,
     a: Sector = [_]u8{'a'} ** 512,
     b: Sector = [_]u8{'b'} ** 512,
     note: Sector = [_]u8{0xa5} ** 512,
     ro: Sector = [_]u8{'R'} ** 512,
+    reads: usize = 0,
+    fail_flush: bool = false,
     writes: usize = 0,
     flushes: usize = 0,
     fn chain(s: *Fake, c:u16, next:u16) void {
-        w16(&s.first,@as(usize,c)*2,next);
-        w16(&s.second,@as(usize,c)*2,next);
+        const offset = @as(usize,c % 256)*2;
+        w16(if (c<256) &s.first else &s.first_next,offset,next);
+        w16(if (c<256) &s.second else &s.second_next,offset,next);
     }
     fn entry(s:*Fake, index:usize, name:*const [11]u8, attr:u8,c:u16,size:u32) void {
         const d=s.root[index*32..][0..32];
@@ -62,10 +67,13 @@ const Fake = struct {
     }
     pub fn readSector(s:*Fake,lba:u64,dest:*Sector) !void {
         if (lba>=s.capacity) return error.OutOfRange;
+        s.reads+=1;
         dest.*=switch(lba) {
             0=>s.boot,
             1=>s.first,
+            2=>s.first_next,
             33=>s.second,
+            34=>s.second_next,
             65=>s.root,
             69=>s.a,
             76=>s.b,
@@ -81,6 +89,7 @@ const Fake = struct {
     }
     pub fn flush(s:*Fake) !void {
         s.flushes+=1;
+        if (s.fail_flush) return error.FlushFailed;
     }
 };
 test "BPB FAT16 y cadena fragmentada, lectura cruzando clusters y EOF" {
@@ -172,4 +181,76 @@ test "duplicados, cadena demasiado larga, archivo vacío inválido" {
     fake.chain(7,0xffff);
     w16(&fake.root,3*32+26,8);
     try t.expectError(error.EmptyCluster,volume.mount(&fake));
+}
+
+test "A/B: mismos bytes, menos lecturas FAT y de archivo" {
+    var fake=Fake{};
+    fake.init();
+    var uncached=vfs.StoreConfigured(Fake,false){.device=&fake};
+    try uncached.mount();
+    try t.expectEqual(@as(usize,14),fake.reads);
+    var table:vfs.Table=.{};
+    const fd=try uncached.open(&table,"/welcome.txt",1);
+    var expected:[700]u8=undefined;
+    var pos:usize=0;
+    while(true) {
+        const bytes=try uncached.peekRead(&table,fd,173);
+        if(bytes.len==0) break;
+        @memcpy(expected[pos..][0..bytes.len],bytes);
+        uncached.commitRead(&table,fd,bytes.len);
+        pos+=bytes.len;
+    }
+    try t.expectEqual(@as(usize,700),pos);
+    try t.expectEqual(@as(usize,20),fake.reads);
+    try table.close(fd);
+    fake.reads=0;
+    var cached=vfs.Store(Fake){.device=&fake};
+    try cached.mount();
+    try t.expectEqual(@as(usize,4),fake.reads);
+    const cached_fd=try cached.open(&table,"/welcome.txt",1);
+    pos=0;
+    while(true) {
+        const bytes=try cached.peekRead(&table,cached_fd,173);
+        if(bytes.len==0) break;
+        try t.expectEqualSlices(u8,expected[pos..][0..bytes.len],bytes);
+        cached.commitRead(&table,cached_fd,bytes.len);
+        pos+=bytes.len;
+    }
+    try t.expectEqual(@as(usize,700),pos);
+    try t.expectEqual(@as(usize,6),fake.reads);
+}
+test "ventana FAT cambia de sector y verifica espejo tras remontar" {
+    var fake=Fake{};
+    fake.init();
+    fake.chain(2,257);
+    fake.chain(257,0xffff);
+    var volume:fat.Volume=.{};
+    try volume.mount(&fake);
+    try t.expectEqual(@as(u16,257),volume.files[0].chain[1]);
+    try t.expectEqual(@as(usize,8),fake.reads);
+    w16(&fake.second_next,2,0);
+    try t.expectError(error.FatMirror,volume.mount(&fake));
+    try t.expectEqual(@as(usize,0),volume.count);
+}
+test "cache de dato se invalida al escribir incluso si FLUSH falla" {
+    var fake=Fake{};
+    fake.init();
+    var cached=vfs.Store(Fake){.device=&fake};
+    try cached.mount();
+    var table:vfs.Table=.{};
+    const fd=try cached.open(&table,"/note.txt",3);
+    try t.expectEqualStrings("ORIGINAL",try cached.peekRead(&table,fd,8));
+    try t.expectEqual(@as(usize,5),fake.reads);
+    try t.expectEqualStrings("ORIG",try cached.peekRead(&table,fd,4));
+    try t.expectEqual(@as(usize,5),fake.reads);
+    fake.fail_flush=true;
+    try t.expectError(error.FlushFailed,cached.write(&table,fd,"NEW"));
+    try t.expectEqual(@as(usize,6),fake.reads);
+    try t.expectEqualStrings("NEW",try cached.peekRead(&table,fd,3));
+    try t.expectEqual(@as(usize,7),fake.reads);
+    try table.close(fd);
+    try cached.mount();
+    const next=try cached.open(&table,"/note.txt",1);
+    try t.expectEqualStrings("NEW",try cached.peekRead(&table,next,3));
+    try t.expectEqual(@as(usize,12),fake.reads);
 }

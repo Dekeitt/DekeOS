@@ -92,19 +92,33 @@ fn decodeName(f: *File, raw: []const u8) !void {
         }
     }
 }
+// Ventana de un sector por espejo: cada entrada utilizada sigue comprobando
+// ambas FAT. La ventana vive solo durante el montaje exclusivo.
+fn FatWindow(comptime cached: bool) type {
+    return struct {
+        index: ?u32 = null,
+        first: Sector = undefined,
+        second: Sector = undefined,
+        fn entry(w: *@This(), g: Geometry, device: anytype, cluster: u16) !u16 {
+            const offset = @as(u32, cluster) * 2;
+            const index = offset / 512;
+            if (index >= g.fat_size) return error.FatBounds;
+            if (!cached or w.index != index) {
+                w.index = null;
+                try device.readSector(1 + index, &w.first);
+                try device.readSector(1 + g.fat_size + index, &w.second);
+                w.index = index; // no publicar una lectura incompleta
+            }
+            const value = le16(&w.first, offset % 512);
+            if (value != le16(&w.second, offset % 512)) return error.FatMirror;
+            return value;
+        }
+    };
+}
 pub const Volume = struct {
     geometry: Geometry = undefined,
     files: [max_files]File = undefined,
     count: usize = 0,
-    fn fatEntry(g: Geometry, device: anytype, cluster: u16, scratch: *Sector) !u16 {
-        const offset = @as(u32, cluster) * 2;
-        if (offset / 512 >= g.fat_size) return error.FatBounds;
-        try device.readSector(1 + offset / 512, scratch);
-        const first = le16(scratch, offset % 512);
-        try device.readSector(1 + g.fat_size + offset / 512, scratch);
-        if (first != le16(scratch, offset % 512)) return error.FatMirror;
-        return first;
-    }
     fn owned(v: *const Volume, c: u16, current: *const File) bool {
         for (current.chain[0..current.count]) |old| if (old == c) return true;
         for (v.files[0..v.count]) |f| {
@@ -112,7 +126,7 @@ pub const Volume = struct {
         }
         return false;
     }
-    fn entry(v: *Volume, device: anytype, raw: []const u8, scratch: *Sector) !void {
+    fn entry(v: *Volume, device: anytype, raw: []const u8, window: anytype) !void {
         const attributes = raw[11];
         if (attributes == 8) {
             if (le16(raw,20) != 0 or le16(raw,26) != 0 or le32(raw,28) != 0) return error.UnsupportedEntry;
@@ -138,7 +152,7 @@ pub const Volume = struct {
                 if (!v.geometry.validCluster(c) or v.owned(c, f)) return error.InvalidChain;
                 f.chain[f.count] = c;
                 f.count += 1;
-                c = try fatEntry(v.geometry, device, c, scratch);
+                c = try window.entry(v.geometry, device, c);
                 if (i + 1 == required) {
                     if (!end(c)) return error.InvalidChain;
                 } else if (!v.geometry.validCluster(c)) return error.InvalidChain;
@@ -147,21 +161,24 @@ pub const Volume = struct {
         v.count += 1;
     }
     pub fn mount(v: *Volume, device: anytype) !void {
+        return v.mountConfigured(device, true);
+    }
+    pub fn mountConfigured(v: *Volume, device: anytype, comptime cached: bool) !void {
         v.count = 0;
         errdefer v.count = 0;
-        var scratch: Sector = undefined;
+        var window: FatWindow(cached) = .{};
         var root: Sector = undefined;
-        try device.readSector(0, &scratch);
-        v.geometry = try Geometry.parse(&scratch, device.capacity);
-        if (try fatEntry(v.geometry, device, 0, &scratch) != 0xfff8 or
-            !end(try fatEntry(v.geometry, device, 1, &scratch))) return error.FatReserved;
+        try device.readSector(0, &window.first);
+        v.geometry = try Geometry.parse(&window.first, device.capacity);
+        if (try window.entry(v.geometry, device, 0) != 0xfff8 or
+            !end(try window.entry(v.geometry, device, 1))) return error.FatReserved;
         for (0..v.geometry.root_sectors) |i| {
             try device.readSector(v.geometry.root_start+i, &root);
             for (0..16) |j| {
                 const raw = root[j*32..][0..32];
                 if (raw[0] == 0) return;
                 if (raw[0] == 0xe5) continue;
-                try v.entry(device, raw, &scratch);
+                try v.entry(device, raw, &window);
             }
         }
     }

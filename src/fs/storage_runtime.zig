@@ -1,6 +1,7 @@
 //! Perfil de almacenamiento: un ELF en EL0, I/O de disco fuera de excepción.
 //! Reutiliza ABI VFS (syscalls 3..6) con backend FAT16; UART bloqueante por tick.
 const std = @import("std");
+const options = @import("boot_options");
 const block = @import("../drivers/virtio_block.zig");
 const fat_vfs = @import("fat_vfs.zig");
 const proc = @import("../user/process.zig");
@@ -182,6 +183,7 @@ pub fn run() !void {
     } else |err| if (err != error.OutOfRange) return err;
     if (dev.reads != 0 or dev.writes != 0) return error.StorageRangeAccounting;
     uart.write("STORAGE: range_reject=2\n");
+    if (options.storage_benchmark) try @import("storage_bench.zig").run(&dev);
     disk = .{.device=&dev};
     var rejected = false;
     if (disk.mount()) |_| {
