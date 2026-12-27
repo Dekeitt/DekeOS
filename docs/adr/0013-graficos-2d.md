@@ -1,7 +1,7 @@
 # ADR-013 — Rasterizador puro y backend VirtIO GPU 2D
 
 ## Estado
-Experimental; CI pendiente.
+Experimental; verificado en [CI #58](https://github.com/Dekeitt/nano-os/actions/runs/52132369069).
 
 ## Decisión
 - XRGB8888, superficie acotada con stride validado, operaciones de dibujo originales y clipping, Bresenham y copia solapada. Dirty bounding rectangle sin asignaciones. Resolución inicial 320×240, 300 KiB, una sola superficie, sin doble buffer.

@@ -6,7 +6,7 @@ Inspirado en la filosofía educativa de Nand2Tetris y la sencillez de KolibriOS,
 
 ## Estado
 
-**Hitos 01–12 verificados.** [CI #54](https://github.com/Dekeitt/nano-os/actions/runs/52130668242) pasa 32 pruebas Python, 49 Zig, 49/49 pasos en ambos modos y catorce arranques QEMU. Kernel AArch64 Zig 0.15.2: PMM, MMU EL1, cachés, protección, heap, reloj con IRQ, multitarea preventiva EL1, EL0, SVC, ELF64 estático y VFS temporal. Los cuatro probes conservan hitos anteriores y ejecutan el ELF seis veces: dos exit 23, cuatro abortos, ocho rollback de reservas, dos ELF rechazados, recuperación de ocho marcos por ejecución y ocho descriptores cerrados en total; quedan cuatro archivos en RAM y cero handles. Consulta [Actions](../../actions) y [bitácora](docs/bitacora.md).
+**Hitos 01–13 verificados.** [CI #58](https://github.com/Dekeitt/nano-os/actions/runs/52132369069) pasa 32 pruebas Python, 52 Zig, 56/56 pasos en ambos modos y dieciocho arranques QEMU. Kernel AArch64 Zig 0.15.2: PMM, MMU EL1, cachés, protección, heap, reloj con IRQ, multitarea preventiva EL1, EL0, SVC, ELF64 estático y VFS temporal. Los cuatro probes conservan hitos anteriores y ejecutan el ELF seis veces: dos exit 23, cuatro abortos, ocho rollback de reservas, dos ELF rechazados, recuperación de ocho marcos por ejecución y ocho descriptores cerrados en total; quedan cuatro archivos en RAM y cero handles. Consulta [Actions](../../actions) y [bitácora](docs/bitacora.md).
 
 | Medición (ReleaseSmall) | Hito 01 | Hito 02 | Hito 03 | Hito 04 normal | Hito 05 normal | Hito 06 normal | Hito 07 normal (CI #32) | Hito 08 normal (CI #36) | Hito 09 normal (CI #41) | Hito 10 normal (CI #45) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -32,7 +32,9 @@ Shell interactiva (hito 11, verificada): `zig build shell` inicia un perfil inde
 
 IPC experimental (hito 12, verificado): perfil independiente `nano-ipc.elf`, dos contextos EL0 privados, colas fijas, receive bloqueante, preempción por IRQ y grant de página compartida RW/R revocable. ReleaseSmall 57.912 B ELF / 80.220 B PT_LOAD; dos ramas privadas de 6 marcos cada una y grant de 1 marco (52 KiB en total), íntegramente recuperados. Mailboxes 328 B y dos slots de 1936 B cada uno, dentro de PT_LOAD. El perfil mínimo conserva tamaño exacto ReleaseSmall. [Hito 12](docs/12-ipc.md).
 
-Gráficos experimentales (hito 13, CI pendiente): perfil independiente `nano-gfx.elf`, rasterizador Zig XRGB8888, VirtIO GPU 2D MMIO, 320×240 y dirty rectangle. `zig build graphics` inicia la escena, n/q por serie actualizan/liberan; `zig build graphics-image` instala la imagen. [Hito 13](docs/13-graficos.md).
+Gráficos experimentales (hito 13, verificado): perfil independiente `nano-gfx.elf`, rasterizador Zig XRGB8888, VirtIO GPU 2D MMIO, 320×240 y dirty rectangle. `zig build graphics` inicia la escena, n/q por serie actualizan/liberan; `zig build graphics-image` instala la imagen. ReleaseSmall 37.408 B ELF / 50.512 B PT_LOAD, 76 marcos dinámicos recuperados, ocho capturas QMP exactas; kernel mínimo sin crecimiento. [Hito 13](docs/13-graficos.md).
+
+![Captura real QEMU del perfil gráfico](docs/capturas/hito-13-qemu.png)
 
 Aún no hay asignaciones de heap multipágina, scheduler EL0 general con creación dinámica, integración IPC en la shell, ABI estable, sincronización general entre hilos, almacenamiento persistente ni escritorio. La RAM de la VM no representa la RAM mínima necesaria. El tiempo de arranque y la latencia todavía no se han medido.
 

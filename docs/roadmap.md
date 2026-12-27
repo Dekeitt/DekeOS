@@ -16,8 +16,8 @@ Cada fase deberá pasar su prueba antes de marcarse como terminada. «Implementa
 | 10 Archivos | RAM disk + VFS, lectura y escritura temporal | Verificado en [CI #45](https://github.com/Dekeitt/nano-os/actions/runs/52127796555), 32/64 MiB, ReleaseSmall y Debug |
 | 11 Shell | Comandos help, ls, cat, sysinfo y ejecución de programas | Verificado en [CI #49](https://github.com/Dekeitt/nano-os/actions/runs/52129172128), 32/64 MiB, ReleaseSmall y Debug |
 | 12 IPC | Mensajes y memoria compartida con controles de permisos | Verificado en [CI #54](https://github.com/Dekeitt/nano-os/actions/runs/52130668242), 32/64 MiB, ReleaseSmall y Debug |
-| 13 Gráficos | Framebuffer software y primitivas básicas | Implementado, CI pendiente |
-| 14 Ventanas | Escritorio EL0, regiones modificadas, teclado/ratón | Pendiente |
+| 13 Gráficos | Framebuffer software y primitivas básicas | Verificado en [CI #58](https://github.com/Dekeitt/nano-os/actions/runs/52132369069), 32/64 MiB, ReleaseSmall y Debug |
+| 14 Ventanas | Escritorio EL0, regiones modificadas, teclado/ratón | Siguiente |
 | 15 Aplicaciones | Editor, explorador y calculadora originales | Pendiente |
 | 16 Persistencia | VirtIO Block, FAT inicialmente, pruebas con imágenes desechables | Pendiente |
 
