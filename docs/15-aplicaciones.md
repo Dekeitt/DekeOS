@@ -115,7 +115,7 @@ No se asignan grants ni framebuffer adicional. No se mide RAM mínima
 total ni tiempo de CPU.
 
 - Exactamente 26 mensajes, 28 bloqueos, 95 reanudaciones, 1 preempción,
-  14 denegaciones, 6 punteros inválidos, 1 aborto Data Abort RO EL0
+  14 denegaciones, 6 punteros inválidos, 1 Data Abort de lectura EL0
   (ESR 0x9200000f, FAR 0xa000000, lectura denegada) y 2 archivos en RAM.
 - Calculadora retira 6 marcos al pulsar F10; compositor, editor y
   explorador siguen procesando input real y finalmente salen con status 0;
