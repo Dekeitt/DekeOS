@@ -200,3 +200,6 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
   más marcos ELF; reset confirmado antes de liberar. ADR 0014.
 - 32 pruebas Python previas aprobadas localmente; nuevo smoke compila en
   Python. Zig/QEMU pendientes en CI. No se mide latencia, FPS ni placa física.
+- CI #62: 55/55 Zig nativas, ELF de usuario compila; el script de embebido
+  rechazó el nombre nuevo por su whitelist. Se añade nano_desktop_image y
+  se vuelve a ejecutar CI; no integrado en main.

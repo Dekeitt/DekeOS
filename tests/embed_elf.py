@@ -6,7 +6,7 @@ import sys
 def main():
     source, output = map(Path, sys.argv[1:3])
     symbol = sys.argv[3] if len(sys.argv) == 4 else "nano_process_image"
-    if symbol not in ("nano_process_image", "nano_shell_image", "nano_demo_image", "nano_ipc_image"):
+    if symbol not in ("nano_process_image", "nano_shell_image", "nano_demo_image", "nano_ipc_image", "nano_desktop_image"):
         raise ValueError("símbolo no permitido")
     data = source.read_bytes()
     if not data.startswith(b"\x7fELF\x02\x01\x01") or not 64 <= len(data) <= 128 * 1024:
