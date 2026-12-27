@@ -104,3 +104,11 @@ ReleaseSmall 62.016 B ELF / 79.876 B PT_LOAD, 7908/16100 marcos libres
 antes/después, 7824/16016 durante; Debug 1.479.008 B / 329.500 B,
 7847/16039 antes/después, 7763/15955 durante. 78 DMA + 6 proceso = 336 KiB dinámicos.
 28 capturas QMP exactas; kernel mínimo y otros perfiles ReleaseSmall sin cambio.
+
+## Perfil aplicaciones (hito 15, experimental)
+Cuatro ELF: compositor, editor, calculadora y explorador aislados. IPC
+estrella con tres pares de mailboxes existentes; mensajes de vista de
+64 B, teclas de 2 B, permisos por rol. Compositor exclusivo de GPU y
+entrada; VFS temporal del editor y explorador con permisos distintos;
+conmutación por frame y preempción por tick, reaper individual.
+[Detalle](15-aplicaciones.md).

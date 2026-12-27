@@ -1,5 +1,8 @@
 //! Coordinador EL1: ELF aislado, validación de lotes, GPU e input fuera de SVC.
 const std = @import("std");
+const options = @import("boot_options");
+const suite = @import("apps_runtime.zig");
+const events = @import("input_events.zig");
 const abi = @import("desktop_abi.zig");
 const raster = @import("raster.zig");
 const gpu_driver = @import("../drivers/virtio_gpu.zig");
@@ -101,24 +104,6 @@ fn scrub(pa: u64, count: usize) void {
     const memory: [*]u8 = @ptrFromInt(pa);
     @memset(memory[0..count * 4096], 0);
 }
-fn waitEvent(keyboard: *input.Input, mouse: *input.Input, prefer_mouse: *bool) !u64 {
-    // IRQ solo del reloj; never spin while idle. Keyboard SYN no altera el ratón.
-    cpu.nano_enable_irq();
-    defer cpu.nano_mask_all();
-    while (true) {
-        for (0..2) |i| {
-            const is_mouse = if (i == 0) prefer_mouse.* else !prefer_mouse.*;
-            const device = if (is_mouse) mouse else keyboard;
-            if (try device.poll()) |event| {
-                prefer_mouse.* = !is_mouse;
-                if ((is_mouse and (event.kind == 0 or event.kind == 2 or (event.kind == 1 and event.code == 272))) or
-                    (!is_mouse and event.kind == 1 and event.code < 256))
-                    return (@as(u64, event.kind) << 48) | (@as(u64, event.code) << 32) | @as(u32, @bitCast(event.value));
-            }
-        }
-        cpu.nano_wait_irq();
-    }
-}
 fn present(gpu: *gpu_driver.Gpu, number: *u64) !u64 {
     const dirty = surface.dirty orelse return 0;
     try gpu.present(dirty);
@@ -197,6 +182,13 @@ pub fn run() !void {
         } else |_| {}
     };
     try mouse.configure();
+    var number: u64 = 0;
+    if (options.apps) {
+        uart.write("APPS: dma_pages=78 initial=");
+        uart.writeDecimal(initial);
+        uart.write("\n");
+        try suite.run(&surface, &gpu, &keyboard, &mouse, &.{ fb, fb + (pages - 1) * 4096, queue, kq, mq, base, devices.keyboard, devices.mouse });
+    } else {
     const image: [*]const u8 = @ptrCast(&nano_desktop_image);
     try proc.prepare(&p, image[0..@intFromPtr(&nano_desktop_image_end) - @intFromPtr(image)], null);
     var prepared = true;
@@ -220,7 +212,6 @@ pub fn run() !void {
     saved.elr = p.entry;
     saved.spsr = protocol.user_spsr;
     sp = elf.stack_top;
-    var number: u64 = 0;
     var prefer_mouse = false;
     while (true) {
         try proc.checkStack();
@@ -232,7 +223,7 @@ pub fn run() !void {
         if (result != 1 or !cpu.irqsMasked() or cpu.nano_read_sp_el0() != old_sp or action == .running)
             return error.DesktopReturn;
         switch (action) {
-            .wait => saved.gpr[0] = try waitEvent(&keyboard, &mouse, &prefer_mouse),
+            .wait => saved.gpr[0] = try events.waitEvent(&keyboard, &mouse, &prefer_mouse),
             .present => saved.gpr[0] = try present(&gpu, &number),
             .exit, .fault => break,
             .running => unreachable,
@@ -244,6 +235,7 @@ pub fn run() !void {
     prepared = false;
     try proc.checkRetired(p.branch.mappings[0..count], p.branch.frames[0..frames], device_free);
     if (action != .exit or code != 0 or rejected != 3 or number == 0) return error.DesktopProcessFailed;
+    }
     try mouse.reset();
     try keyboard.reset();
     try gpu.close();
@@ -262,15 +254,19 @@ pub fn run() !void {
     physical.allocator.freeRun(fb, pages) catch unreachable;
     gpu_owned = false;
     if (physical.allocator.free_pages != initial) return error.DesktopLeak;
-    uart.write("DESK: restored=");
+    uart.write(if (options.apps) "APPS: restored=" else "DESK: restored=");
     uart.writeDecimal(initial);
-    uart.write(" rejected=");
-    uart.writeDecimal(rejected);
-    uart.write(" frames=");
-    uart.writeDecimal(number);
-    uart.write("\nNANO_DESKTOP_OK\n");
+    if (options.apps) {
+        uart.write("\nNANO_APPS_OK\n");
+    } else {
+        uart.write(" rejected=");
+        uart.writeDecimal(rejected);
+        uart.write(" frames=");
+        uart.writeDecimal(number);
+        uart.write("\nNANO_DESKTOP_OK\n");
+    }
     cpu.nano_enable_irq();
     const tick = timer.ticks();
     while (timer.ticks() == tick) cpu.nano_wait_irq();
-    uart.write("NANO_DESKTOP_TIMER_OK\n");
+    uart.write(if (options.apps) "NANO_APPS_TIMER_OK\n" else "NANO_DESKTOP_TIMER_OK\n");
 }

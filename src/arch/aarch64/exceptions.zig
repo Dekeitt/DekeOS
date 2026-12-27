@@ -10,6 +10,7 @@ const scheduler = @import("../../scheduler/kernel.zig");
 const sched_probe = @import("../../scheduler/probe.zig");
 const user_probe = @import("../../user/probe.zig");
 const process = @import("../../user/process.zig");
+const suite = @import("../../graphics/apps_runtime.zig");
 const desktop = @import("../../graphics/desktop.zig");
 const ipc = @import("../../ipc/runtime.zig");
 
@@ -110,7 +111,9 @@ export fn nano_handle_exception(frame: *Frame) callconv(.c) *Frame {
         },
         8 => {
             if (options.probes or options.shell or options.ipc or options.desktop) {
-                if (options.desktop and desktop.isActive()) {
+                if (options.apps and suite.isActive()) {
+                    suite.onSync(frame) catch |err| fatal(frame, @errorName(err));
+                } else if (options.desktop and desktop.isActive()) {
                     desktop.onSync(frame) catch |err| fatal(frame, @errorName(err));
                 } else if (options.ipc and ipc.isActive()) {
                     ipc.onSync(frame) catch |err| fatal(frame, @errorName(err));
@@ -130,7 +133,9 @@ export fn nano_handle_exception(frame: *Frame) callconv(.c) *Frame {
                 if (gic.isSpecial(id)) return frame;
                 if (id == gic.timer_intid and timer.onInterrupt()) {
                     gic.end(token);
-                    if (options.desktop and desktop.isActive()) {
+                    if (options.apps and suite.isActive()) {
+                        suite.onIrq(frame) catch |err| fatal(frame, @errorName(err));
+                    } else if (options.desktop and desktop.isActive()) {
                         desktop.onIrq(frame) catch |err| fatal(frame, @errorName(err));
                     } else if (options.ipc and ipc.isActive()) {
                         ipc.onIrq(frame) catch |err| fatal(frame, @errorName(err));

@@ -1,0 +1,431 @@
+//! Coordinador fijo de cuatro ramas privadas, IPC estrella, compositor EL0.
+//! Activación/retirada de ramas y operaciones de dispositivos fuera de excepción.
+const std = @import("std");
+const star = @import("../ipc/star.zig");
+const proc = @import("../user/process.zig");
+const elf = @import("../user/elf.zig");
+const protocol = @import("../user/protocol.zig");
+const virtual = @import("../memory/virtual.zig");
+const physical = @import("../memory/physical.zig");
+const cpu = @import("../arch/aarch64/cpu.zig");
+const Frame = @import("../arch/aarch64/context.zig").Frame;
+const sys = @import("../syscall/kernel.zig");
+const vfs = @import("../fs/vfs.zig");
+const uart = @import("../drivers/pl011.zig");
+const gpu_driver = @import("../drivers/virtio_gpu.zig");
+const input = @import("../drivers/virtio_input.zig");
+const events = @import("input_events.zig");
+const abi = @import("desktop_abi.zig");
+const raster = @import("raster.zig");
+
+extern fn nano_resume_user(*const Frame, u64) u64;
+extern fn nano_user_return() void;
+extern const nano_gui_image: u8;
+extern const nano_gui_image_end: u8;
+extern const nano_editor_image: u8;
+extern const nano_editor_image_end: u8;
+extern const nano_calculator_image: u8;
+extern const nano_calculator_image_end: u8;
+extern const nano_explorer_image: u8;
+extern const nano_explorer_image_end: u8;
+
+const State = enum { unused, ready, running, receive, input, present, stopped, retired };
+const Slot = struct {
+    p: proc.Process,
+    frame: Frame,
+    sp: u64,
+    state: State,
+    pending: bool,
+    exit: ?u8,
+    fault_esr: u64,
+    fault_far: u64,
+};
+var slots: [star.count]Slot = undefined;
+var boxes: star.Star = undefined;
+var disk: vfs.Store = undefined;
+var surface: *raster.Surface = undefined;
+var active: ?usize = null;
+var messages: u64 = 0;
+var blocked: u64 = 0;
+var switches: u64 = 0;
+var preemptions: u64 = 0;
+var denied: u64 = 0;
+var bad_ptr: u64 = 0;
+var reaped: u64 = 0;
+var faults: u64 = 0;
+var frame_num: u64 = 0;
+
+fn current() *volatile ?usize {
+    return &active;
+}
+pub fn isActive() bool {
+    return current().* != null;
+}
+fn setValue(frame: *Frame, value: i64) void {
+    frame.gpr[0] = @bitCast(value);
+}
+fn yieldToKernel(slot: *Slot, frame: *Frame, state: State) void {
+    slot.frame = frame.*;
+    slot.sp = cpu.nano_read_sp_el0();
+    slot.state = state;
+    frame.elr = @intFromPtr(&nano_user_return);
+    frame.spsr = 0x3c5;
+}
+fn errno(err: star.Error) i64 {
+    return switch (err) {
+        error.Invalid => -22,
+        error.Access => blk: {
+            denied += 1;
+            break :blk -13;
+        },
+        error.Closed => -32,
+        error.Full => -11,
+        error.TooLarge => -90,
+    };
+}
+fn forbidden() i64 {
+    denied += 1;
+    return -13;
+}
+fn pointerError() i64 {
+    bad_ptr += 1;
+    return -14;
+}
+fn wake(id: usize, source: usize) void {
+    const slot = &slots[id];
+    if (slot.state == .receive and slot.pending and slot.frame.gpr[0] == source + 1)
+        slot.state = .ready;
+}
+fn send(id: usize, frame: *const Frame) i64 {
+    const dest = frame.gpr[0];
+    const len = frame.gpr[2];
+    boxes.canSend(id, dest, len) catch |err| return errno(err);
+    var buffer: [star.max_message]u8 = undefined;
+    const bytes = buffer[0..@intCast(len)];
+    slots[id].p.window.copyFromUser(frame.gpr[1], bytes) catch return pointerError();
+    boxes.send(id, dest, bytes) catch unreachable;
+    messages += 1;
+    wake(@intCast(dest - 1), id);
+    return @intCast(len);
+}
+/// SVC 13(peer, ptr, cap): bloqueo de un canal identificado por endpoint.
+/// Null solo después de validar todo el destino, repetir en su rama al despertar.
+fn receive(id: usize, frame: *const Frame) ?i64 {
+    const from = frame.gpr[0];
+    const address = frame.gpr[1];
+    const cap = frame.gpr[2];
+    const bytes = boxes.peek(id, from, cap) catch |err| return errno(err);
+    slots[id].p.window.validateToUser(address, @intCast(cap)) catch return pointerError();
+    if (bytes) |msg| {
+        slots[id].p.window.copyToUser(address, msg, @intCast(cap)) catch return pointerError();
+        boxes.consume(id, from);
+        return @intCast(msg.len);
+    }
+    return null;
+}
+fn draw(id: usize, frame: *const Frame) i64 {
+    if (id != 0) return forbidden();
+    const count = frame.gpr[1];
+    if (count == 0 or count > abi.max_batch or frame.gpr[2] != 0) return -22;
+    var commands: [abi.max_batch]abi.Command = undefined;
+    const batch = commands[0..@intCast(count)];
+    slots[id].p.window.copyFromUser(frame.gpr[0], std.mem.sliceAsBytes(batch)) catch return pointerError();
+    if (!abi.valid(batch)) return -22;
+    for (batch) |c| surface.fill(.{ .x = c.x, .y = c.y, .w = c.w, .h = c.h }, c.color);
+    return @intCast(count);
+}
+fn list(id: usize, frame: *const Frame) i64 {
+    if (id != 3) return forbidden();
+    const cap = frame.gpr[2];
+    if (cap > 32) return -90;
+    const name = disk.nameAt(frame.gpr[0]) orelse return 0;
+    if (name.len > cap) return -90;
+    slots[id].p.window.copyToUser(frame.gpr[1], name, @intCast(cap)) catch return pointerError();
+    return @intCast(name.len);
+}
+pub fn onSync(frame: *Frame) !void {
+    const id = current().* orelse return error.NoAppsContext;
+    const slot = &slots[id];
+    if (slot.state != .running or frame.slot != 8 or !protocol.userOrigin(frame.spsr) or !cpu.irqsMasked())
+        return error.AppsOrigin;
+    if (frame.esr & ~@as(u64, 0xffff) != 0x56000000 or frame.elr < 4 or !slot.p.window.executable(frame.elr - 4)) {
+        slot.fault_esr = frame.esr;
+        slot.fault_far = frame.far;
+        yieldToKernel(slot, frame, .stopped);
+        return;
+    }
+    if (frame.esr & 0xffff == 0) {
+        switch (frame.gpr[8]) {
+            8 => {
+                setValue(frame, send(id, frame));
+                return;
+            },
+            13 => {
+                if (receive(id, frame)) |value| {
+                    setValue(frame, value);
+                } else {
+                    slot.pending = true;
+                    blocked += 1;
+                    yieldToKernel(slot, frame, .receive);
+                }
+                return;
+            },
+            10 => {
+                setValue(frame, draw(id, frame));
+                return;
+            },
+            11, 12 => {
+                if (id != 0) {
+                    setValue(frame, forbidden());
+                    return;
+                }
+                if (frame.gpr[0] != 0 or frame.gpr[1] != 0 or frame.gpr[2] != 0) {
+                    setValue(frame, -22);
+                    return;
+                }
+                yieldToKernel(slot, frame, if (frame.gpr[8] == 11) .present else .input);
+                return;
+            },
+            6 => {
+                setValue(frame, list(id, frame));
+                return;
+            },
+            3, 4, 5 => {
+                // Solo editor y explorador; explorador exclusivamente RO.
+                if ((id != 1 and id != 3) or (id == 3 and frame.gpr[8] == 3 and frame.gpr[2] != 1)) {
+                    setValue(frame, forbidden());
+                    return;
+                }
+            },
+            1 => {
+                if (frame.gpr[0] != 1 and id != 1) {
+                    setValue(frame, forbidden());
+                    return;
+                }
+            },
+            else => {},
+        }
+    }
+    const files: ?sys.Files = if (id == 1 or id == 3) .{ .disk = &disk, .table = &slot.p.files } else null;
+    switch (try sys.handleContext(frame, &slot.p.window, files)) {
+        .value => {},
+        .exit_code => |status| {
+            slot.exit = status;
+            yieldToKernel(slot, frame, .stopped);
+        },
+        .exec => return error.AppsUnexpectedExec,
+    }
+}
+pub fn onIrq(frame: *Frame) !void {
+    const id = current().* orelse return error.NoAppsContext;
+    const slot = &slots[id];
+    if (slot.state != .running or frame.slot != 9 or !protocol.userOrigin(frame.spsr) or !cpu.irqsMasked())
+        return error.AppsIrq;
+    preemptions += 1;
+    yieldToKernel(slot, frame, .ready);
+}
+fn image(start: *const u8, end: *const u8) []const u8 {
+    const ptr: [*]const u8 = @ptrCast(start);
+    return ptr[0..@intFromPtr(end) - @intFromPtr(start)];
+}
+fn prepare() !usize {
+    boxes = .{};
+    disk.init();
+    for (&slots) |*slot| slot.state = .unused;
+    var prepared: usize = 0;
+    errdefer for (slots[0..prepared]) |*slot| {
+        virtual.discardProcess(&slot.p.branch);
+        slot.state = .retired;
+    };
+    const images = [_][]const u8{
+        image(&nano_gui_image, &nano_gui_image_end),
+        image(&nano_editor_image, &nano_editor_image_end),
+        image(&nano_calculator_image, &nano_calculator_image_end),
+        image(&nano_explorer_image, &nano_explorer_image_end),
+    };
+    var frames: usize = 0;
+    for (&slots, images) |*slot, program| {
+        try proc.prepare(&slot.p, program, null);
+        prepared += 1;
+        slot.frame = std.mem.zeroes(Frame);
+        slot.frame.elr = slot.p.entry;
+        slot.frame.spsr = protocol.user_spsr;
+        slot.sp = elf.stack_top;
+        slot.state = .ready;
+        slot.pending = false;
+        slot.exit = null;
+        slot.fault_esr = 0;
+        slot.fault_far = 0;
+        frames += slot.p.branch.frame_count;
+    }
+    for (&slots, 0..) |*slot, id| {
+        for (slots[0..id]) |*other| {
+            for (slot.p.branch.frames[0..slot.p.branch.frame_count]) |pa| {
+                for (other.p.branch.frames[0..other.p.branch.frame_count]) |peer_pa| {
+                    if (pa == peer_pa) return error.AppsPrivateOverlap;
+                }
+            }
+        }
+    }
+    return frames;
+}
+fn reap(id: usize) !void {
+    const slot = &slots[id];
+    const discarded = boxes.retire(id);
+    if (id == 0) {
+        for (1..star.count) |peer| wake(peer, 0);
+    } else wake(0, id);
+    const closed = slot.p.files.closeAll();
+    const frames = slot.p.branch.frame_count;
+    const count = slot.p.branch.count;
+    const free = physical.allocator.free_pages + frames;
+    virtual.discardProcess(&slot.p.branch);
+    try proc.checkRetired(slot.p.branch.mappings[0..count], slot.p.branch.frames[0..frames], free);
+    slot.state = .retired;
+    reaped += 1;
+    uart.write("APPS: reap id=");
+    uart.writeDecimal(id + 1);
+    uart.write(" frames=");
+    uart.writeDecimal(frames);
+    uart.write(" closed=");
+    uart.writeDecimal(closed);
+    uart.write(" dropped=");
+    uart.writeDecimal(discarded);
+    if (slot.exit) |exit| {
+        uart.write(" exit=");
+        uart.writeDecimal(exit);
+    } else {
+        faults += 1;
+        uart.write(" esr=");
+        uart.writeHex(slot.fault_esr);
+        uart.write(" far=");
+        uart.writeHex(slot.fault_far);
+    }
+    uart.write("\n");
+}
+fn resumeSlot(id: usize, hardware: []const u64) !void {
+    const slot = &slots[id];
+    try virtual.activateProcess(&slot.p.branch);
+    defer virtual.deactivateProcess(&slot.p.branch) catch unreachable;
+    try proc.checkMaps(&slot.p);
+    try proc.denied(virtual.shared_va);
+    for (hardware) |pa| try proc.denied(pa);
+    for (&slots, 0..) |*other, peer| {
+        if (peer == id or other.state == .retired) continue;
+        for (other.p.branch.frames[0..other.p.branch.frame_count]) |pa| try proc.denied(pa);
+    }
+    if (slot.pending) {
+        const value = receive(id, &slot.frame) orelse return error.AppsSpuriousWake;
+        setValue(&slot.frame, value);
+        slot.pending = false;
+    }
+    const old_sp = cpu.nano_read_sp_el0();
+    slot.state = .running;
+    current().* = id;
+    const result = nano_resume_user(&slot.frame, slot.sp);
+    current().* = null;
+    if (result != 1 or slot.state == .running or cpu.nano_read_current_el() != 1 or
+        !cpu.irqsMasked() or cpu.nano_read_sp_el0() != old_sp) return error.AppsReturn;
+    switches += 1;
+    try proc.checkStack();
+}
+fn present(gpu: *gpu_driver.Gpu) !u64 {
+    const r = surface.dirty orelse return 0;
+    try gpu.present(r);
+    surface.clearDirty();
+    frame_num += 1;
+    uart.write("APPS: frame=");
+    uart.writeDecimal(frame_num);
+    uart.write(" rect=");
+    uart.writeDecimal(r.x);
+    uart.write(",");
+    uart.writeDecimal(r.y);
+    uart.write(",");
+    uart.writeDecimal(r.w);
+    uart.write(",");
+    uart.writeDecimal(r.h);
+    uart.write(" bytes=");
+    uart.writeDecimal(@as(u64,r.w)*r.h*4);
+    uart.write("\n");
+    return frame_num;
+}
+pub fn run(target: *raster.Surface, gpu: *gpu_driver.Gpu, keyboard: *input.Input, mouse: *input.Input, hardware: []const u64) !void {
+    if (!cpu.irqsMasked()) return error.AppsInitialState;
+    surface = target;
+    const initial = physical.allocator.free_pages;
+    const frames = try prepare();
+    defer for (&slots) |*slot| {
+        if (slot.state != .retired and slot.state != .unused) {
+            _ = slot.p.files.closeAll();
+            virtual.discardProcess(&slot.p.branch);
+        }
+    };
+    if (physical.allocator.free_pages + frames != initial) return error.AppsAccounting;
+    uart.write("APPS: contexts=4 private_pages=");
+    uart.writeDecimal(frames);
+    uart.write(" mailbox=");
+    uart.writeDecimal(@sizeOf(star.Star));
+    uart.write(" free=");
+    uart.writeDecimal(physical.allocator.free_pages);
+    uart.write("\n");
+    var next: usize = 0;
+    var prefer_mouse = false;
+    var shutdown: usize = 0;
+    while (reaped < star.count) {
+        var ready: ?usize = null;
+        for (0..star.count) |i| {
+            const id = (next+i)%star.count;
+            if (slots[id].state == .ready) {
+                ready = id;
+                break;
+            }
+        }
+        if (ready) |id| {
+            try resumeSlot(id,hardware);
+            switch (slots[id].state) {
+                .present => {
+                    slots[id].frame.gpr[0] = try present(gpu);
+                    slots[id].state = .ready;
+                },
+                .stopped => try reap(id),
+                else => {},
+            }
+            next = (id+1)%star.count;
+        } else if (slots[0].state == .input) {
+            slots[0].frame.gpr[0] = try events.waitEvent(keyboard,mouse,&prefer_mouse);
+            slots[0].state = .ready;
+        } else return error.AppsDeadlock;
+        if (slots[0].state == .retired) {
+            shutdown += 1;
+            // No depender de cooperación ilimitada tras el cierre del servidor.
+            if (shutdown > 16) {
+                for (1..star.count) |id| if (slots[id].state != .retired) {
+                    slots[id].fault_esr = 0;
+                    slots[id].fault_far = 0;
+                    try reap(id);
+                };
+            }
+        }
+    }
+    if (physical.allocator.free_pages != initial or slots[0].exit != @as(?u8,0) or frame_num == 0)
+        return error.AppsResult;
+    uart.write("APPS: private_restored=");
+    uart.writeDecimal(initial);
+    uart.write(" messages=");
+    uart.writeDecimal(messages);
+    uart.write(" blocked=");
+    uart.writeDecimal(blocked);
+    uart.write(" switches=");
+    uart.writeDecimal(switches);
+    uart.write(" preemptions=");
+    uart.writeDecimal(preemptions);
+    uart.write(" denied=");
+    uart.writeDecimal(denied);
+    uart.write(" bad_ptr=");
+    uart.writeDecimal(bad_ptr);
+    uart.write(" faults=");
+    uart.writeDecimal(faults);
+    uart.write(" files=");
+    uart.writeDecimal(disk.count());
+    uart.write("\n");
+}

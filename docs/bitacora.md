@@ -220,3 +220,15 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
   prueba de instalación desktop-image, hardware físico y latencia/FPS.
 - Siguiente: Hito 15 aplicaciones originales, conectar IPC y compositor
   y probar aislamiento de ventanas de cada aplicación antes de ampliar UI.
+
+## 2026-12-27 — Hito 15: aplicaciones gráficas independientes
+
+- Perfil apps: cuatro ELF privados, router estrella sobre 3 Mailboxes de
+  hito 12, SVC 8/13, permisos por rol, editor 40 caracteres y guardado RAM,
+  calculadora entera, explorador de raíz RO; compositor texto 5×7 y mosaico.
+- Smoke QMP prevé 20 capturas, 26 mensajes, 14 denegaciones, 6 punteros
+  inválidos, un fallo MMIO selectivo de calculadora y recuperación exacta.
+  32 Python locales aprobadas, oráculo produce 20 imágenes distintas.
+  Zig/QEMU pendientes en CI.
+- ADR 0015, no segundo framebuffer, sin grants, apps/desktop separados;
+  sin Unicode, apps dinámicas, disco ni hardware real.
