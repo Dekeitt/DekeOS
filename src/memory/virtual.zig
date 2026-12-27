@@ -137,7 +137,7 @@ pub fn init(comptime probes: bool) !void {
         if (physical.allocator.state(addr) != .outside) return error.MMIOOverlapsRAM;
         try tables.map(&storage, addr, addr, .page, .device);
     }
-    if (options.graphics) {
+    if (options.graphics or options.storage) {
         for (physical.graphics_mmio_pages) |addr| {
             if (physical.allocator.state(addr) != .outside) return error.MMIOOverlapsRAM;
             try tables.map(&storage, addr, addr, .page, .device);

@@ -33,7 +33,7 @@ pub fn init() !void {
             if (r.start < addr + pmm.page_size and top > addr)
                 return error.MMIOOverlapsReservation;
         }
-        if (options.graphics) {
+        if (options.graphics or options.storage) {
             for (graphics_mmio_pages) |addr| {
                 if (r.start < addr + pmm.page_size and top > addr) return error.MMIOOverlapsReservation;
             }

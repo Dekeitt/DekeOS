@@ -10,6 +10,7 @@ const scheduler = @import("../../scheduler/kernel.zig");
 const sched_probe = @import("../../scheduler/probe.zig");
 const user_probe = @import("../../user/probe.zig");
 const process = @import("../../user/process.zig");
+const storage = @import("../../fs/storage_runtime.zig");
 const suite = @import("../../graphics/apps_runtime.zig");
 const desktop = @import("../../graphics/desktop.zig");
 const ipc = @import("../../ipc/runtime.zig");
@@ -110,8 +111,10 @@ export fn nano_handle_exception(frame: *Frame) callconv(.c) *Frame {
             fatal(frame, "sincrona EL1 no recuperable");
         },
         8 => {
-            if (options.probes or options.shell or options.ipc or options.desktop) {
-                if (options.apps and suite.isActive()) {
+            if (options.probes or options.shell or options.ipc or options.desktop or options.storage) {
+                if (options.storage and storage.isActive()) {
+                    storage.onSync(frame) catch |err| fatal(frame, @errorName(err));
+                } else if (options.apps and suite.isActive()) {
                     suite.onSync(frame) catch |err| fatal(frame, @errorName(err));
                 } else if (options.desktop and desktop.isActive()) {
                     desktop.onSync(frame) catch |err| fatal(frame, @errorName(err));
@@ -127,13 +130,15 @@ export fn nano_handle_exception(frame: *Frame) callconv(.c) *Frame {
             fatal(frame, "sincrona EL0 fuera de autoprueba");
         },
         9 => {
-            if (options.probes or options.shell or options.ipc or options.desktop) {
+            if (options.probes or options.shell or options.ipc or options.desktop or options.storage) {
                 const token = gic.acknowledge();
                 const id = gic.interruptId(token);
                 if (gic.isSpecial(id)) return frame;
                 if (id == gic.timer_intid and timer.onInterrupt()) {
                     gic.end(token);
-                    if (options.apps and suite.isActive()) {
+                    if (options.storage and storage.isActive()) {
+                        storage.onIrq(frame) catch |err| fatal(frame, @errorName(err));
+                    } else if (options.apps and suite.isActive()) {
                         suite.onIrq(frame) catch |err| fatal(frame, @errorName(err));
                     } else if (options.desktop and desktop.isActive()) {
                         desktop.onIrq(frame) catch |err| fatal(frame, @errorName(err));

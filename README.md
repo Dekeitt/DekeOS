@@ -160,6 +160,8 @@ docs/                         Diseño, decisiones, hitos y bitácora
 - [Hito 13: gráficos 2D](docs/13-graficos.md).
 - [Hito 14: escritorio EL0](docs/14-ventanas.md).
 - [Hito 15: aplicaciones gráficas independientes](docs/15-aplicaciones.md).
+- [Hito 16: almacenamiento persistente](docs/16-persistencia.md) (experimental).
+- [Decisión ADR-016: FAT16 acotado](docs/adr/0016-fat16-acotado.md).
 - [Decisión ADR-015: IPC estrella](docs/adr/0015-apps-ipc-estrella.md).
 - [Decisión ADR-014: compositor EL0](docs/adr/0014-compositor-el0.md).
 - [Decisión ADR-010: RAM disk acotado](docs/adr/0010-vfs-ram.md).

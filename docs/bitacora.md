@@ -258,3 +258,15 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
   confundir con el arrastre de ventanas del perfil H14. Entrada por tick.
 - Siguiente: Hito 16 VirtIO Block y FAT sobre imágenes desechables,
   validar persistencia tras reinicio y política de acceso desde VFS.
+
+## 2026-12-27 — Hito 16: almacenamiento persistente
+
+- VirtIO Block MMIO moderno, 1 página DMA, sector 512 B, una petición,
+  RO/FLUSH, reset antes de recuperar. FAT16 raíz 8.3, cadenas acotadas
+  validadas (espejos, ciclos y propiedad); VFS y shell ELF.
+- RMW + FLUSH para archivos existentes de un clúster y tamaño fijo.
+  Lector fragmentado hasta 4 KiB. No creación, extensión, truncado ni
+  cambios a metadatos. Sin journal, no montar discos físicos.
+- Generador FAT16 host exclusivo, dos arranques del mismo disco más
+  RO/corrupta, comparación completa de bytes del host; 34 Python
+  aprobadas localmente; Zig/QEMU pendientes CI. ADR 0016.

@@ -1,0 +1,178 @@
+//! Subconjunto FAT16 superfloppy, sector/cluster 512 B, raíz plana 8.3.
+//! Analizar todas las entradas usadas y cadenas antes de permitir I/O de fichero.
+const std = @import("std");
+pub const Sector = [512]u8;
+pub const max_files = 8;
+pub const max_clusters = 8;
+pub const max_file_bytes = max_clusters * 512;
+
+fn le16(s: []const u8, off: usize) u16 {
+    return std.mem.readInt(u16, s[off..][0..2], .little);
+}
+fn le32(s: []const u8, off: usize) u32 {
+    return std.mem.readInt(u32, s[off..][0..4], .little);
+}
+fn end(c: u16) bool {
+    return c >= 0xfff8;
+}
+pub const Geometry = struct {
+    total: u32,
+    fat_size: u32,
+    root_start: u32,
+    root_sectors: u32,
+    data_start: u32,
+    clusters: u32,
+    pub fn parse(b: *const Sector, capacity: u64) !Geometry {
+        if (b[510] != 0x55 or b[511] != 0xaa or
+            !((b[0] == 0xeb and b[2] == 0x90) or b[0] == 0xe9) or
+            le16(b, 11) != 512 or b[13] != 1 or le16(b, 14) != 1 or b[16] != 2 or
+            b[21] != 0xf8 or le32(b, 28) != 0 or b[38] != 0x29)
+            return error.UnsupportedBpb;
+        const root = le16(b, 17);
+        const fat: u32 = le16(b, 22);
+        const small = le16(b, 19);
+        const large = le32(b, 32);
+        if (root < 16 or root > 64 or root % 16 != 0 or fat == 0 or fat > 256 or
+            (small == 0) == (large == 0)) return error.UnsupportedBpb;
+        const total: u32 = if (small != 0) small else large;
+        const root_start = 1 + 2 * fat;
+        const root_sectors = @as(u32, root) / 16;
+        const data_start = root_start + root_sectors;
+        if (total > capacity or total <= data_start) return error.VolumeBounds;
+        const clusters = total - data_start;
+        // FAT16 por recuento real, no por una etiqueta. Evitar ID reservados.
+        if (clusters < 4085 or clusters > 65518 or (clusters + 2) * 2 > fat * 512)
+            return error.NotFat16;
+        return .{ .total = total, .fat_size = fat, .root_start = root_start, .root_sectors = root_sectors, .data_start = data_start, .clusters = clusters };
+    }
+    pub fn validCluster(g: Geometry, c: u16) bool {
+        return c >= 2 and @as(u32, c) < g.clusters + 2 and c < 0xfff0;
+    }
+    pub fn sector(g: Geometry, c: u16) !u32 {
+        if (!g.validCluster(c)) return error.InvalidCluster;
+        return g.data_start + @as(u32, c) - 2;
+    }
+};
+pub const File = struct {
+    name: [12]u8 = undefined,
+    len: usize = 0,
+    size: usize = 0,
+    readonly: bool = false,
+    count: usize = 0,
+    chain: [max_clusters]u16 = undefined,
+    pub fn filename(f: *const File) []const u8 {
+        return f.name[0..f.len];
+    }
+};
+fn validChar(c: u8) bool {
+    return (c >= 'A' and c <= 'Z') or (c >= '0' and c <= '9') or c == '_' or c == '-';
+}
+fn lower(c: u8) u8 {
+    return if (c >= 'A' and c <= 'Z') c + 32 else c;
+}
+fn decodeName(f: *File, raw: []const u8) !void {
+    var base: usize = 8;
+    var ext: usize = 3;
+    while (base > 0 and raw[base - 1] == ' ') base -= 1;
+    while (ext > 0 and raw[8 + ext - 1] == ' ') ext -= 1;
+    if (base == 0) return error.InvalidName;
+    f.len = 0;
+    for (raw[0..base]) |c| {
+        if (!validChar(c)) return error.InvalidName;
+        f.name[f.len] = lower(c);
+        f.len += 1;
+    }
+    if (ext != 0) {
+        f.name[f.len] = '.';
+        f.len += 1;
+        for (raw[8..8+ext]) |c| {
+            if (!validChar(c)) return error.InvalidName;
+            f.name[f.len] = lower(c);
+            f.len += 1;
+        }
+    }
+}
+pub const Volume = struct {
+    geometry: Geometry = undefined,
+    files: [max_files]File = undefined,
+    count: usize = 0,
+    fn fatEntry(g: Geometry, device: anytype, cluster: u16, scratch: *Sector) !u16 {
+        const offset = @as(u32, cluster) * 2;
+        if (offset / 512 >= g.fat_size) return error.FatBounds;
+        try device.readSector(1 + offset / 512, scratch);
+        const first = le16(scratch, offset % 512);
+        try device.readSector(1 + g.fat_size + offset / 512, scratch);
+        if (first != le16(scratch, offset % 512)) return error.FatMirror;
+        return first;
+    }
+    fn owned(v: *const Volume, c: u16, current: *const File) bool {
+        for (current.chain[0..current.count]) |old| if (old == c) return true;
+        for (v.files[0..v.count]) |f| {
+            for (f.chain[0..f.count]) |old| if (old == c) return true;
+        }
+        return false;
+    }
+    fn entry(v: *Volume, device: anytype, raw: []const u8, scratch: *Sector) !void {
+        const attributes = raw[11];
+        if (attributes == 8) {
+            if (le16(raw,20) != 0 or le16(raw,26) != 0 or le32(raw,28) != 0) return error.UnsupportedEntry;
+            return; // etiqueta de volumen, no cadena
+        }
+        if (attributes & ~@as(u8, 0x21) != 0 or le16(raw, 20) != 0) return error.UnsupportedEntry;
+        if (v.count == max_files) return error.TooManyFiles;
+        const f = &v.files[v.count];
+        f.* = .{};
+        try decodeName(f, raw[0..11]);
+        for (v.files[0..v.count]) |*other| {
+            if (std.mem.eql(u8, f.filename(), other.filename())) return error.DuplicateName;
+        }
+        f.readonly = attributes & 1 != 0;
+        f.size = le32(raw, 28);
+        if (f.size > max_file_bytes) return error.FileTooLarge;
+        var c = le16(raw, 26);
+        if (f.size == 0) {
+            if (c != 0) return error.EmptyCluster;
+        } else {
+            const required = (f.size + 511) / 512;
+            for (0..required) |i| {
+                if (!v.geometry.validCluster(c) or v.owned(c, f)) return error.InvalidChain;
+                f.chain[f.count] = c;
+                f.count += 1;
+                c = try fatEntry(v.geometry, device, c, scratch);
+                if (i + 1 == required) {
+                    if (!end(c)) return error.InvalidChain;
+                } else if (!v.geometry.validCluster(c)) return error.InvalidChain;
+            }
+        }
+        v.count += 1;
+    }
+    pub fn mount(v: *Volume, device: anytype) !void {
+        v.count = 0;
+        errdefer v.count = 0;
+        var scratch: Sector = undefined;
+        var root: Sector = undefined;
+        try device.readSector(0, &scratch);
+        v.geometry = try Geometry.parse(&scratch, device.capacity);
+        if (try fatEntry(v.geometry, device, 0, &scratch) != 0xfff8 or
+            !end(try fatEntry(v.geometry, device, 1, &scratch))) return error.FatReserved;
+        for (0..v.geometry.root_sectors) |i| {
+            try device.readSector(v.geometry.root_start+i, &root);
+            for (0..16) |j| {
+                const raw = root[j*32..][0..32];
+                if (raw[0] == 0) return;
+                if (raw[0] == 0xe5) continue;
+                try v.entry(device, raw, &scratch);
+            }
+        }
+    }
+    pub fn find(v: *const Volume, path: []const u8) !usize {
+        if (path.len == 1 and path[0] == '/') return error.IsDirectory;
+        if (path.len < 2 or path.len > 13 or path[0] != '/') return error.Invalid;
+        var name: [12]u8 = undefined;
+        for (path[1..], 0..) |c,i| name[i] = lower(c);
+        for (v.files[0..v.count], 0..) |*f,i| {
+            if (std.mem.eql(u8, f.filename(), name[0..path.len-1])) return i;
+        }
+        return error.NoEntry;
+    }
+};

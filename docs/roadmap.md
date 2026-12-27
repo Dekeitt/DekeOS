@@ -19,7 +19,7 @@ Cada fase deberá pasar su prueba antes de marcarse como terminada. «Implementa
 | 13 Gráficos | Framebuffer software y primitivas básicas | Verificado en [CI #58](https://github.com/Dekeitt/nano-os/actions/runs/52132369069), 32/64 MiB, ReleaseSmall y Debug |
 | 14 Ventanas | Escritorio EL0, regiones modificadas, teclado/ratón | Verificado en [CI #63](https://github.com/Dekeitt/nano-os/actions/runs/52134404787), 32/64 MiB, ReleaseSmall y Debug |
 | 15 Aplicaciones | Editor, explorador y calculadora originales; IPC con compositor para ventanas independientes | Verificado en [CI #69](https://github.com/Dekeitt/nano-os/actions/runs/52136776310), 32/64 MiB, ReleaseSmall y Debug |
-| 16 Persistencia | VirtIO Block, FAT inicialmente, pruebas con imágenes desechables | Siguiente |
+| 16 Persistencia | VirtIO Block, FAT inicialmente, pruebas con imágenes desechables | Implementado; CI pendiente |
 
 ## Portabilidad
 

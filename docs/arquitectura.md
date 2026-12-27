@@ -121,3 +121,10 @@ ReleaseSmall 7894/16086 páginas libres antes/después, 7791/15983 durante;
 Debug 7830/16022 libres antes/después, 7727/15919 durante.
 80 capturas exactas y cuatro abortos MMIO del cliente calculadora;
 compositor, editor y explorador salen con status 0 y sin handles abiertos.
+
+## Perfil almacenamiento (hito 16, experimental)
+Controlador VirtIO Block moderno con un sector en vuelo y página DMA.
+FAT16 superfloppy y VFS de raíz plana 8.3, shell ELF; lectura fragmentada
+y escritura limitada a archivo preasignado de un clúster con FLUSH.
+Comprobar persistencia tras reinicio sobre imagen temporal y rechazo
+de corrupción y RO. [Detalle](16-persistencia.md).
