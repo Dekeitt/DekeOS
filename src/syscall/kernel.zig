@@ -1,4 +1,5 @@
 //! Despacho SVC y backend del contexto EL0 activo.
+const options = @import("boot_options");
 const abi = @import("abi.zig");
 const span = @import("range.zig");
 const paging = @import("../memory/paging.zig");
@@ -101,6 +102,16 @@ pub const Window = struct {
         if (copied != destination.len) return error.CopyAccounting;
     }
 
+    pub fn validateToUser(self: *Window, address: u64, requested: usize) !void {
+        if (!cpu.irqsMasked()) return error.IrqMustBeMasked;
+        const plan = try span.planAccess(self.pages[0..self.count], address, requested, .to_user);
+        for (plan.chunks[0..plan.count]) |chunk| try self.validatePage(chunk.page, true);
+    }
+
+    pub fn readConsole(_: *Window, bytes: []u8) usize {
+        return uart.readAvailable(bytes);
+    }
+
     pub fn copyToUser(self: *Window, address: u64, source: []const u8, requested: usize) !void {
         if (!cpu.irqsMasked()) return error.IrqMustBeMasked;
         if (source.len > requested) return error.InvalidCopyLength;
@@ -129,7 +140,7 @@ pub const Window = struct {
 
 /// ERET normal conserva PC/SPSR y todos los registros menos x0. Exit se
 /// devuelve como accion al dueño del contexto; nunca toma PC de EL0.
-pub const Files = struct { disk: *vfs.Store, table: *vfs.Table };
+pub const Files = struct { disk: *vfs.Store, table: *vfs.Table, shell: bool = false };
 
 pub fn handle(frame: *Frame, window: *Window) !abi.Reply {
     return handleContext(frame, window, null);
@@ -141,13 +152,14 @@ pub fn handleContext(frame: *Frame, window: *Window, files: ?Files) !abi.Reply {
         frame.elr < 4 or !window.executable(frame.elr - 4))
         return error.InvalidSyscallOrigin;
     const reply: abi.Reply = if (frame.esr & 0xffff == 0)
-        if (files) |f| abi.dispatchFiles(frame.gpr[8], frame.gpr[0..6].*, window, f.disk, f.table) else
+        if (files) |f| (if (options.shell and f.shell) abi.dispatchShell(frame.gpr[8], frame.gpr[0..6].*, window, f.disk, f.table) else
+            abi.dispatchFiles(frame.gpr[8], frame.gpr[0..6].*, window, f.disk, f.table)) else
             abi.dispatch(frame.gpr[8], frame.gpr[0..6].*, window)
     else
         .{ .value = abi.errno.no_sys }; // no confundir con SVC privado
     switch (reply) {
         .value => |value| frame.gpr[0] = @bitCast(value),
-        .exit_code => {},
+        .exit_code, .exec => {},
     }
     return reply;
 }

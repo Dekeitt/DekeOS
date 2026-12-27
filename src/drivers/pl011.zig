@@ -86,3 +86,20 @@ pub fn writeBounded(bytes: []const u8) usize {
     }
     return bytes.len;
 }
+
+/// RX por sondeo no bloqueante. Máximo un acceso DR por byte solicitado.
+/// Un dato con error se descarta; nunca se espera a la llegada de datos.
+pub fn readAvailable(bytes: []u8) usize {
+    var count: usize = 0;
+    for (0..bytes.len) |_| {
+        if (reg(fr).* & (1 << 4) != 0) break; // RXFE
+        const data = reg(dr).*;
+        if (data & 0xf00 != 0) {
+            reg(0x04).* = 0; // ECR
+            continue;
+        }
+        bytes[count] = @truncate(data);
+        count += 1;
+    }
+    return count;
+}

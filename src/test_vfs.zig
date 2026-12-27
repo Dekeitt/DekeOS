@@ -15,6 +15,18 @@ const Fake = struct {
     outgoing: [abi.max_write]u8 = [_]u8{0xee} ** abi.max_write,
     copies_out: usize = 0,
     reject_out: bool = false,
+    input: []const u8 = "",
+    reads: usize = 0,
+    pub fn validateToUser(self: *Fake, address: u64, requested: usize) !void {
+        if (address != 0x2000 or requested > self.outgoing.len or self.reject_out) return error.Fault;
+    }
+    pub fn readConsole(self: *Fake, bytes: []u8) usize {
+        self.reads += 1;
+        const count = @min(bytes.len, self.input.len);
+        @memcpy(bytes[0..count], self.input[0..count]);
+        self.input = self.input[count..];
+        return count;
+    }
     pub fn ticks(_: *Fake) u64 {
         return 0;
     }
@@ -73,4 +85,37 @@ test "open EFAULT no crea, write EFAULT no modifica ni avanza, VFS opt-in" {
     try t.expectEqualStrings("abc", try disk.contents("/note"));
     try t.expectEqual(@as(i64, 3), call(abi.write, 1, 0x1000, 3, &fake, &disk, &table));
     try t.expectEqual(@as(usize, 1), table.closeAll());
+}
+
+test "shell stdin no consume UART si EFAULT y lista sin cambiar descriptores" {
+    const t = std.testing;
+    var disk: vfs.Store = undefined;
+    disk.init();
+    var table: vfs.Table = .{};
+    var fake: Fake = .{ .input = "ab" };
+    try t.expectEqual(abi.errno.fault, abi.dispatchShell(5, .{ 0, 0, 2, 0, 0, 0 }, &fake, &disk, &table).value);
+    try t.expectEqual(@as(usize, 0), fake.reads);
+    try t.expectEqual(@as(i64, 2), abi.dispatchShell(5, .{ 0, 0x2000, 4, 0, 0, 0 }, &fake, &disk, &table).value);
+    try t.expectEqualStrings("ab", fake.outgoing[0..2]);
+    try t.expectEqual(abi.errno.again, abi.dispatchShell(5, .{ 0, 0x2000, 1, 0, 0, 0 }, &fake, &disk, &table).value);
+    try t.expectEqual(abi.errno.too_large, abi.dispatchShell(6, .{ 0, 0x2000, 1, 0, 0, 0 }, &fake, &disk, &table).value);
+    try t.expectEqual(abi.errno.fault, abi.dispatchShell(6, .{ 0, 0, 32, 0, 0, 0 }, &fake, &disk, &table).value);
+    try t.expectEqual(@as(i64, 11), abi.dispatchShell(6, .{ 0, 0x2000, 32, 0, 0, 0 }, &fake, &disk, &table).value);
+    try t.expectEqualStrings("welcome.txt", fake.outgoing[0..11]);
+    try t.expectEqual(@as(i64, 0), abi.dispatchShell(6, .{ 1, 0, 1, 0, 0, 0 }, &fake, &disk, &table).value);
+    try t.expectEqual(@as(usize, 0), table.count());
+}
+
+test "exec es acción fija exclusivamente para el contexto shell" {
+    const t = std.testing;
+    var disk: vfs.Store = undefined;
+    disk.init();
+    var table: vfs.Table = .{};
+    var fake: Fake = .{ .incoming = "demo" };
+    const args = [6]u64{ 0x1000, 4, 0, 0, 0, 0 };
+    try t.expect(abi.dispatchShell(7, args, &fake, &disk, &table) == .exec);
+    try t.expectEqual(abi.errno.no_sys, abi.dispatchFiles(7, args, &fake, &disk, &table).value);
+    try t.expectEqual(abi.errno.fault, abi.dispatchShell(7, .{ 0, 4, 0, 0, 0, 0 }, &fake, &disk, &table).value);
+    fake.incoming = "evil";
+    try t.expectEqual(abi.errno.no_entry, abi.dispatchShell(7, args, &fake, &disk, &table).value);
 }

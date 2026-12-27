@@ -75,6 +75,10 @@ export fn kernel_main(exception_level: u64) callconv(.c) noreturn {
         uart.write("TIMER: IRQ count=");
         uart.writeDecimal(timer.ticks());
         uart.write("\nNANO_TIMER_OK\n");
+    } else if (options.shell) {
+        cpu.nano_mask_all();
+        process.runInteractive() catch |err| bootError(@errorName(err));
+        cpu.nano_enable_irq();
     } else {
         uart.write("NANO_IDLE_READY\n");
     }

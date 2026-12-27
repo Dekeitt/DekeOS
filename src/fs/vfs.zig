@@ -140,6 +140,14 @@ pub const Store = struct {
         return error.NoSpace;
     }
 
+    /// Índice ordinal; no hay borrado ni huecos en la raíz.
+    pub fn nameAt(self: *const Store, index: u64) ?[]const u8 {
+        if (index >= max_files) return null;
+        const node = &self.nodes[@intCast(index)];
+        if (!node.used) return null;
+        return node.name[0..node.name_len];
+    }
+
     pub fn count(self: *const Store) usize {
         var n: usize = 0;
         for (&self.nodes) |*node| {

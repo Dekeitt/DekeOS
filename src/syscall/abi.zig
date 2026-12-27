@@ -9,6 +9,9 @@ pub const exit: u64 = 2;
 pub const open_file: u64 = 3;
 pub const close_file: u64 = 4;
 pub const read_file: u64 = 5;
+pub const list_file: u64 = 6;
+pub const exec_demo: u64 = 7;
+pub const stdin: u64 = 0;
 pub const max_path: usize = 32;
 pub const stdout: u64 = 1;
 
@@ -32,6 +35,7 @@ pub const errno = struct {
 pub const Reply = union(enum) {
     value: i64,
     exit_code: u8,
+    exec: void,
 };
 
 /// Contrato backend: ticks() u64; copyFromUser(u64, []u8) !void;
@@ -124,6 +128,42 @@ pub fn dispatchFiles(number: u64, args: [6]u64, backend: anytype, disk: anytype,
             return .{ .value = @intCast(accepted) };
         },
         else => return dispatch(number, args, backend),
+    }
+}
+
+/// Solo la shell autorizada puede leer UART y lanzar el programa del catálogo.
+/// No consumir entrada hasta validar toda la petición (incluido cruce de página).
+pub fn dispatchShell(number: u64, args: [6]u64, backend: anytype, disk: anytype, table: anytype) Reply {
+    switch (number) {
+        read_file => {
+            if (args[0] != stdin) return dispatchFiles(number, args, backend, disk, table);
+            if (args[2] > max_write) return .{ .value = errno.too_large };
+            const requested: usize = @intCast(args[2]);
+            if (requested == 0) return .{ .value = 0 };
+            backend.validateToUser(args[1], requested) catch return .{ .value = errno.fault };
+            var buffer: [max_write]u8 = undefined;
+            const count = backend.readConsole(buffer[0..requested]);
+            if (count == 0) return .{ .value = errno.again };
+            backend.copyToUser(args[1], buffer[0..count], requested) catch unreachable;
+            return .{ .value = @intCast(count) };
+        },
+        list_file => {
+            if (args[2] > max_path) return .{ .value = errno.too_large };
+            const name = disk.nameAt(args[0]) orelse return .{ .value = 0 };
+            if (args[2] < name.len) return .{ .value = errno.too_large };
+            backend.copyToUser(args[1], name, @intCast(args[2])) catch return .{ .value = errno.fault };
+            return .{ .value = @intCast(name.len) };
+        },
+        exec_demo => {
+            if (args[1] > max_path) return .{ .value = errno.name_too_long };
+            if (args[1] == 0) return .{ .value = errno.invalid };
+            var buffer: [max_path]u8 = undefined;
+            const name = buffer[0..@intCast(args[1])];
+            backend.copyFromUser(args[0], name) catch return .{ .value = errno.fault };
+            if (!std.mem.eql(u8, name, "demo")) return .{ .value = errno.no_entry };
+            return .{ .exec = {} };
+        },
+        else => return dispatchFiles(number, args, backend, disk, table),
     }
 }
 

@@ -107,18 +107,18 @@ export fn nano_handle_exception(frame: *Frame) callconv(.c) *Frame {
             fatal(frame, "sincrona EL1 no recuperable");
         },
         8 => {
-            if (options.probes) {
+            if (options.probes or options.shell) {
                 if (process.isActive()) {
                     process.onSync(frame) catch |err| fatal(frame, @errorName(err));
-                } else {
+                } else if (options.probes) {
                     user_probe.onSync(frame) catch |err| fatal(frame, @errorName(err));
-                }
+                } else fatal(frame, "EL0 sin proceso");
                 return frame;
             }
             fatal(frame, "sincrona EL0 fuera de autoprueba");
         },
         9 => {
-            if (options.probes) {
+            if (options.probes or options.shell) {
                 const token = gic.acknowledge();
                 const id = gic.interruptId(token);
                 if (gic.isSpecial(id)) return frame;
@@ -126,9 +126,9 @@ export fn nano_handle_exception(frame: *Frame) callconv(.c) *Frame {
                     gic.end(token);
                     if (process.isActive()) {
                         process.onIrq(frame) catch |err| fatal(frame, @errorName(err));
-                    } else {
+                    } else if (options.probes) {
                         user_probe.onIrq(frame) catch |err| fatal(frame, @errorName(err));
-                    }
+                    } else fatal(frame, "IRQ EL0 sin proceso");
                     return frame;
                 }
                 gic.end(token);

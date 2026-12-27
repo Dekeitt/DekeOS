@@ -80,3 +80,8 @@ Hito 09: ReleaseSmall normal 25.120 B ELF / 40.860 B PT_LOAD (+168 B), 7919 pág
 
 
 Hito 10: normal ReleaseSmall 25.120 B ELF / 40.860 B PT_LOAD sin cambio; 7919 marcos libres con 32 MiB. Probe 82.712 B / 102.276 B (+4.096/+7.108 B frente a 09), 7901/16093 marcos libres antes/después, 7893/16085 durante proceso. VFS 2192 B estáticos y tabla FD 24 B; cero asignaciones dinámicas del almacén. Ocho marcos recuperados por proceso, cuatro nodos perduran en RAM, cero descriptores al terminar. No se mide latencia.
+
+
+## Perfil operativo de shell (hito 11; CI pendiente)
+
+Además de los perfiles mínimo y de pruebas existe `nano-shell.elf`. La shell y demo son programas independientes en EL0; PL011 RX/TX, VFS, mapas y reaper siguen en EL1. El rol shell concede tres operaciones acotadas (stdin, list, exec). Solo el catálogo fijo de imágenes embebidas puede ejecutarse: cambiar shell por demo y volver a crear shell usa un único espacio de usuario activo. No hay fork ni IPC. [Detalle](11-shell.md).

@@ -13,6 +13,10 @@ const sys = @import("../syscall/kernel.zig");
 const vfs = @import("../fs/vfs.zig");
 const std = @import("std");
 
+extern const nano_shell_image: u8;
+extern const nano_shell_image_end: u8;
+extern const nano_demo_image: u8;
+extern const nano_demo_image_end: u8;
 extern const nano_process_image: u8;
 extern const nano_process_image_end: u8;
 extern fn nano_enter_user(u64, u64, u64, u64, u64, u64, u64, u64) u64;
@@ -36,13 +40,15 @@ comptime {
 }
 
 const Fault = struct { esr: u64, pc: u64, far: u64 };
-const Completion = union(enum) { exited: u8, fault: Fault };
+const Completion = union(enum) { exited: u8, fault: Fault, exec: void };
+const Role = enum { probe, shell, demo };
 const State = enum { ready, running, stopped };
 const Process = struct {
     branch: paging.ProcessBranch,
     window: sys.Window,
     files: vfs.Table,
     entry: u64,
+    role: Role = .probe,
     state: State = .ready,
     completion: ?Completion = null,
     irqs: u64 = 0,
@@ -77,8 +83,9 @@ pub fn onSync(frame: *Frame) !void {
     if (frame.esr & ~@as(u64, 0xffff) == 0x56000000 and
         frame.elr >= 4 and process.window.executable(frame.elr - 4))
     {
-        switch (try sys.handleContext(frame, &process.window, .{ .disk = &ramdisk, .table = &process.files })) {
+        switch (try sys.handleContext(frame, &process.window, .{ .disk = &ramdisk, .table = &process.files, .shell = process.role == .shell })) {
             .value => {},
+            .exec => finish(process, frame, .{ .exec = {} }),
             .exit_code => |status| finish(process, frame, .{ .exited = status }),
         }
     } else {
@@ -123,6 +130,7 @@ fn load(process: *Process, image: []const u8, budget: ?usize) !void {
     process.window.initProcess(branch);
     process.files = .{};
     process.entry = plan.entry;
+    process.role = .probe;
     process.state = .ready;
     process.completion = null;
     process.irqs = 0;
@@ -221,6 +229,7 @@ fn runOne(image: []const u8, mode: u64, sequence: usize, initial: usize) !void {
     try checkRetired(process.branch.mappings[0..count], process.branch.frames[0..frame_count], initial);
     try checkStack();
     switch (completion) {
+        .exec => return error.UnexpectedExec,
         .exited => |status| {
             if (mode != 0 or status != 23 or process.irqs == 0) {
                 uart.write("PROC: unexpected exit=");
@@ -354,4 +363,98 @@ pub fn run() !void {
     uart.write(" restored=");
     uart.writeDecimal(physical.allocator.free_pages);
     uart.write("\nNANO_VFS_OK\n");
+}
+
+fn embedded(start: *const u8, end: *const u8) []const u8 {
+    const ptr: [*]const u8 = @ptrCast(start);
+    return ptr[0..@intFromPtr(end) - @intFromPtr(start)];
+}
+
+/// Reemplazo secuencial: nunca coexisten dos espacios de usuario publicados.
+fn interactiveOne(image: []const u8, role: Role, initial: usize) !Completion {
+    const p = &process_slot;
+    try load(p, image, null);
+    p.role = role;
+    var attached = true;
+    defer _ = p.files.closeAll();
+    defer if (attached) virtual.detachProcess(&p.branch) catch unreachable;
+    try checkMaps(p);
+    const count = p.branch.count;
+    const frames = p.branch.frame_count;
+    if (physical.allocator.free_pages + frames != initial) return error.ProcessAccounting;
+    uart.write("SHELL: start ");
+    uart.write(@tagName(role));
+    uart.write(" frames=");
+    uart.writeDecimal(frames);
+    uart.write(" free=");
+    uart.writeDecimal(physical.allocator.free_pages);
+    uart.write("\n");
+    const ticks_before = timer.ticks();
+    const saved_sp = cpu.nano_read_sp_el0();
+    p.state = .running;
+    currentSlot().* = p;
+    const returned = nano_enter_user(p.entry, elf.stack_top, 0, 0, 0, 0, 0, 0);
+    currentSlot().* = null;
+    if (returned != 1 or p.state != .stopped or cpu.nano_read_current_el() != 1 or
+        !cpu.irqsMasked() or cpu.nano_read_sp_el0() != saved_sp or timer.ticks() -% ticks_before != p.irqs)
+        return error.ProcessReturn;
+    const completion = p.completion orelse return error.ProcessNoCompletion;
+    const closed = p.files.closeAll();
+    if (p.files.count() != 0) return error.ProcessFileLeak;
+    try virtual.detachProcess(&p.branch);
+    attached = false;
+    try checkRetired(p.branch.mappings[0..count], p.branch.frames[0..frames], initial);
+    try checkStack();
+    uart.write("SHELL: reap ");
+    uart.write(@tagName(role));
+    uart.write(" closed=");
+    uart.writeDecimal(closed);
+    uart.write(" remaining=0 restored=");
+    uart.writeDecimal(physical.allocator.free_pages);
+    uart.write(" unmapped=");
+    uart.writeDecimal(count);
+    uart.write(" irq=");
+    uart.writeDecimal(p.irqs);
+    uart.write("\n");
+    return completion;
+}
+
+pub fn runInteractive() !void {
+    if (!cpu.irqsMasked() or isActive() or scheduler.current() != 0) return error.ProcessInitialState;
+    bootCanary().* = canary_value;
+    ramdisk.init();
+    const initial = physical.allocator.free_pages;
+    while (true) {
+        const completion = try interactiveOne(embedded(&nano_shell_image, &nano_shell_image_end), .shell, initial);
+        switch (completion) {
+            .exec => {
+                const child = try interactiveOne(embedded(&nano_demo_image, &nano_demo_image_end), .demo, initial);
+                switch (child) {
+                    .exited => |status| {
+                        uart.write("SHELL: demo exit=");
+                        uart.writeDecimal(status);
+                        uart.write("\n");
+                    },
+                    .fault => |fault| {
+                        uart.write("SHELL: demo fault esr=");
+                        uart.writeHex(fault.esr);
+                        uart.write("\n");
+                    },
+                    .exec => return error.UnexpectedExec,
+                }
+            },
+            .exited => |status| {
+                uart.write("SHELL: halted status=");
+                uart.writeDecimal(status);
+                uart.write("\n");
+                return;
+            },
+            .fault => |fault| {
+                uart.write("SHELL: shell fault esr=");
+                uart.writeHex(fault.esr);
+                uart.write("\n");
+                return;
+            },
+        }
+    }
 }

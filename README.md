@@ -28,6 +28,8 @@ Cargador ELF64 y ciclo de vida de un único proceso activo: se crea un ELF Zig i
 
 VFS temporal: raíz plana, 4 nodos × 512 B, 4 descriptores por proceso; open/close/read y write a FD archivo. Copia de usuario transaccional (RW en destino, validar todas las hojas antes de copiar), cierre automático al salir o abortar, datos conservados en RAM entre procesos. Almacén 2192 B y tabla 24 B por proceso; sin asignación PMM adicional para el almacén, sin disco persistente. Normal ReleaseSmall 25.120 B / 40.860 B sin cambios; probe 82.712 B / 102.276 B. Los ocho marcos dinámicos del ELF se recuperan. [Hito 10](docs/10-vfs.md).
 
+Shell interactiva (hito 11, verificación pendiente): `zig build shell` inicia un perfil independiente con shell EL0, editor de 96 bytes, help/ls/cat/sysinfo/run demo/exit, VFS persistente solo en RAM y reemplazo secuencial de procesos. La imagen se instala con `zig build shell-image`. El perfil normal conserva su función mínima. [Hito 11](docs/11-shell.md).
+
 Aún no hay asignaciones de heap multipágina, múltiples espacios de usuario simultáneos, ABI estable, scheduler EL0, sincronización entre hilos, almacenamiento persistente ni escritorio. La RAM de la VM no representa la RAM mínima necesaria. El tiempo de arranque y la latencia todavía no se han medido.
 
 ## Objetivos de diseño
@@ -137,6 +139,7 @@ docs/                         Diseño, decisiones, hitos y bitácora
 - [Hito 07: primer programa aislado en EL0](docs/07-modo-usuario.md).
 - [Hito 08: syscalls y copia segura de buffers](docs/08-syscalls.md).
 - [Hito 10: VFS temporal](docs/10-vfs.md).
+- [Hito 11: shell EL0](docs/11-shell.md).
 - [Decisión ADR-010: RAM disk acotado](docs/adr/0010-vfs-ram.md).
 - [Hito 09: carga ELF64 y ciclo de vida de procesos](docs/09-procesos.md).
 - [Decisión ADR-009: proceso ELF único](docs/adr/0009-proceso-elf.md).

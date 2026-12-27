@@ -172,6 +172,7 @@ fn onPublicSync(frame: *Frame) !void {
                 if (immediate == 0 and number == abi.write) syscall_bytes += @intCast(value_read);
             }
         },
+        .exec => return error.UnexpectedExec,
         .exit_code => |status| {
             syscall_exit = status;
             finished = true;

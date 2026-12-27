@@ -159,3 +159,11 @@ Hito 01 cerrado como verificado para QEMU. No hay prueba en hardware físico.
 - [CI #45](https://github.com/Dekeitt/nano-os/actions/runs/52127796555), 9c004d0: success a la primera, 32 Python, 42 Zig, 29/29 pasos por modo y seis arranques QEMU. Los cuatro probes: dos aplicaciones VFS correctas, cuatro abortos de proceso, ocho FD cerrados, cuatro archivos y cero handles al terminar; ocho rollback de marcos, 11 IRQ totales.
 - ReleaseSmall normal 25.120 B ELF / 40.860 B PT_LOAD, sin cambio, 7919 libres. Probe 82.712 B / 102.276 B (+4096/+7108), 7901/16093 libres antes/después y 7893/16085 durante. Debug normal 1.242.632 B / 193.868 B, 7881 libres; probe 1.490.808 B / 334.996 B, 7843/16035 libres, 7835/16027 durante. Store medido 2192 B; Table 24 B. No se asigna PMM para archivos ni descriptores; se conservan los ocho marcos dinámicos del ELF por proceso.
 - Siguiente hito 11, shell, comandos help, ls, cat, sysinfo, ejecución controlada, entrada de consola. VFS aún raíz plana, sin persistencia, unlink ni ELF desde disco. No se mide latencia ni hardware real.
+
+
+## 2026-12-27 — Hito 11: shell EL0
+
+- Implementado perfil `nano-shell.elf`, separado de kernel mínimo y probes. Dos ELF de usuario originales, editor de línea de 96 bytes, help/ls/cat/sysinfo/run demo/exit.
+- ABI experimental: stdin no bloqueante para rol shell, list ordinal y exec con catálogo fijo. Reuso del VFS, loader y reaper; no ejecutar código de usuario en EL1 ni publicar dos ramas simultáneas.
+- Pruebas: 32 Python existentes aprobadas localmente; añadir dos pruebas nativas ABI y tres parser/editor, y QEMU interactivo con ejecución repetida y recuperación de recursos. Pendiente resultado Zig/QEMU de Actions, no disponibles localmente.
+- ADR 0011: espera por sondeo EL0 (coste CPU), sin historial, sin ELF arbitrario desde VFS ni persistencia, sin hardware real ni latencia medida.

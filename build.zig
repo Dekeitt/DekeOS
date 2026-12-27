@@ -9,14 +9,36 @@ pub fn build(b: *std.Build) void {
     });
     const optimize = b.option(std.builtin.OptimizeMode, "optimize", "Modo de compilación (por defecto ReleaseSmall)") orelse .ReleaseSmall;
 
-    const kernel = makeKernel(b, target, optimize, false);
-    const probe_kernel = makeKernel(b, target, optimize, true);
+    const kernel = makeKernel(b, target, optimize, false, false);
+    const probe_kernel = makeKernel(b, target, optimize, true, false);
     // Compilar un ELF de usuario real, independiente del kernel.
     const app = makeApp(b, target);
     const embed = b.addSystemCommand(&.{ "python3", "tests/embed_elf.py" });
     embed.addArtifactArg(app);
     probe_kernel.root_module.addAssemblyFile(embed.addOutputFileArg("process_image.S"));
     b.installArtifact(kernel);
+    const shell_kernel = makeKernel(b, target, optimize, false, true);
+    for ([_]struct { name: []const u8, source: []const u8, symbol: []const u8 }{
+        .{ .name = "shell", .source = "apps/shell/main.zig", .symbol = "nano_shell_image" },
+        .{ .name = "demo", .source = "apps/demo/main.zig", .symbol = "nano_demo_image" },
+    }) |program| {
+        const image = makeProgram(b, target, program.name, program.source, "apps/shell/linker.ld");
+        const embed_program = b.addSystemCommand(&.{ "python3", "tests/embed_elf.py" });
+        embed_program.addArtifactArg(image);
+        const assembly = embed_program.addOutputFileArg("image.S");
+        embed_program.addArg(program.symbol);
+        shell_kernel.root_module.addAssemblyFile(assembly);
+    }
+    const shell_install = b.addInstallArtifact(shell_kernel, .{});
+    b.step("shell-image", "Instalar el kernel interactivo independiente").dependOn(&shell_install.step);
+    const shell_run = b.addSystemCommand(&.{
+        "qemu-system-aarch64", "-machine", "virt-8.2,virtualization=off,secure=off,gic-version=2",
+        "-cpu", "cortex-a53", "-smp", "1", "-m", "32M", "-nic", "none",
+        "-display", "none", "-monitor", "none", "-serial", "stdio", "-no-reboot", "-kernel",
+    });
+    shell_run.addArtifactArg(shell_kernel);
+    b.step("shell", "Arrancar la shell EL0 por consola serie").dependOn(&shell_run.step);
+
 
     const run = b.addSystemCommand(&.{
         "qemu-system-aarch64",
@@ -39,7 +61,7 @@ pub fn build(b: *std.Build) void {
     b.step("check", "Validar el ELF AArch64 sin ejecutar QEMU").dependOn(&check.step);
 
     const unit = b.step("unit", "Pruebas nativas del DTB, PMM, MMU, heap, scheduler, protocolo EL0, syscalls, ELF y VFS");
-    for ([_][]const u8{ "src/memory/fdt.zig", "src/memory/pmm.zig", "src/memory/paging.zig", "src/memory/heap.zig", "src/scheduler/table.zig", "src/user/protocol.zig", "src/test_vfs.zig", "src/user/elf.zig" }) |source| {
+    for ([_][]const u8{ "src/memory/fdt.zig", "src/memory/pmm.zig", "src/memory/paging.zig", "src/memory/heap.zig", "src/scheduler/table.zig", "src/user/protocol.zig", "src/test_vfs.zig", "src/user/elf.zig", "apps/shell/line.zig" }) |source| {
         const tests = b.addTest(.{ .root_module = b.createModule(.{
             .root_source_file = b.path(source),
             .target = b.graph.host,
@@ -58,7 +80,14 @@ pub fn build(b: *std.Build) void {
     normal.step.dependOn(&check.step);
     test_step.dependOn(&normal.step);
 
+    const shell_check = b.addSystemCommand(&.{ "python3", "tests/check_elf.py" });
+    shell_check.addArtifactArg(shell_kernel);
     for ([_][]const u8{ "32", "64" }) |memory| {
+        const interactive = b.addSystemCommand(&.{ "python3", "tests/shell_smoke.py" });
+        interactive.addArtifactArg(shell_kernel);
+        interactive.addArg(memory);
+        interactive.step.dependOn(&shell_check.step);
+        test_step.dependOn(&interactive.step);
         const smoke = b.addSystemCommand(&.{ "python3", "tests/boot_smoke.py" });
         smoke.addArtifactArg(probe_kernel);
         smoke.addArg(memory);
@@ -67,7 +96,7 @@ pub fn build(b: *std.Build) void {
     }
 }
 
-fn makeKernel(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, probes: bool) *std.Build.Step.Compile {
+fn makeKernel(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, probes: bool, shell: bool) *std.Build.Step.Compile {
     const module = b.createModule(.{
         .root_source_file = b.path("src/kernel.zig"),
         .target = target,
@@ -80,17 +109,18 @@ fn makeKernel(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
     });
     const options = b.addOptions();
     options.addOption(bool, "probes", probes);
+    options.addOption(bool, "shell", shell);
     module.addOptions("boot_options", options);
     module.addAssemblyFile(b.path("src/arch/aarch64/boot.S"));
     module.addAssemblyFile(b.path("src/arch/aarch64/cpu.S"));
     module.addAssemblyFile(b.path("src/arch/aarch64/vectors.S"));
     if (probes) {
         module.addAssemblyFile(b.path("src/arch/aarch64/scheduler_probe.S"));
-        module.addAssemblyFile(b.path("src/arch/aarch64/user_probe.S"));
     }
+    if (probes or shell) module.addAssemblyFile(b.path("src/arch/aarch64/user_probe.S"));
 
     const kernel = b.addExecutable(.{
-        .name = if (probes) "nano-probe.elf" else "nano.elf",
+        .name = if (probes) "nano-probe.elf" else if (shell) "nano-shell.elf" else "nano.elf",
         .root_module = module,
         .linkage = .static,
     });
@@ -105,8 +135,14 @@ fn makeKernel(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
 
 
 fn makeApp(b: *std.Build, target: std.Build.ResolvedTarget) *std.Build.Step.Compile {
+    const app = makeProgram(b, target, "hello", "apps/hello/main.zig", "apps/hello/linker.ld");
+    b.installArtifact(app);
+    return app;
+}
+
+fn makeProgram(b: *std.Build, target: std.Build.ResolvedTarget, name: []const u8, source: []const u8, linker: []const u8) *std.Build.Step.Compile {
     const module = b.createModule(.{
-        .root_source_file = b.path("apps/hello/main.zig"),
+        .root_source_file = b.path(source),
         .target = target,
         .optimize = .ReleaseSmall,
         .single_threaded = true,
@@ -118,7 +154,7 @@ fn makeApp(b: *std.Build, target: std.Build.ResolvedTarget) *std.Build.Step.Comp
     });
     module.addAssemblyFile(b.path("apps/hello/syscall.S"));
     const app = b.addExecutable(.{
-        .name = "hello.elf",
+        .name = b.fmt("{s}.elf", .{name}),
         .root_module = module,
         .linkage = .static,
     });
@@ -126,7 +162,6 @@ fn makeApp(b: *std.Build, target: std.Build.ResolvedTarget) *std.Build.Step.Comp
     app.pie = false;
     app.link_gc_sections = true;
     app.link_z_max_page_size = 4096;
-    app.setLinkerScript(b.path("apps/hello/linker.ld"));
-    b.installArtifact(app);
+    app.setLinkerScript(b.path(linker));
     return app;
 }
