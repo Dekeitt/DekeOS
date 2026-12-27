@@ -47,3 +47,11 @@ relojes host e invitado ni interpretar p95 de 16 muestras como garantía RT.
 
 No se mide consumo eléctrico ni FPS sostenido; no hay IRQ de disco, SMP,
 placa física, ABI nueva ni scheduler general.
+
+CI #82: 75/75 Zig, fallo de guardado de escritorio y almacenamiento
+independiente en 32 MiB; 64 MiB persistente correcto. El límite de 20 M
+iteraciones de Block.request pasaba a ser un plazo variable según TCG.
+Se sustituye por plazo del contador físico de 3 s (consulta cada 256
+iteraciones), diagnóstico del error y mismo fail-stop sin reciclar DMA.
+Es una hipótesis de robustez, no se ha identificado la causa exacta de
+CI #82 porque no registraba el error de transporte.

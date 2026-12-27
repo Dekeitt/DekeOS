@@ -1,4 +1,4 @@
-/* Solo enlazado en el perfil instrumentado. */
+/* Contador físico serializado: benchmark o plazo de transporte de bloque. */
 .section .text.bench_counter, "ax", %progbits
 .balign 4
 .global nano_timer_counter

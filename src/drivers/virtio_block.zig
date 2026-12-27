@@ -2,6 +2,7 @@
 //! Una página DMA, sin DMA de usuario ni acceso a discos físicos.
 const cpu = @import("../arch/aarch64/cpu.zig");
 const std = @import("std");
+const uart = @import("pl011.zig");
 
 pub const sector_size = 512;
 pub const Sector = [sector_size]u8;
@@ -142,10 +143,21 @@ pub const Block = struct {
         b.write(0x50, 0);
         // Tras publicación, cualquier fallo de transporte prohíbe reutilizar DMA
         // hasta reset confirmado; errores de estado completados también son fail-stop.
-        errdefer b.ready = false;
-        for (0..poll_budget) |_| {
-            if (b.used().idx != old) break;
-        } else return error.BlockTimeout;
+        errdefer |err| {
+            b.ready = false;
+            uart.write("BLOCK: request failed kind="); uart.writeDecimal(kind);
+            uart.write(" reason="); uart.write(@errorName(err)); uart.write("\n");
+        }
+        // Un límite de iteraciones no equivale a un plazo: FLUSH puede
+        // esperar a I/O del host mientras TCG ejecuta millones de vueltas.
+        // Leer el contador cada 256 consultas para acotar tanto Small como Debug.
+        const start = cpu.nano_timer_counter();
+        const limit = cpu.nano_timer_frequency() * 3;
+        var probe: u8 = 0;
+        while (b.used().idx == old) : (probe +%= 1) {
+            if (probe == 0 and cpu.nano_timer_counter() -% start >= limit)
+                return error.BlockTimeout;
+        }
         cpu.nano_dsb();
         if (b.used().idx != next) return error.BlockUsedIndex;
         const entry = b.used().ring[old % n];

@@ -356,3 +356,4 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
 
 - Rutas SPI del DTB validado y GICv2, ACK/EOI fuera de procesamiento de eventos, WFI sin carrera en perfil persistente.
 - A/B de latencia con reloj invitado y host, ráfagas y píxeles exactos. 39/39 Python local; Zig/QEMU pendientes de CI.
+- CI #82: 75/75 tests Zig; regresiones de escritura 32 MiB en perfil persistente y almacenamiento sin IRQ. Se añade plazo físico de Block.request y diagnóstico; sin relajar oráculos ni eliminar fail-stop. Pendiente nueva CI.

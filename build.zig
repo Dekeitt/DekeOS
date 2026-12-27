@@ -259,7 +259,7 @@ fn makeKernel(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
     module.addOptions("boot_options", options);
     module.addAssemblyFile(b.path("src/arch/aarch64/boot.S"));
     module.addAssemblyFile(b.path("src/arch/aarch64/cpu.S"));
-    if (storage_benchmark) module.addAssemblyFile(b.path("src/arch/aarch64/bench_counter.S"));
+    if (storage or apps_disk or storage_benchmark or input_benchmark) module.addAssemblyFile(b.path("src/arch/aarch64/bench_counter.S"));
     module.addAssemblyFile(b.path("src/arch/aarch64/vectors.S"));
     if (probes) {
         module.addAssemblyFile(b.path("src/arch/aarch64/scheduler_probe.S"));
