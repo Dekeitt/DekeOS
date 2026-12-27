@@ -1,6 +1,6 @@
 # ADR 0017 — Reducir operaciones de I/O con ventanas FAT
 
-Estado: propuesto, CI pendiente.
+Estado: aceptado y verificado en [CI #77](https://github.com/Dekeitt/nano-os/actions/runs/52162452300).
 
 - Conservar una pareja de sectores de metadata por montaje y comparar
   cada entrada usada; se mantiene la detección de espejo inconsistente,

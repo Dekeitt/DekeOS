@@ -21,16 +21,21 @@ Cada fase deberá pasar su prueba antes de marcarse como terminada. «Implementa
 | 15 Aplicaciones | Editor, explorador y calculadora originales; IPC con compositor para ventanas independientes | Verificado en [CI #69](https://github.com/Dekeitt/nano-os/actions/runs/52136776310), 32/64 MiB, ReleaseSmall y Debug |
 | 16 Persistencia | VirtIO Block, FAT inicialmente, pruebas con imágenes desechables | Verificado en [CI #74](https://github.com/Dekeitt/nano-os/actions/runs/52158909553), 32/64 MiB, ReleaseSmall y Debug |
 
-## Fase de consolidación propuesta
+## Fase de consolidación
 
 Los 16 hitos iniciales están verificados en QEMU, todavía como perfiles
 de experimentación separados. No equivalen a un sistema completo de
-uso general. La siguiente prioridad será integrar las aplicaciones con
+uso general. La prioridad sigue siendo integrar las aplicaciones con
 el backend persistente sin duplicar la ABI, mantener las pruebas de
 aislamiento y conservar el perfil mínimo. Después, medir tamaños,
 latencias, tiempo de arranque y uso de memoria antes de optimizar;
 evaluar I/O por IRQ y eliminación de duplicación según las mediciones.
 La placa física queda por acordar.
+
+| Subhito | Criterio | Estado |
+|---|---|---|
+| 17a Rendimiento | Benchmark A/B reproducible, reducción I/O, regresiones y 8 MiB | Verificado en [CI #77](https://github.com/Dekeitt/nano-os/actions/runs/52162452300) |
+| 17b Integración | Apps gráficas con backend FAT persistente y aislamiento | Pendiente |
 
 ## Portabilidad
 

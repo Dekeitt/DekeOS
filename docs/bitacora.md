@@ -305,3 +305,20 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
   contador ensamblado en la misma sección .text.cpu. Se mueve a
   un fichero enlazado solo en benchmark; se añade smoke 8 MiB para
   mínimo, almacenamiento y apps. Nueva CI antes de integrar.
+- [CI #77](https://github.com/Dekeitt/nano-os/actions/runs/52162452300): success, 36 Python, 73/73 Zig y 97/97 pasos por modo,
+  48 smoke y 42 arranques adicionales de benchmark. Small 455,123 →
+  126,993 μs montaje (-72,10%), 189,736 → 68,559 μs lectura (-63,87%);
+  Fast 394,695 → 114,997 y 175,965 → 61,149 μs. Host al marcador
+  24,053/30,742 ms (32 MiB mínimo/almacenamiento), 24,307/31,914
+  (64 MiB). Ver muestras CI 76 y 77 en docs/benchmarks/.
+- Lecturas del smoke 26→9 / 21→7 / 15→5 / 8→4; datos y FLUSH
+  conservados. Siete perfiles anteriores ELF/PT_LOAD exactos al H16.
+  Storage Small 57.920/80.108 B, mismo ELF y +80 B PT_LOAD; Debug
+  1.436.888/307.532 B. Sin nuevo marco PMM.
+- 8 MiB (Small): mínimo 1775 libres, storage 1758 durante y 1765
+  después, apps 1647 durante y 1750 después. 20 capturas exactas,
+  26 mensajes y fallo aislado en apps; cuatro boots storage. Perfiles
+  separados, no RAM mínima absoluta ni medidas de placa física.
+- No se ejecutó otro SO, solo comparación documental. No medir
+  latencia de syscall/IPC, escritura, FPS ni consumo en esta subfase.
+  Siguiente H17b: integración de apps con FAT persistente (issue #16).

@@ -46,6 +46,8 @@ Aplicaciones gráficas (hito 15, verificado): `zig build apps` arranca cuatro EL
 
 Almacenamiento persistente (hito 16, verificado): `zig build storage` inicia una shell EL0 con FAT16 y VirtIO Block sobre una imagen temporal. Lectura fragmentada y escritura acotada a archivos preasignados, FLUSH y persistencia comprobada tras cerrar y reiniciar QEMU. ReleaseSmall 57.920 B ELF / 80.028 B PT_LOAD, 7 páginas dinámicas (28 KiB) recuperadas; 16 arranques de almacenamiento en [CI #74](https://github.com/Dekeitt/nano-os/actions/runs/52158909553). Los siete perfiles anteriores mantienen su tamaño ReleaseSmall. [Hito 16](docs/16-persistencia.md).
 
+Optimización y benchmarks (hito 17a, verificado): ventana FAT y caché del sector VFS, montaje 14→4 operaciones de lectura y lectura fragmentada 6→2; mediana 455,123→126,993 μs y 189,736→68,559 μs en ReleaseSmall/QEMU TCG. ELF almacenamiento sin crecimiento (57.920 B), PT_LOAD 80.108 B (+80 B); los siete perfiles anteriores conservan ambos tamaños. Arranque mínimo, persistencia y apps gráficas probados también con 8 MiB, como perfiles separados. [Resultados y método](docs/17a-rendimiento.md), [CI #77](https://github.com/Dekeitt/nano-os/actions/runs/52162452300).
+
 Aún no hay asignaciones de heap multipágina, scheduler EL0 general con creación dinámica, integración IPC en la shell, ABI estable, sincronización general entre hilos, almacenamiento persistente integrado en apps, creación/extensión FAT, creación gráfica dinámica ni ventanas móviles en el perfil apps. La RAM de la VM no representa la RAM mínima necesaria. El tiempo de arranque y la latencia todavía no se han medido.
 
 ## Objetivos de diseño
