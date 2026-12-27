@@ -143,3 +143,12 @@ sin mapear EL0. Nota ASCII fija de 16 B; RMW + FLUSH.
 recuperadas. 8 MiB con 1645 libres durante la sesión. Guardado y
 reinicio, RO, FAT corrupta y reaper selectivo verificados.
 [Detalle](17b-integracion.md).
+
+### Entrada IRQ (H18)
+
+DTB antes de MMU → GICv2 SPI teclado/ratón → ACK de VirtIO y EOI en
+vector EL1/EL0 → consumidor en coordinador con IRQ enmascaradas. WFI
+tras comprobar colas vacías evita carrera de despertar; el reloj de
+10 Hz sigue activo, sin sondeo de colas en los ticks exclusivos. Solo
+perfil persistente; modo A/B de compilación permite referencia. 104
+páginas dinámicas como antes. [Resultados H18](18-input-irq.md).

@@ -1,6 +1,6 @@
 # ADR 0019 — IRQ de entrada, entrega diferida y WFI
 
-Estado: propuesto e implementado en rama H18, pendiente de CI.
+Estado: aceptado, verificado en CI #84.
 
 - Conservar reloj periódico y perfiles previos; en el escritorio FAT16
   seleccionar IRQ por defecto, sondeo de referencia por opción de build.
@@ -16,3 +16,7 @@ Estado: propuesto e implementado en rama H18, pendiente de CI.
 - Instrumentación optativa de host/invitado, no deducir latencia de conteos
   ni consumo de energía del número de sondeos; prueba de píxeles exacta y
   comparación completa del disco desechable.
+
+Resultados completos: [H18](../18-input-irq.md). Se mantiene el plazo
+acotado por contador físico de VirtIO Block (3 s) ante error de transporte,
+sin abandonar fail-stop ni ampliar ABI.

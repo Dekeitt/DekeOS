@@ -25,17 +25,17 @@ Cada fase deberá pasar su prueba antes de marcarse como terminada. «Implementa
 
 Los 16 hitos iniciales están verificados en QEMU, todavía como perfiles
 de experimentación separados. No equivalen a un sistema completo de
-uso general. Completada la integración de las aplicaciones con el
-backend persistente sin duplicar la ABI, la siguiente prioridad es
-medir latencias de entrada y repintado y evaluar IRQ sin perder las
-pruebas de aislamiento, el perfil mínimo ni las regresiones de E/S.
+uso general. Integrados almacenamiento y entrada IRQ, la siguiente prioridad es
+medir y optimizar el coste de repintado y transferencia de GPU sin perder
+aislamiento, el perfil mínimo ni las regresiones de E/S.
 La placa física queda por acordar.
 
 | Subhito | Criterio | Estado |
 |---|---|---|
 | 17a Rendimiento | Benchmark A/B reproducible, reducción I/O, regresiones y 8 MiB | Verificado en [CI #77](https://github.com/Dekeitt/nano-os/actions/runs/52162452300) |
 | 17b Integración | Apps gráficas con backend FAT persistente y aislamiento | Verificado en [CI #79](https://github.com/Dekeitt/nano-os/actions/runs/52169265289), 8/32/64 MiB |
-| 18 IRQ y latencia | Entrada por interrupción, medir latencia evento→aplicación y repintado | Implementado en rama, pendiente de CI |
+| 18 IRQ y latencia | Entrada por interrupción, medir latencia evento→aplicación y repintado | Verificado en [CI #84](https://github.com/Dekeitt/nano-os/actions/runs/52172542078) |
+| 19 GPU y latencia | Medir comandos/bytes y latencia de repintado; optimizar regiones y transferencias sin ampliar RAM | Siguiente (propuesto) |
 
 ## Portabilidad
 
