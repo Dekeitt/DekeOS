@@ -46,3 +46,10 @@ jobs:
           zig build storage-image -Dstorage-benchmark=true --prefix "$RUNNER_TEMP/nano-bench-small"
           zig build storage-image -Dstorage-benchmark=true -Doptimize=ReleaseFast --prefix "$RUNNER_TEMP/nano-bench-fast"
           python3 tests/performance.py --minimum zig-out/bin/nano.elf --storage zig-out/bin/nano-storage.elf --small "$RUNNER_TEMP/nano-bench-small/bin/nano-storage.elf" --fast "$RUNNER_TEMP/nano-bench-fast/bin/nano-storage.elf"
+
+      - name: Huella reducida (8 MiB, ReleaseSmall)
+        run: |
+          zig build apps-image
+          python3 tests/boot_smoke.py zig-out/bin/nano.elf 8 normal
+          python3 tests/storage_smoke.py zig-out/bin/nano-storage.elf 8
+          python3 tests/apps_smoke.py zig-out/bin/nano-apps.elf 8

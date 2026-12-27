@@ -28,6 +28,7 @@ medidos. Una pareja de calentamiento excluida, 9 parejas alternando
 orden, 32 montajes y 128 lecturas completas de 700 B por muestra
 y variante. Se publican mediana, mínimo, máximo y muestras.
 ReleaseSmall y ReleaseFast se miden por separado. 
+La rutina de contador se enlaza únicamente en el perfil instrumentado.
 No se añaden benchmarks al perfil normal ni se usa la imagen
 instrumentada para medir arranque. Tiempo de arranque externo:
 Popen hasta marcador serie, 10 por perfil/capacidad, primer arranque
@@ -45,12 +46,19 @@ python3 tests/performance.py --minimum zig-out/bin/nano.elf \
   --storage zig-out/bin/nano-storage.elf \
   --small zig-out/bench-small/bin/nano-storage.elf \
   --fast zig-out/bench-fast/bin/nano-storage.elf
+zig build apps-image
+python3 tests/boot_smoke.py zig-out/bin/nano.elf 8 normal
+python3 tests/storage_smoke.py zig-out/bin/nano-storage.elf 8
+python3 tests/apps_smoke.py zig-out/bin/nano-apps.elf 8
 zig build test --summary all
 zig build test -Doptimize=Debug --summary all
 ```
 
 Solo imágenes temporales RO generadas por el test; comparación SHA-256
-antes/después. CI pendiente. Los microbenchmarks no miden syscalls,
+antes/después. La CI #76 pasó y detectó una sobrecarga de 16 B de
+PT_LOAD en perfiles no instrumentados por compartir sección de código;
+corregida separando el ensamblador del contador y añadiendo un smoke de
+8 MiB (mínimo, almacenamiento y apps); revalidación pendiente. Los microbenchmarks no miden syscalls,
 cambio de contexto, discos físicos ni escritura, y no establecen
 límites deterministas de latencia. El experimento A/B mide montaje
 y lectura VFS en EL1. Los smoke de H16 sí atraviesan la ABI EL0.
@@ -72,6 +80,9 @@ y lectura VFS en EL1. Los smoke de H16 sí atraviesan la ABI EL0.
   RTOS modular para sistemas embebidos, incluye ARMv8-A 64 bits.
   Su plataforma qemu_cortex_a53 permite preparar un futuro workload
   equivalente; no se ha ejecutado Zephyr en este experimento.
+- [seL4](https://sel4.systems/performance.html): microkernel con
+  métricas de IPC publicadas; [plataformas](https://docs.sel4.systems/Hardware/)
+  incluye QEMU ArmVirt y ARMv8-A, útil para un futuro benchmark IPC.
   
 No se extrapola entre arquitecturas, configuraciones, ELF y discos,
 ni se afirma que NanoOS sea más rápido por tener menos bytes.

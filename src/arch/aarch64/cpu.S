@@ -46,14 +46,6 @@ nano_wait_event:
     wfe
     ret
 
-.global nano_timer_counter
-.type nano_timer_counter, %function
-nano_timer_counter:
-    isb
-    mrs x0, cntpct_el0
-    isb
-    ret
-
 .global nano_timer_frequency
 .type nano_timer_frequency, %function
 nano_timer_frequency:

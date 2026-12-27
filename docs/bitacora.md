@@ -297,3 +297,11 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
   arranque al marcador serie, ReleaseSmall/ReleaseFast; ADR 0017.
   Nuevas pruebas de cambio de ventana, espejos, invalidación incluso
   ante FLUSH fallido y parser de benchmark. CI pendiente.
+- CI #76 (https://github.com/Dekeitt/nano-os/actions/runs/52161969426):
+  success, 36 Python, 73/73 Zig y 97/97 pasos por modo, 42 smoke y
+  42 arranques de benchmark (40 de tiempo host + 2 instrumentados).
+  Mediana de montaje Small 506,050 -> 152,548 μs, lectura 700 B
+  221,913 -> 80,243 μs. Detectados +16 B PT_LOAD en perfiles no FAT:
+  contador ensamblado en la misma sección .text.cpu. Se mueve a
+  un fichero enlazado solo en benchmark; se añade smoke 8 MiB para
+  mínimo, almacenamiento y apps. Nueva CI antes de integrar.
