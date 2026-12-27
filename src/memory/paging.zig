@@ -98,18 +98,18 @@ pub const Builder = struct {
         if (self.table_count == 0) return error.Uninitialized;
         const alignment = if (size == .page) page_size else block_size;
         if (va >= va_limit or va % alignment != 0) return error.InvalidVirtualAddress;
-        const leaf = try descriptor(pa, size, kind);
+        const desc = try descriptor(pa, size, kind);
         const l2 = try self.child(storage, self.root, index(va, 30));
         if (size == .block) {
             const slot = &storage.table(l2)[index(va, 21)];
             if (slot.* != 0) return error.MappingConflict;
-            slot.* = leaf;
+            slot.* = desc;
             self.blocks += 1;
         } else {
             const l3 = try self.child(storage, l2, index(va, 21));
             const slot = &storage.table(l3)[index(va, 12)];
             if (slot.* != 0) return error.MappingConflict;
-            slot.* = leaf;
+            slot.* = desc;
             self.pages += 1;
         }
     }

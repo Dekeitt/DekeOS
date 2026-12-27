@@ -83,3 +83,8 @@ Hito 01 cerrado como verificado para QEMU. No hay prueba en hardware físico.
 - ReleaseSmall normal ELF 25.104 B y PT_LOAD 38.832 B (8 B y 2668 B más que hito 03). Pruebas ELF 25.128 B y PT_LOAD 41.112 B. Debug normal 1.227.336 B / 187.580 B; pruebas 1.241.104 B / 194.860 B.
 - Normal 32 MiB: 267 páginas reservadas (256 DTB), 6 tablas, 7919 libres. Pruebas 32/64 MiB: 8 tablas más un marco, 7916/16108 libres. 15/31 bloques L2. Debug normal 7883 libres; pruebas 7878/16070. No se ha medido tiempo de arranque ni latencia.
 - Siguiente: heap en kernel sobre PMM; se mantiene un espacio EL1 único sin EL0, SMP ni mapeo dinámico. No recuperar DTB hasta acordar su ciclo de vida.
+
+## 2026-12-27 — Hito 05: heap de kernel
+
+- Heap de marcos independientes con quanta de 16 B y cabecera intrusiva de 80 B. Se comprueba cada marco real contra los descriptores RW/NX y AT/PAR; se devuelve cada página que queda vacía. API propia, fuera de IRQ.
+- [CI #21](https://github.com/Dekeitt/nano-os/actions/runs/52082786725), commit 1ae84e2: Zig detecta dos colisiones de nombres (base y leaf) antes de compilar. Se renombran los símbolos sin cambiar semántica. Las 17 pruebas del validador Python sí pasaron localmente; CI no llegó a QEMU.

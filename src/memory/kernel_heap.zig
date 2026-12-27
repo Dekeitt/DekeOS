@@ -61,7 +61,7 @@ fn check(obj: []const u8, value: u8) !void {
     }
 }
 
-fn base(ptr: [*]u8) usize {
+fn frameBase(ptr: [*]u8) usize {
     return @intFromPtr(ptr) & ~(core.page_size - 1);
 }
 
@@ -115,7 +115,7 @@ pub fn probe() !void {
     const b = try alloc(128, 64);
     const c = try alloc(513, 32);
     if (heap.pages != 1 or heap.allocations != 3 or heap.used_bytes != 688 or
-        base(a.ptr) != base(b.ptr) or base(a.ptr) != base(c.ptr) or
+        frameBase(a.ptr) != frameBase(b.ptr) or frameBase(a.ptr) != frameBase(c.ptr) or
         @intFromPtr(a.ptr) % 16 != 0 or @intFromPtr(b.ptr) % 64 != 0 or @intFromPtr(c.ptr) % 32 != 0)
         return error.BadHeapPacking;
     fill(a, 0xa5);
