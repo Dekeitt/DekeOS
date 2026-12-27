@@ -74,4 +74,42 @@ La finalización usa SVC #0x4e42 privado y exige PC, modo y todos los pasos/IRQ 
 
 Pruebas Zig de descriptores, rama desconectada, colisiones/guardias, rollback por agotamiento y protocolo exacto. Pruebas Python del oráculo de consola, orden de fases, direcciones, ESR/ELR/FAR/SPSR, SVC, contabilidad e IRQ posterior. QEMU normal 32 MiB sin programa ni recursos EL0; probe 32/64 MiB ReleaseSmall y Debug, conserva pruebas de hitos 01–06.
 
-Resultados de CI pendientes. No se afirma todavía aislamiento entre procesos, ABI de aplicaciones ni seguridad de producción. Véase [ADR-007](adr/0007-ventana-el0.md).
+## Resultados verificados
+
+[CI #32, commit c32ff24](https://github.com/Dekeitt/nano-os/actions/runs/52090730614): success. 25 pruebas Python, 23 pruebas Zig, 23/23 pasos del build test en ReleaseSmall y Debug, seis arranques QEMU.
+
+| Modo | ELF normal | PT_LOAD normal | ELF pruebas | PT_LOAD pruebas |
+|---|---:|---:|---:|---:|
+| ReleaseSmall | 25.120 B | 40.692 B | 49.904 B | 63.904 B |
+| Debug | 1.241.992 B | 193.500 B | 1.347.616 B | 251.780 B |
+
+Normal ReleaseSmall: mismo tamaño de archivo que hito 06, +276 B de PT_LOAD, 7919 páginas libres a 32 MiB, sin ventana EL0. Debug normal 7881 libres. El ELF probe incluye programa y puente, rama y verificaciones que el normal no ejercita.
+
+| Modo / RAM | Abortos EL0 | IRQ EL0 | IRQ totales | PMM antes/durante/después |
+|---|---:|---:|---:|---:|
+| ReleaseSmall / 32 MiB | 7 | 1 | 8 | 7910 / 7906 / 7910 |
+| ReleaseSmall / 64 MiB | 7 | 1 | 8 | 16102 / 16098 / 16102 |
+| Debug / 32 MiB | 7 | 1 | 8 | 7864 / 7860 / 7864 |
+| Debug / 64 MiB | 7 | 1 | 8 | 16056 / 16052 / 16056 |
+
+Salida real (ReleaseSmall 32 MiB):
+
+~~~text
+USER: map code=0x00000000c0000000 code_pa=0x0000000040108000 data=0x00000000c0002000 data_pa=0x000000004011c000 stack=0x00000000c0004000 stack_pa=0x000000004011d000 frames=4 free=7906
+USER: targets kernel=0x000000004010b000 mmio=0x0000000008000004 guard=0x00000000c0001000
+NANO_USER_READY
+USER: fault step=1 slot=8 ESR=0x000000009200000f ELR=0x00000000c000004c FAR=0x000000004010b000 SPSR=0x0000000060000340
+USER: fault step=2 slot=8 ESR=0x000000009200004f ELR=0x00000000c0000050 FAR=0x000000004010b000 SPSR=0x0000000060000340
+USER: fault step=3 slot=8 ESR=0x000000009200000f ELR=0x00000000c0000054 FAR=0x0000000008000004 SPSR=0x0000000060000340
+USER: fault step=4 slot=8 ESR=0x000000009200004f ELR=0x00000000c0000058 FAR=0x00000000c0000000 SPSR=0x0000000060000340
+USER: fault step=5 slot=8 ESR=0x000000008200000f ELR=0x00000000c0002000 FAR=0x00000000c0002000 SPSR=0x0000000060000340
+USER: fault step=6 slot=8 ESR=0x0000000092000007 ELR=0x00000000c0000060 FAR=0x00000000c0001000 SPSR=0x0000000060000340
+USER: fault step=7 slot=8 ESR=0x000000009200000f ELR=0x00000000c0000064 FAR=0x000000004011c000 SPSR=0x0000000060000340
+USER: SVC slot=8 ESR=0x0000000056004e42 ELR=0x00000000c000007c FAR=0x000000004011c000 SPSR=0x0000000060000340
+USER: return el=1 faults=7 irq=1 data=28225 restored=7910 unmapped=3
+NANO_USER_OK
+TIMER: IRQ count=8
+NANO_TIMER_OK
+~~~
+
+SPSR low bits=0x340 confirman EL0t con IRQ habilitada; 0x6 alto representa NZCV de la prueba. En las cuatro ejecuciones se comprueban los 7 abortos, SVC, IRQ EL0, retorno EL1, datos propios y retiro de tres hojas y cuatro marcos. Los seis cambios del scheduler EL1 y pruebas previas siguen verdes. No se afirma todavía aislamiento entre procesos, ABI de aplicaciones, seguridad de producción ni latencia medida/hardware físico. Véase [ADR-007](adr/0007-ventana-el0.md).

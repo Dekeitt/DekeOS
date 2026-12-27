@@ -119,3 +119,12 @@ Hito 01 cerrado como verificado para QEMU. No hay prueba en hardware físico.
 - Bridge EL1h→EL0t, SP_EL0 privado, vectores 8/9, siete abortos y protocolo SVC privado exacto, IRQ real de usuario sin conmutación de procesos; regreso controlado y verificación de retirada. Normal sin autopruebas.
 - 25 pruebas Python pasan localmente; Zig/QEMU no están instalados aquí y se verificarán en CI.
 - [CI #31](https://github.com/Dekeitt/nano-os/actions/runs/52090516726), commit 64d4355: Zig rechaza el nombre reservado resume como campo de protocolo; se renombra a next_pc. No se llegó a ejecutar QEMU.
+
+
+### CI #32 — EL0 verificado en QEMU
+
+- [Ejecución 52090730614](https://github.com/Dekeitt/nano-os/actions/runs/52090730614), c32ff24: success. Resuelto el campo reservado. 25 Python, 23 Zig, 23/23 pasos en ambos modos, seis arranques verdes.
+- ReleaseSmall normal ELF 25.120 B (sin cambio), PT_LOAD 40.692 B (+276); probe 49.904 B / 63.904 B. Debug normal 1.241.992 B / 193.500 B; probe 1.347.616 B / 251.780 B. Normal sin ventana ni programa EL0, 7919/7881 páginas libres.
+- ReleaseSmall (32/64 MiB) 7910/16102 marcos libres antes y después; durante EL0 7906/16098. Debug 7864/16056 libres antes y después, durante 7860/16052. Recuperación exacta de cuatro marcos, tres VAs sin traducción tras TLBI. Datos 0x6e41, pila privada y kernel sin cambios.
+- Los cuatro probes: siete abortos precisos lower EL (seis Data Abort y un Instruction Abort NX), SPSR=0x60000340, SVC privado ESR=0x56004e42, IRQ real vector 9, retorno controlado EL1; 8 IRQ totales (6 de preempción EL1, 1 EL0, 1 posterior). Todos los hitos anteriores pasan.
+- Siguiente: hito 08, definir ABI pequeña SVC #0 y errores, validar números y punteros/longitudes según permisos de la ventana, acotar copia de buffers, pruebas de argumentos inválidos y salida controlada. Sin privilegios excesivos, procesos completos, SMP ni seguridad de producción. No se mide aún latencia ni hardware físico.
