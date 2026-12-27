@@ -84,31 +84,6 @@ jobs:
             python3 tests/gpu_performance.py --union "$RUNNER_TEMP/nano-gpu-$mode-false/bin/nano-persistent.elf" --precise "$RUNNER_TEMP/nano-gpu-$mode-true/bin/nano-persistent.elf" --label "$mode" --memory $memory | tee -a "$RUNNER_TEMP/nanobench.log"
           done
 
-      - name: Bare metal ARM64 compute reference
-        shell: bash
-        run: |
-          zig cc -target aarch64-freestanding-none -O2 -ffreestanding -fno-stack-protector -nostdlib -Wl,-T,benchmarks/baremetal/link.ld benchmarks/baremetal/start.S benchmarks/baremetal/main.c benchmarks/baremetal/work.S -o "$RUNNER_TEMP/baremetal.elf"
-          python3 benchmarks/baremetal/run.py "$RUNNER_TEMP/baremetal.elf" | tee "$RUNNER_TEMP/baremetal.json"
-      - name: NanoOS EL0 compute reference (isolated source copy)
-        shell: bash
-        run: |
-          mkdir "$RUNNER_TEMP/nano-compute-src"
-          git archive HEAD | tar -x -C "$RUNNER_TEMP/nano-compute-src"
-          cd "$RUNNER_TEMP/nano-compute-src"
-          python3 - <<'PY'
-          from pathlib import Path
-          p=Path("src/arch/aarch64/boot.S")
-          s=p.read_text()
-          anchor="    msr cpacr_el1, x1"
-          assert s.count(anchor)==1
-          p.write_text(s.replace(anchor,anchor+"\n    mrs x1, cntkctl_el1\n    orr x1, x1, #1\n    msr cntkctl_el1, x1"))
-          PY
-          zig build shell-image -Dcompute-benchmark=true
-          python3 benchmarks/baremetal/run.py zig-out/bin/nano-shell.elf nano | tee "$RUNNER_TEMP/nano-el0.json"
-      - name: Compare ARM64 compute reports
-        shell: bash
-        run: |
-          python3 benchmarks/compute_compare.py "$RUNNER_TEMP/baremetal.json" "$RUNNER_TEMP/nano-el0.json" "$RUNNER_TEMP/compute-comparison.json" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Find previous successful main baseline
         env:
           GH_TOKEN: ${{ github.token }}
@@ -130,7 +105,4 @@ jobs:
           path: |
             ${{ runner.temp }}/nanobench.log
             ${{ runner.temp }}/nanobench.json
-            ${{ runner.temp }}/baremetal.json
-            ${{ runner.temp }}/nano-el0.json
-            ${{ runner.temp }}/compute-comparison.json
           retention-days: 90

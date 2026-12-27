@@ -9,7 +9,7 @@ def main():
     expected=1
     for _ in range(100000):
         expected=(expected*6364136223846793005+1)&((1<<64)-1)
-    cmd=["qemu-system-aarch64","-machine","virt-8.2,gic-version=2","-cpu","cortex-a53","-accel","tcg","-smp","1","-m","32M","-display","none","-monitor","none","-serial","stdio","-kernel",sys.argv[1]]
+    cmd=["qemu-system-aarch64","-machine","virt-8.2,virtualization=off,secure=off,gic-version=2","-cpu","cortex-a53","-accel","tcg","-smp","1","-m","32M","-nic","none","-no-reboot","-display","none","-monitor","none","-serial","stdio","-kernel",sys.argv[1]]
     nano=len(sys.argv)>2 and sys.argv[2]=="nano"
     p=subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
     sent=False
@@ -23,6 +23,7 @@ def main():
                 chunk=p.stdout.read1(4096)
                 if not chunk: break
                 buf+=chunk
+                if len(buf)>65536: raise ValueError("serial overflow")
                 if nano and not sent and b"nano> " in buf:
                     p.stdin.write(b"run demo\r"); p.stdin.flush(); sent=True
                 while b"\n" in buf:
@@ -37,6 +38,7 @@ def main():
         if not done or not freq or len(samples)!=11 or min(samples)<=0: raise ValueError("incomplete benchmark")
         print(json.dumps(dict(system="NanoOS-EL0" if nano else "baremetal-arm64",frequency=freq,warmup=samples[0],samples_ticks=samples[1:],samples_us=[x*1e6/freq for x in samples[1:]],checksum=expected,iterations=100000)))
     finally:
-        p.kill(); p.wait()
+        if p.poll() is None: p.kill()
+        p.wait()
 
 if __name__=="__main__": main()

@@ -34,3 +34,7 @@ Both executables now link the same work.S recurrence. CI builds an isolated sour
 ## Informe comparativo ARM64
 
 compute_compare.py valida identidad, checksum, frecuencia y diez muestras positivas por sistema; recalcula tiempos desde ticks crudos y genera mediana, p95, p99, máximo y cocientes de tiempo y throughput. Un cociente de tiempo NanoOS/bare >1 indica mayor tiempo en NanoOS. No equivale a coste aislado del kernel. CI conserva compute-comparison.json. No se aplica todavía un umbral de regresión temporal a este experimento.
+
+## CI independiente de cómputo
+
+nanobench-compute.yml ejecuta las dos referencias en un mismo runner y conserva nanobench-compute durante 90 días. Se ejecuta en push, PR y manualmente; no espera a los perfiles gráficos. La CI principal conserva los benchmarks históricos y su referencia automática. Ambos ejecutables usan opciones explícitas idénticas de máquina QEMU, sin red ni reinicio. Esto no iguala MMU/caché ni interrupciones.
