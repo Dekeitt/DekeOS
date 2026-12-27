@@ -45,7 +45,7 @@ jobs:
           zig build storage-image
           zig build storage-image -Dstorage-benchmark=true --prefix "$RUNNER_TEMP/nano-bench-small"
           zig build storage-image -Dstorage-benchmark=true -Doptimize=ReleaseFast --prefix "$RUNNER_TEMP/nano-bench-fast"
-          python3 tests/performance.py --minimum zig-out/bin/nano.elf --storage zig-out/bin/nano-storage.elf --small "$RUNNER_TEMP/nano-bench-small/bin/nano-storage.elf" --fast "$RUNNER_TEMP/nano-bench-fast/bin/nano-storage.elf"
+          python3 tests/performance.py --minimum zig-out/bin/nano.elf --storage zig-out/bin/nano-storage.elf --small "$RUNNER_TEMP/nano-bench-small/bin/nano-storage.elf" --fast "$RUNNER_TEMP/nano-bench-fast/bin/nano-storage.elf" | tee -a "$RUNNER_TEMP/nanobench.log"
 
       - name: Huella reducida (8 MiB, ReleaseSmall)
         run: |
@@ -63,7 +63,7 @@ jobs:
               zig build persistent-image -Doptimize="$mode" -Dinput-irq="$irq" -Dinput-benchmark=true -Dgpu-optimized=false --prefix "$RUNNER_TEMP/nano-input-$mode-$irq"
             done
             if [ "$mode" = ReleaseSmall ]; then memory="8 32 64"; else memory="32 64"; fi
-            python3 tests/input_latency.py --poll "$RUNNER_TEMP/nano-input-$mode-false/bin/nano-persistent.elf" --irq "$RUNNER_TEMP/nano-input-$mode-true/bin/nano-persistent.elf" --label "$mode" --memory $memory
+            python3 tests/input_latency.py --poll "$RUNNER_TEMP/nano-input-$mode-false/bin/nano-persistent.elf" --irq "$RUNNER_TEMP/nano-input-$mode-true/bin/nano-persistent.elf" --label "$mode" --memory $memory | tee -a "$RUNNER_TEMP/nanobench.log"
           done
 
       - name: Rendimiento gráfico A/B (QEMU TCG)
@@ -73,5 +73,20 @@ jobs:
               zig build persistent-image -Doptimize="$mode" -Dinput-irq=true -Dinput-benchmark=true -Dgpu-benchmark=true -Dgpu-optimized="$precise" --prefix "$RUNNER_TEMP/nano-gpu-$mode-$precise"
             done
             if [ "$mode" = ReleaseSmall ]; then memory="8 32 64"; else memory="32 64"; fi
-            python3 tests/gpu_performance.py --union "$RUNNER_TEMP/nano-gpu-$mode-false/bin/nano-persistent.elf" --precise "$RUNNER_TEMP/nano-gpu-$mode-true/bin/nano-persistent.elf" --label "$mode" --memory $memory
+            python3 tests/gpu_performance.py --union "$RUNNER_TEMP/nano-gpu-$mode-false/bin/nano-persistent.elf" --precise "$RUNNER_TEMP/nano-gpu-$mode-true/bin/nano-persistent.elf" --label "$mode" --memory $memory | tee -a "$RUNNER_TEMP/nanobench.log"
           done
+
+      - name: NanoBench report
+        run: |
+          python3 -m unittest discover -s benchmarks
+          platform="$(qemu-system-aarch64 --version | head -1) / $(uname -m) / $(grep -m1 'model name' /proc/cpuinfo) / virt-8.2 cortex-a53 TCG Zig 0.15.2"
+          python3 benchmarks/nanobench.py --log "$RUNNER_TEMP/nanobench.log" --output "$RUNNER_TEMP/nanobench.json" --platform "$platform" --commit "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Preserve NanoBench results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nanobench
+          path: |
+            ${{ runner.temp }}/nanobench.log
+            ${{ runner.temp }}/nanobench.json
+          retention-days: 90

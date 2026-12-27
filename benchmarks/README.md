@@ -1,0 +1,20 @@
+# NanoBench v1
+
+Suite de regresión de NanoOS. Reutiliza los oráculos existentes de FAT16, entrada y GPU; no modifica el kernel. Los logs originales y JSON normalizado se conservan en Actions. Mediana, p95 y p99 (rango más próximo), máximo y muestras; percentiles con pocas muestras son descriptivos, no garantías de tiempo real.
+
+## Ejecución
+
+La CI existente ejecuta los benchmarks en QEMU TCG, Cortex-A53, un núcleo, Zig 0.15.2. El identificador de plataforma incluye la versión de QEMU y la CPU del host. El arranque incluye creación del proceso QEMU; los tiempos de invitado no son ciclos físicos. Las muestras FAT son promedios de lotes, no latencias individuales.
+
+    python3 -m unittest discover -s benchmarks
+    python3 benchmarks/nanobench.py --log bench.log --output report.json --platform 'identificador exacto' --commit "$(git rev-parse HEAD)"
+
+Añadir --baseline report-anterior.json para comparar. Se rechazan plataformas distintas. Los aumentos de trabajo determinista fallan; los tiempos con mediana y p95 superiores en más de 25% generan aviso, no bloqueo (ruido de runners compartidos). Los presupuestos FAT 4/2 sectores con caché y 14/6 sin caché se comprueban siempre. No se actualizan automáticamente presupuestos.
+
+## Comparativa externa
+
+systems.json es el inventario de objetivos, no una tabla de resultados. Los adaptadores externos aún no están implementados. No se atribuyen mediciones a sistemas no ejecutados.
+
+Grupo ARM64: bare metal, NanoOS, FreeRTOS, Zephyr y ThreadX; Cortex-A53, un núcleo, misma máquina y versión de emulador. Grupo x86: bare metal, BareMetal OS, KolibriOS, MenuetOS; misma CPU virtual y dispositivos cuando sea posible. No comparar tiempos absolutos entre arquitecturas. Fijar revisiones, hashes de imágenes y herramientas antes de ejecutar. MenuetOS: comprobar licencia y no redistribuir binarios sin autorización.
+
+Próximos adaptadores: contador monotónico, copia de memoria con checksum, cambio de contexto, IPC ping-pong, IRQ, arranque hasta marcador equivalente. Separar llamadas privilegiadas de llamadas normales de RTOS. Guardar muestras crudas, unidades, frecuencia, configuración, revisión, checksum y método. Medir RAM mínima por arranque funcional y tamaño de imagen por separado. Consumo y latencia real requieren hardware físico.
