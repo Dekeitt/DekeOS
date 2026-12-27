@@ -30,3 +30,7 @@ CI compila un ELF independiente con zig cc -O2, sin libc ni NanoOS. QEMU virt-8.
 ## EL0 compute experiment
 
 Both executables now link the same work.S recurrence. CI builds an isolated source copy with EL0 physical counter access enabled (CNTKCTL_EL1.EL0PCTEN); normal production boot is untouched. The shell demo is replaced only with -Dcompute-benchmark=true. Reports remain separate: bare metal has MMU off and NanoOS has MMU/caches on and periodic IRQs. This is a compute comparison under different execution environments, not an isolated syscall overhead measurement. No ratio is claimed before validation.
+
+## Informe comparativo ARM64
+
+compute_compare.py valida identidad, checksum, frecuencia y diez muestras positivas por sistema; recalcula tiempos desde ticks crudos y genera mediana, p95, p99, máximo y cocientes de tiempo y throughput. Un cociente de tiempo NanoOS/bare >1 indica mayor tiempo en NanoOS. No equivale a coste aislado del kernel. CI conserva compute-comparison.json. No se aplica todavía un umbral de regresión temporal a este experimento.
