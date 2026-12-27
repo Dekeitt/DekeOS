@@ -55,8 +55,23 @@ pub fn build(b: *std.Build) void {
     check.addArtifactArg(kernel);
     b.step("check", "Validar el ELF AArch64 sin ejecutar QEMU").dependOn(&check.step);
 
-    const smoke = b.addSystemCommand(&.{ "python3", "tests/boot_smoke.py" });
-    smoke.addArtifactArg(kernel);
-    smoke.step.dependOn(&check.step);
-    b.step("test", "Validar ELF, arranque, excepciones e IRQ del temporizador").dependOn(&smoke.step);
+    const unit = b.step("unit", "Pruebas nativas del DTB y del asignador físico");
+    for ([_][]const u8{ "src/memory/fdt.zig", "src/memory/pmm.zig" }) |source| {
+        const tests = b.addTest(.{ .root_module = b.createModule(.{
+            .root_source_file = b.path(source),
+            .target = b.graph.host,
+            .optimize = .Debug,
+        }) });
+        const execute = b.addRunArtifact(tests);
+        unit.dependOn(&execute.step);
+    }
+    const test_step = b.step("test", "Validar ELF, memoria física, excepciones e IRQ");
+    test_step.dependOn(unit);
+    for ([_][]const u8{ "32", "64" }) |memory| {
+        const smoke = b.addSystemCommand(&.{ "python3", "tests/boot_smoke.py" });
+        smoke.addArtifactArg(kernel);
+        smoke.addArg(memory);
+        smoke.step.dependOn(&check.step);
+        test_step.dependOn(&smoke.step);
+    }
 }

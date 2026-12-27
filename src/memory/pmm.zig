@@ -1,0 +1,209 @@
+//! Asignador de páginas físicas de 4 KiB, sin heap ni MMU.
+const ranges = @import("region.zig");
+const Range = ranges.Range;
+pub const page_size: u64 = 4096;
+pub const max_pages = 64 * 1024 * 1024 / page_size;
+const max_words = max_pages / 64;
+const Region = struct { base: u64, count: usize, first: usize };
+pub const State = enum { outside, reserved, free, allocated };
+
+pub const Allocator = struct {
+    regions: [ranges.max_ram_regions]Region,
+    region_count: usize,
+    total_pages: usize,
+    reserved_pages: usize,
+    free_pages: usize,
+    hint: usize,
+    used: [max_words]u64,
+    reserved: [max_words]u64,
+
+    pub fn init(self: *Allocator, ram: []const Range, reservations: []const Range) !void {
+        self.region_count = 0;
+        self.total_pages = 0;
+        self.reserved_pages = 0;
+        self.free_pages = 0;
+        self.hint = 0;
+        if (ram.len > self.regions.len) return error.TooManyRegions;
+        for (ram) |r| {
+            const end = try r.end();
+            const top = end - end % page_size;
+            const extra = (page_size - r.start % page_size) % page_size;
+            if (extra >= r.size) continue;
+            const base = r.start + extra;
+            if (top <= base) continue;
+            const count = (top - base) / page_size;
+            if (count > max_pages - self.total_pages) return error.CapacityExceeded;
+            self.regions[self.region_count] = .{ .base = base, .count = @intCast(count), .first = 0 };
+            self.region_count += 1;
+            self.total_pages += @intCast(count);
+        }
+        if (self.total_pages == 0) return error.NoMemory;
+        // Ordenar solo los descriptores de intervalos, no las páginas.
+        var i: usize = 1;
+        while (i < self.region_count) : (i += 1) {
+            const item = self.regions[i];
+            var j = i;
+            while (j > 0 and self.regions[j - 1].base > item.base) : (j -= 1)
+                self.regions[j] = self.regions[j - 1];
+            self.regions[j] = item;
+        }
+        var first: usize = 0;
+        var previous_end: u64 = 0;
+        for (self.regions[0..self.region_count]) |*r| {
+            if (r.base < previous_end) return error.OverlappingMemory;
+            previous_end = r.base + @as(u64, r.count) * page_size;
+            r.first = first;
+            first += r.count;
+        }
+        self.free_pages = self.total_pages;
+        @memset(&self.used, ~@as(u64, 0));
+        @memset(&self.reserved, ~@as(u64, 0));
+        for (0..self.wordCount()) |word| {
+            const remaining = self.total_pages - word * 64;
+            const invalid: u64 = if (remaining >= 64) 0 else
+                ~((@as(u64, 1) << @as(u6, @intCast(remaining))) - 1);
+            self.used[word] = invalid;
+            self.reserved[word] = invalid;
+        }
+        for (reservations) |r| try self.reserve(r);
+    }
+
+    fn reserve(self: *Allocator, r: Range) !void {
+        const end = try r.end();
+        if (r.size == 0) return;
+        for (self.regions[0..self.region_count]) |reg| {
+            const top = reg.base + @as(u64, reg.count) * page_size;
+            const start = @max(r.start, reg.base);
+            const stop = @min(end, top);
+            if (start >= stop) continue;
+            const lo = reg.first + (start - reg.base) / page_size;
+            const hi = reg.first + (stop - reg.base - 1) / page_size + 1;
+            for (lo..hi) |index| {
+                const mask = bit(index);
+                const word = index / 64;
+                if (self.reserved[word] & mask != 0) continue;
+                self.reserved[word] |= mask;
+                self.used[word] |= mask;
+                self.reserved_pages += 1;
+                self.free_pages -= 1;
+            }
+        }
+    }
+
+    fn bit(index: usize) u64 {
+        return @as(u64, 1) << @as(u6, @intCast(index % 64));
+    }
+
+    fn wordCount(self: *const Allocator) usize {
+        return (self.total_pages + 63) / 64;
+    }
+
+    pub fn bitmapBytes(self: *const Allocator) usize {
+        return self.wordCount() * 2 * @sizeOf(u64);
+    }
+
+    pub fn storageBytes() usize {
+        return max_words * 2 * @sizeOf(u64);
+    }
+
+    fn indexOf(self: *const Allocator, addr: u64) ?usize {
+        if (addr % page_size != 0) return null;
+        for (self.regions[0..self.region_count]) |r| {
+            if (addr < r.base) break;
+            const offset = (addr - r.base) / page_size;
+            if (offset < r.count) return r.first + @as(usize, @intCast(offset));
+        }
+        return null;
+    }
+
+    pub fn addressAt(self: *const Allocator, index: usize) ?u64 {
+        for (self.regions[0..self.region_count]) |r| {
+            if (index >= r.first and index - r.first < r.count)
+                return r.base + @as(u64, @intCast(index - r.first)) * page_size;
+        }
+        return null;
+    }
+
+    pub fn state(self: *const Allocator, addr: u64) State {
+        const index = self.indexOf(addr) orelse return .outside;
+        const mask = bit(index);
+        if (self.reserved[index / 64] & mask != 0) return .reserved;
+        return if (self.used[index / 64] & mask != 0) .allocated else .free;
+    }
+
+    /// Solo usar con IRQ deshabilitadas o desde el único hilo del kernel.
+    pub fn allocate(self: *Allocator) ?u64 {
+        if (self.free_pages == 0) return null;
+        while (self.hint < self.wordCount()) : (self.hint += 1) {
+            const free_bits = ~self.used[self.hint];
+            if (free_bits == 0) continue;
+            const offset: usize = @ctz(free_bits);
+            const index = self.hint * 64 + offset;
+            const addr = self.addressAt(index) orelse return null;
+            self.used[self.hint] |= bit(index);
+            self.free_pages -= 1;
+            return addr;
+        }
+        return null;
+    }
+
+    pub fn free(self: *Allocator, addr: u64) !void {
+        if (addr % page_size != 0) return error.Unaligned;
+        const index = self.indexOf(addr) orelse return error.OutsideMemory;
+        const word = index / 64;
+        const mask = bit(index);
+        if (self.reserved[word] & mask != 0) return error.ReservedPage;
+        if (self.used[word] & mask == 0) return error.DoubleFree;
+        self.used[word] &= ~mask;
+        self.free_pages += 1;
+        self.hint = @min(self.hint, word);
+    }
+};
+
+test "regiones dispersas, reserva parcial superpuesta y agotamiento" {
+    const t = @import("std").testing;
+    var a: Allocator = undefined;
+    try a.init(&.{
+        .{ .start = 0x100000, .size = 5 * page_size },
+        .{ .start = 0x1000, .size = 70 * page_size },
+    }, &.{
+        .{ .start = 0x1fff, .size = 2 },
+        .{ .start = 0x2000, .size = page_size },
+    });
+    try t.expectEqual(@as(usize, 75), a.total_pages);
+    try t.expectEqual(@as(usize, 2), a.reserved_pages);
+    try t.expectEqual(@as(usize, 73), a.free_pages);
+    try t.expectEqual(@as(usize, 32), a.bitmapBytes());
+    try t.expectEqual(State.outside, a.state(0x80000));
+    try t.expectError(error.ReservedPage, a.free(0x1000));
+    try t.expectError(error.Unaligned, a.free(0x3001));
+    try t.expectError(error.OutsideMemory, a.free(0x80000));
+    var last: u64 = 0;
+    for (0..73) |_| {
+        const addr = a.allocate() orelse return error.EarlyExhaustion;
+        try t.expect(addr > last);
+        try t.expectEqual(State.allocated, a.state(addr));
+        last = addr;
+    }
+    try t.expectEqual(@as(u64, 0x104000), last);
+    try t.expect(a.allocate() == null);
+    try a.free(0x3000);
+    try t.expectError(error.DoubleFree, a.free(0x3000));
+    try t.expectEqual(@as(?u64, 0x3000), a.allocate());
+    try t.expect(a.allocate() == null);
+}
+
+test "alineación hacia dentro, límites y desbordamiento" {
+    const t = @import("std").testing;
+    var a: Allocator = undefined;
+    try a.init(&.{.{ .start = 1, .size = 3 * page_size - 2 }}, &.{});
+    try t.expectEqual(@as(usize, 1), a.total_pages);
+    try t.expectEqual(@as(?u64, page_size), a.allocate());
+    try t.expect(a.allocate() == null);
+    try t.expectError(error.AddressOverflow, a.init(&.{.{ .start = ~@as(u64, 0), .size = 2 }}, &.{}));
+    try t.expectError(error.CapacityExceeded, a.init(&.{.{ .start = 0, .size = (max_pages + 1) * page_size }}, &.{}));
+    try t.expectError(error.OverlappingMemory, a.init(&.{
+        .{ .start = 0x1000, .size = 2 * page_size },
+        .{ .start = 0x2000, .size = page_size },
+    }, &.{}));
+}

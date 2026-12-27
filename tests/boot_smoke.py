@@ -4,7 +4,7 @@ import subprocess
 import sys
 
 
-def validate(output: bytes) -> int:
+def validate(output: bytes, memory_mib: int = 32) -> int:
     if b"BOOT ERROR" in output or b"FATAL EXCEPTION" in output or b"IRQ inesperada" in output:
         raise ValueError("el kernel notificó un error")
 
@@ -15,6 +15,10 @@ def validate(output: bytes) -> int:
         b"VECTORS: VBAR=",
         b"EXC: BRK ",
         b"NANO_EXCEPTION_OK",
+        b"DTB: size=",
+        b"PMM: total=",
+        b"PMM: probe_pages=",
+        b"NANO_PMM_OK",
         b"GICv2: timer INTID=30",
         b"TIMER: frequency=",
         b"TIMER: IRQ count=",
@@ -48,6 +52,20 @@ def validate(output: bytes) -> int:
     if spsr & 0xf != 5:  # M[3:0] = 0101, AArch64 EL1h.
         raise ValueError("el BRK no procede de EL1h")
 
+    dtb = re.search(rb"DTB: size=([0-9]+) ram_regions=([0-9]+) reserved_regions=([0-9]+)\r?\n", output)
+    if not dtb or not 40 <= int(dtb[1]) <= 0x80000 or int(dtb[2]) < 1 or int(dtb[3]) < 1:
+        raise ValueError("DTB inválido o sin reservas")
+    pmm = re.search(rb"PMM: total=([0-9]+) reserved=([0-9]+) free=([0-9]+) bitmap=([0-9]+) capacity=([0-9]+)\r?\n", output)
+    if not pmm:
+        raise ValueError("faltan contadores del PMM")
+    total, reserved, free, bitmap, capacity = (int(value) for value in pmm.groups())
+    if total != memory_mib * 256 or reserved + free != total or reserved < 128 or free < 2:
+        raise ValueError("contadores de memoria inconsistentes")
+    if bitmap != ((total + 63) // 64) * 16 or capacity != 4096:
+        raise ValueError("tamaño de bitmap inesperado")
+    probe = re.search(rb"PMM: probe_pages=([0-9]+) restored=([0-9]+)\r?\n", output)
+    if not probe or int(probe[1]) != free or int(probe[2]) != free:
+        raise ValueError("el PMM no agotó y recuperó todas las páginas libres")
     clock = re.search(rb"TIMER: frequency=([1-9][0-9]*) Hz, rate=10 Hz\r?\n", output)
     if not clock:
         raise ValueError("frecuencia o tasa de temporizador inválida")
@@ -58,12 +76,13 @@ def validate(output: bytes) -> int:
 
 
 def main() -> None:
+    memory_mib = int(sys.argv[2]) if len(sys.argv) > 2 else 32
     command = [
         "qemu-system-aarch64",
         "-machine", "virt-8.2,virtualization=off,secure=off,gic-version=2",
         "-cpu", "cortex-a53",
         "-smp", "1",
-        "-m", "32M",
+        "-m", f"{memory_mib}M",
         "-nic", "none",
         "-display", "none",
         "-monitor", "none",
@@ -82,10 +101,10 @@ def main() -> None:
 
     print(output.decode("utf-8", errors="replace"))
     try:
-        ticks = validate(output)
+        ticks = validate(output, memory_mib)
     except ValueError as error:
         raise SystemExit(f"Fallo de prueba: {error}") from error
-    print(f"SMOKE OK: EL1, BRK/ERET, contexto e IRQ de temporizador ({ticks} ticks).")
+    print(f"SMOKE OK: {memory_mib} MiB, DTB, PMM, EL1, BRK/ERET e IRQ ({ticks} ticks).")
 
 
 if __name__ == "__main__":

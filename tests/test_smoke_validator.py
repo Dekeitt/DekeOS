@@ -9,6 +9,10 @@ NANO_BOOT_OK
 VECTORS: VBAR=0x0000000040080800
 EXC: BRK slot=4 ESR=0x00000000f2004e41 ELR=0x0000000040081400 FAR=0x0000000000000000 SPSR=0x00000000000003c5
 NANO_EXCEPTION_OK
+DTB: size=104857 ram_regions=1 reserved_regions=1
+PMM: total=8192 reserved=140 free=8052 bitmap=2048 capacity=4096
+PMM: probe_pages=8052 restored=8052
+NANO_PMM_OK
 GICv2: timer INTID=30
 TIMER: frequency=62500000 Hz, rate=10 Hz
 TIMER: IRQ count=3
@@ -39,6 +43,14 @@ class TestValidator(unittest.TestCase):
     def test_fatal_after_success(self):
         with self.assertRaises(ValueError):
             validate(VALID + b"FATAL EXCEPTION: unexpected\n")
+
+    def test_pmm_incomplete(self):
+        with self.assertRaises(ValueError):
+            validate(VALID.replace(b"restored=8052", b"restored=8051"))
+
+    def test_wrong_ram(self):
+        with self.assertRaises(ValueError):
+            validate(VALID, 64)
 
     def test_wrong_origin(self):
         with self.assertRaises(ValueError):

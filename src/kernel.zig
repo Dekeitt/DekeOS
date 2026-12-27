@@ -1,8 +1,9 @@
-//! NanoOS: arranque, vectores de excepción y reloj. Sin MMU ni multitarea aún.
+//! NanoOS: arranque, memoria física, excepciones y reloj. Sin MMU ni multitarea aún.
 const uart = @import("drivers/pl011.zig");
 const cpu = @import("arch/aarch64/cpu.zig");
 const exceptions = @import("arch/aarch64/exceptions.zig");
 const gic = @import("drivers/gicv2.zig");
+const physical = @import("memory/physical.zig");
 const timer = @import("drivers/generic_timer.zig");
 
 var bss_probe: u64 = 0;
@@ -28,6 +29,8 @@ export fn kernel_main(exception_level: u64) callconv(.c) noreturn {
 
     if (!exceptions.probe()) bootError("BRK/context/ERET probe");
     uart.write("NANO_EXCEPTION_OK\n");
+
+    physical.initAndProbe() catch |err| bootError(@errorName(err));
 
     const frequency = timer.prepare() orelse bootError("invalid CNTFRQ");
     gic.init();
