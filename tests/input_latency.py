@@ -62,7 +62,7 @@ def session(kernel, memory, mode, samples, seed):
         result={kind:{metric:[] for metric in ("host_event_ms","host_frame_ms","host_pixels_ms","guest_present_ms", "irq_to_dequeue_ms")} for kind in ("keyboard","mouse")}
         try:
             frequency=int(until(rb"TIMER: frequency=(\d+) Hz")[0][1])
-            until(rb"INPUT: irq keyboard=\d+ mouse=\d+" if mode=="irq" else rb"INPUT: poll\n")
+            until(rb"INPUT: irq keyboard=\d+ mouse=\d+" if mode=="irq" else rb"INPUT: poll\r?\n")
             frame(1)
             with socket.socket(socket.AF_UNIX) as sock:
                 sock.settimeout(8); sock.connect(str(sockpath))
