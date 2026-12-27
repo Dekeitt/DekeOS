@@ -14,16 +14,21 @@ SECTIONS {
     __kernel_start = .;
 
     .text ALIGN(4096) : {
+        __text_start = .;
         KEEP(*(.text.boot))
         KEEP(*(.text.vectors))
         *(.text .text.*)
     } :text
 
+    __text_end = ALIGN(., 4096);
     .rodata ALIGN(4096) : {
+        __rodata_start = .;
         *(.rodata .rodata.* .srodata .srodata.*)
     } :rodata
 
+    __rodata_end = ALIGN(., 4096);
     .data ALIGN(4096) : {
+        __data_start = .;
         *(.data .data.* .sdata .sdata.*)
         *(.got .got.*)
     } :data
@@ -42,7 +47,9 @@ SECTIONS {
         __stack_top = .;
     } :data
 
-    __kernel_end = .;
+    __kernel_end = ALIGN(., 4096);
+    ASSERT(__text_end == __rodata_start, "frontera text/rodata")
+    ASSERT(__rodata_end == __data_start, "frontera rodata/data")
     ASSERT((nano_exception_vectors & 0x7ff) == 0, "VBAR no alineada a 2048")
     ASSERT((nano_exception_vectors_end - nano_exception_vectors) == 2048, "tabla de vectores incorrecta")
     ASSERT(__kernel_end <= 0x42000000, "kernel fuera de RAM de 32 MiB")

@@ -9,30 +9,8 @@ pub fn build(b: *std.Build) void {
     });
     const optimize = b.option(std.builtin.OptimizeMode, "optimize", "Modo de compilación (por defecto ReleaseSmall)") orelse .ReleaseSmall;
 
-    const module = b.createModule(.{
-        .root_source_file = b.path("src/kernel.zig"),
-        .target = target,
-        .optimize = optimize,
-        .single_threaded = true,
-        .stack_protector = false,
-        .stack_check = false,
-        .pic = false,
-        .unwind_tables = .none,
-    });
-    module.addAssemblyFile(b.path("src/arch/aarch64/boot.S"));
-    module.addAssemblyFile(b.path("src/arch/aarch64/cpu.S"));
-    module.addAssemblyFile(b.path("src/arch/aarch64/vectors.S"));
-
-    const kernel = b.addExecutable(.{
-        .name = "nano.elf",
-        .root_module = module,
-        .linkage = .static,
-    });
-    kernel.entry = .{ .symbol_name = "_start" };
-    kernel.pie = false;
-    kernel.link_gc_sections = true;
-    kernel.link_z_max_page_size = 4096;
-    kernel.setLinkerScript(b.path("src/arch/aarch64/linker.ld"));
+    const kernel = makeKernel(b, target, optimize, false);
+    const probe_kernel = makeKernel(b, target, optimize, true);
     b.installArtifact(kernel);
 
     const run = b.addSystemCommand(&.{
@@ -55,8 +33,8 @@ pub fn build(b: *std.Build) void {
     check.addArtifactArg(kernel);
     b.step("check", "Validar el ELF AArch64 sin ejecutar QEMU").dependOn(&check.step);
 
-    const unit = b.step("unit", "Pruebas nativas del DTB y del asignador físico");
-    for ([_][]const u8{ "src/memory/fdt.zig", "src/memory/pmm.zig" }) |source| {
+    const unit = b.step("unit", "Pruebas nativas del DTB, PMM y tablas de traducción");
+    for ([_][]const u8{ "src/memory/fdt.zig", "src/memory/pmm.zig", "src/memory/paging.zig" }) |source| {
         const tests = b.addTest(.{ .root_module = b.createModule(.{
             .root_source_file = b.path(source),
             .target = b.graph.host,
@@ -65,13 +43,53 @@ pub fn build(b: *std.Build) void {
         const execute = b.addRunArtifact(tests);
         unit.dependOn(&execute.step);
     }
-    const test_step = b.step("test", "Validar ELF, memoria física, excepciones e IRQ");
+    const test_step = b.step("test", "Validar ELF, MMU, memoria física, excepciones e IRQ");
     test_step.dependOn(unit);
+    const probe_check = b.addSystemCommand(&.{ "python3", "tests/check_elf.py" });
+    probe_check.addArtifactArg(probe_kernel);
+    const normal = b.addSystemCommand(&.{ "python3", "tests/boot_smoke.py" });
+    normal.addArtifactArg(kernel);
+    normal.addArgs(&.{ "32", "normal" });
+    normal.step.dependOn(&check.step);
+    test_step.dependOn(&normal.step);
+
     for ([_][]const u8{ "32", "64" }) |memory| {
         const smoke = b.addSystemCommand(&.{ "python3", "tests/boot_smoke.py" });
-        smoke.addArtifactArg(kernel);
+        smoke.addArtifactArg(probe_kernel);
         smoke.addArg(memory);
-        smoke.step.dependOn(&check.step);
+        smoke.step.dependOn(&probe_check.step);
         test_step.dependOn(&smoke.step);
     }
+}
+
+fn makeKernel(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, probes: bool) *std.Build.Step.Compile {
+    const module = b.createModule(.{
+        .root_source_file = b.path("src/kernel.zig"),
+        .target = target,
+        .optimize = optimize,
+        .single_threaded = true,
+        .stack_protector = false,
+        .stack_check = false,
+        .pic = false,
+        .unwind_tables = .none,
+    });
+    const options = b.addOptions();
+    options.addOption(bool, "probes", probes);
+    module.addOptions("boot_options", options);
+    module.addAssemblyFile(b.path("src/arch/aarch64/boot.S"));
+    module.addAssemblyFile(b.path("src/arch/aarch64/cpu.S"));
+    module.addAssemblyFile(b.path("src/arch/aarch64/vectors.S"));
+
+    const kernel = b.addExecutable(.{
+        .name = if (probes) "nano-probe.elf" else "nano.elf",
+        .root_module = module,
+        .linkage = .static,
+    });
+    kernel.entry = .{ .symbol_name = "_start" };
+    kernel.pie = false;
+    kernel.link_gc_sections = true;
+    kernel.link_z_max_page_size = 4096;
+    kernel.setLinkerScript(b.path("src/arch/aarch64/linker.ld"));
+    return kernel;
+
 }

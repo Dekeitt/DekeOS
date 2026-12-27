@@ -10,7 +10,7 @@ extern var __kernel_start: u8;
 extern var __kernel_end: u8;
 pub var allocator: pmm.Allocator = undefined;
 
-pub fn initAndProbe() !void {
+pub fn init() !void {
     const start = @intFromPtr(&__kernel_start);
     const end = @intFromPtr(&__kernel_end);
     if (start != kernel_base or end <= start) return error.InvalidKernelBounds;
@@ -19,6 +19,11 @@ pub fn initAndProbe() !void {
     try fdt.parse(ptr[0..kernel_base - dtb_base], &map);
     const boot = region.Range{ .start = dtb_base, .size = end - dtb_base };
     if (!map.contains(boot)) return error.BootOutsideRAM;
+    // No remapear una reserva del firmware como código/datos del kernel.
+    // El DTB y el resto de reservas quedan sin traducción en el hito 04.
+    for (map.reservedRanges()) |r| {
+        if (r.start < end and (try r.end()) > start) return error.KernelOverlapsReservation;
+    }
     try map.addReserved(boot);
     try allocator.init(map.ramRanges(), map.reservedRanges());
 
@@ -43,6 +48,11 @@ pub fn initAndProbe() !void {
     if (allocator.state(dtb_base) != .reserved or
         allocator.state((end - 1) & ~(pmm.page_size - 1)) != .reserved)
         return error.BootNotReserved;
+    uart.write("NANO_PMM_READY\n");
+}
+
+pub fn probe() !void {
+    const end = @intFromPtr(&__kernel_end);
     const initial = allocator.free_pages;
     const a = allocator.allocate() orelse return error.NotEnoughMemory;
     const b = allocator.allocate() orelse return error.NotEnoughMemory;

@@ -11,8 +11,17 @@ EXC: BRK slot=4 ESR=0x00000000f2004e41 ELR=0x0000000040101400 FAR=0x000000000000
 NANO_EXCEPTION_OK
 DTB: size=104857 ram_regions=1 reserved_regions=1
 PMM: total=8192 reserved=270 free=7922 bitmap=2048 capacity=4096
+NANO_PMM_READY
 PMM: probe_pages=7922 restored=7922
 NANO_PMM_OK
+MMU: root=0x000000004010f000 tables=8 pages=260 blocks=15 scratch=1 free=7913
+MMU: SCTLR=0x0000000000cd183d TCR=0x00000000b5993519 MAIR=0x000000000000ff00 TTBR0=0x000000004010f000
+NANO_MMU_READY
+MMU: alias=0x0000000080000000 physical=0x000000004010e000 PAR=0xff0000004010e000
+EXC: DATA_ABORT slot=4 ESR=0x000000009600004f ELR=0x0000000040101900 FAR=0x0000000080000000 SPSR=0x00000000000003c5
+EXC: DATA_ABORT slot=4 ESR=0x000000009600004f ELR=0x0000000040101900 FAR=0x0000000040104000 SPSR=0x00000000000003c5
+MMU: rodata=0x0000000040104000 unchanged
+NANO_MMU_OK
 GICv2: timer INTID=30
 TIMER: frequency=62500000 Hz, rate=10 Hz
 TIMER: IRQ count=3
@@ -51,6 +60,29 @@ class TestValidator(unittest.TestCase):
     def test_wrong_ram(self):
         with self.assertRaises(ValueError):
             validate(VALID, 64)
+
+    def test_bad_fault(self):
+        with self.assertRaises(ValueError):
+            validate(VALID.replace(b"9600004f", b"96000047"))
+
+    def test_bad_par(self):
+        with self.assertRaises(ValueError):
+            validate(VALID.replace(b"ff0000004010e000", b"ff0000004010f000"))
+
+    def test_table_accounting(self):
+        with self.assertRaises(ValueError):
+            validate(VALID.replace(b"free=7913", b"free=7914"))
+
+    def test_normal(self):
+        normal = b"\n".join(line for line in VALID.splitlines() if not line.startswith((
+            b"EXC: ", b"NANO_EXCEPTION_OK", b"PMM: probe_pages=", b"NANO_PMM_OK",
+            b"MMU: alias=", b"MMU: rodata=", b"NANO_MMU_OK", b"TIMER: IRQ count=", b"NANO_TIMER_OK",
+        ))) + b"\nNANO_IDLE_READY\n"
+        normal = normal.replace(b"tables=8 pages=260 blocks=15 scratch=1 free=7913",
+                                b"tables=6 pages=259 blocks=15 scratch=0 free=7916")
+        self.assertEqual(validate(normal, probes=False), 0)
+        with self.assertRaises(ValueError):
+            validate(VALID, probes=False)
 
     def test_wrong_origin(self):
         with self.assertRaises(ValueError):

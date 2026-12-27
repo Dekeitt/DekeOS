@@ -106,3 +106,79 @@ nano_test_brk:
 1:
     mov x0, #0
     ret
+
+/* MMU de EL1: entrada desde reset de QEMU, cachés y traducción desactivadas.
+ * x0=TTBR0, x1=MAIR, x2=TCR. Las tablas y el código están en RAM identidad.
+ */
+.global nano_mmu_enable
+.type nano_mmu_enable, %function
+nano_mmu_enable:
+    dsb sy
+    msr mair_el1, x1
+    msr tcr_el1, x2
+    msr ttbr0_el1, x0
+    msr ttbr1_el1, xzr
+    isb
+    tlbi vmalle1
+    dsb sy
+    isb
+    ic iallu
+    dsb sy
+    isb
+    mrs x3, sctlr_el1
+    orr x3, x3, #1              // M
+    orr x3, x3, #4              // C
+    orr x3, x3, #0x1000         // I
+    orr x3, x3, #0x80000        // WXN
+    msr sctlr_el1, x3
+    isb
+    ret
+
+.global nano_read_sctlr
+.type nano_read_sctlr, %function
+nano_read_sctlr:
+    mrs x0, sctlr_el1
+    ret
+.global nano_read_tcr
+.type nano_read_tcr, %function
+nano_read_tcr:
+    mrs x0, tcr_el1
+    ret
+.global nano_read_mair
+.type nano_read_mair, %function
+nano_read_mair:
+    mrs x0, mair_el1
+    ret
+.global nano_read_ttbr0
+.type nano_read_ttbr0, %function
+nano_read_ttbr0:
+    mrs x0, ttbr0_el1
+    ret
+.global nano_read_mmfr0
+.type nano_read_mmfr0, %function
+nano_read_mmfr0:
+    mrs x0, id_aa64mmfr0_el1
+    ret
+
+.global nano_translate_read
+.type nano_translate_read, %function
+nano_translate_read:
+    at s1e1r, x0
+    isb
+    mrs x0, par_el1
+    ret
+
+/* Solo esta instrucción exacta puede recuperar el Data Abort de prueba. */
+.global nano_protected_write
+.type nano_protected_write, %function
+nano_protected_write:
+.global nano_test_store
+nano_test_store:
+    str x1, [x0]
+    ret
+
+.section .rodata.mmu_probe, "a", %progbits
+.balign 8
+.global nano_mmu_ro_probe
+nano_mmu_ro_probe:
+    .quad 0x4e414e4f524f4441

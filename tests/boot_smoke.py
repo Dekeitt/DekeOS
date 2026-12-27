@@ -4,26 +4,33 @@ import subprocess
 import sys
 
 
-def validate(output: bytes, memory_mib: int = 32) -> int:
+def validate(output: bytes, memory_mib: int = 32, probes: bool = True) -> int:
     if b"BOOT ERROR" in output or b"FATAL EXCEPTION" in output or b"IRQ inesperada" in output:
         raise ValueError("el kernel notificó un error")
 
-    markers = (
+    markers = [
         b"NanoOS 0.1 | AArch64 / Zig",
         b"CPU: EL1; BSS: OK",
         b"NANO_BOOT_OK",
         b"VECTORS: VBAR=",
-        b"EXC: BRK ",
-        b"NANO_EXCEPTION_OK",
-        b"DTB: size=",
-        b"PMM: total=",
-        b"PMM: probe_pages=",
-        b"NANO_PMM_OK",
-        b"GICv2: timer INTID=30",
-        b"TIMER: frequency=",
-        b"TIMER: IRQ count=",
-        b"NANO_TIMER_OK",
-    )
+    ]
+    if probes:
+        markers += [b"EXC: BRK ", b"NANO_EXCEPTION_OK"]
+    markers += [b"DTB: size=", b"PMM: total=", b"NANO_PMM_READY"]
+    if probes:
+        markers += [b"PMM: probe_pages=", b"NANO_PMM_OK"]
+    markers += [b"MMU: root=", b"MMU: SCTLR=", b"NANO_MMU_READY"]
+    if probes:
+        markers += [b"MMU: alias=", b"EXC: DATA_ABORT ", b"EXC: DATA_ABORT ",
+                    b"MMU: rodata=", b"NANO_MMU_OK"]
+    markers += [b"GICv2: timer INTID=30", b"TIMER: frequency="]
+    if probes:
+        markers += [b"TIMER: IRQ count=", b"NANO_TIMER_OK"]
+    else:
+        markers += [b"NANO_IDLE_READY"]
+        if any(m in output for m in (b"EXC: BRK ", b"EXC: DATA_ABORT ", b"PMM: probe_pages=",
+                                    b"MMU: alias=", b"NANO_TIMER_OK")):
+            raise ValueError("autopruebas presentes en el arranque normal")
     position = 0
     for marker in markers:
         position = output.find(marker, position)
@@ -38,19 +45,20 @@ def validate(output: bytes, memory_mib: int = 32) -> int:
     if not 0x40100000 <= vbar < 0x42000000 or vbar % 2048:
         raise ValueError("VBAR fuera del kernel o mal alineada")
 
-    brk = re.search(
-        rb"EXC: BRK slot=4 ESR=(0x[0-9a-f]{16}) ELR=(0x[0-9a-f]{16}) "
-        rb"FAR=0x[0-9a-f]{16} SPSR=(0x[0-9a-f]{16})\r?\n", output
-    )
-    if not brk:
-        raise ValueError("faltan registros del BRK desde EL1h")
-    esr, elr, spsr = (int(value, 16) for value in brk.groups())
-    if ((esr >> 26) & 0x3f) != 0x3c or (esr & 0xffff) != 0x4e41:
-        raise ValueError("síndrome de BRK inesperado")
-    if not 0x40100000 <= elr < 0x42000000 or elr % 4:
-        raise ValueError("ELR fuera del kernel o mal alineado")
-    if spsr & 0xf != 5:  # M[3:0] = 0101, AArch64 EL1h.
-        raise ValueError("el BRK no procede de EL1h")
+    if probes:
+        brk = re.search(
+            rb"EXC: BRK slot=4 ESR=(0x[0-9a-f]{16}) ELR=(0x[0-9a-f]{16}) "
+            rb"FAR=0x[0-9a-f]{16} SPSR=(0x[0-9a-f]{16})\r?\n", output
+        )
+        if not brk:
+            raise ValueError("faltan registros del BRK desde EL1h")
+        esr, elr, spsr = (int(value, 16) for value in brk.groups())
+        if ((esr >> 26) & 0x3f) != 0x3c or (esr & 0xffff) != 0x4e41:
+            raise ValueError("síndrome de BRK inesperado")
+        if not 0x40100000 <= elr < 0x42000000 or elr % 4:
+            raise ValueError("ELR fuera del kernel o mal alineado")
+        if spsr & 0xf != 5:  # M[3:0] = 0101, AArch64 EL1h.
+            raise ValueError("el BRK no procede de EL1h")
 
     dtb = re.search(rb"DTB: size=([0-9]+) ram_regions=([0-9]+) reserved_regions=([0-9]+)\r?\n", output)
     if not dtb or not 40 <= int(dtb[1]) <= 0x100000 or int(dtb[2]) < 1 or int(dtb[3]) < 1:
@@ -63,12 +71,58 @@ def validate(output: bytes, memory_mib: int = 32) -> int:
         raise ValueError("contadores de memoria inconsistentes")
     if bitmap != ((total + 63) // 64) * 16 or capacity != 4096:
         raise ValueError("tamaño de bitmap inesperado")
-    probe = re.search(rb"PMM: probe_pages=([0-9]+) restored=([0-9]+)\r?\n", output)
-    if not probe or int(probe[1]) != free or int(probe[2]) != free:
-        raise ValueError("el PMM no agotó y recuperó todas las páginas libres")
+    if probes:
+        probe = re.search(rb"PMM: probe_pages=([0-9]+) restored=([0-9]+)\r?\n", output)
+        if not probe or int(probe[1]) != free or int(probe[2]) != free:
+            raise ValueError("el PMM no agotó y recuperó todas las páginas libres")
+
+    mmu = re.search(rb"MMU: root=(0x[0-9a-f]{16}) tables=([0-9]+) pages=([0-9]+) blocks=([0-9]+) scratch=([0-9]+) free=([0-9]+)\r?\n", output)
+    if not mmu:
+        raise ValueError("faltan contadores de las tablas")
+    root = int(mmu[1], 16)
+    tables, pages, blocks, scratch, remaining = map(int, mmu.groups()[1:])
+    if root % 4096 or not 0x40100000 <= root < 0x40000000 + memory_mib * 1024 * 1024:
+        raise ValueError("raíz de tablas fuera de RAM o mal alineada")
+    if not 1 <= tables <= 96 or scratch != int(probes) or remaining != free - tables - scratch:
+        raise ValueError("contabilidad de tablas o scratch incorrecta")
+    if blocks != memory_mib // 2 - 1 or pages + blocks * 512 != total - 256 + 3 + scratch:
+        raise ValueError("cobertura/granularidad de mapeo incorrecta para QEMU")
+    registers = re.search(rb"MMU: SCTLR=(0x[0-9a-f]{16}) TCR=(0x[0-9a-f]{16}) MAIR=(0x[0-9a-f]{16}) TTBR0=(0x[0-9a-f]{16})\r?\n", output)
+    if not registers:
+        raise ValueError("faltan registros MMU")
+    sctlr, tcr, mair, ttbr0 = (int(value, 16) for value in registers.groups())
+    expected_tcr = 25 | (1 << 8) | (1 << 10) | (3 << 12) | (25 << 16) | (1 << 23) | (1 << 24) | (1 << 26) | (3 << 28) | (2 << 30)
+    if sctlr & 0x81005 != 0x81005 or tcr != expected_tcr or mair != 0xff00 or ttbr0 != root:
+        raise ValueError("MMU, cachés, WXN o atributos incorrectos")
+    if probes:
+        alias = re.search(rb"MMU: alias=(0x[0-9a-f]{16}) physical=(0x[0-9a-f]{16}) PAR=(0x[0-9a-f]{16})\r?\n", output)
+        rodata = re.search(rb"MMU: rodata=(0x[0-9a-f]{16}) unchanged\r?\n", output)
+        if not alias or not rodata:
+            raise ValueError("faltan prueba de alias o rodata")
+        va, pa, par = (int(v, 16) for v in alias.groups())
+        ro = int(rodata[1], 16)
+        if va != 0x80000000 or va == pa or pa % 4096 or par & 1 or par & 0x0000fffffffff000 != pa:
+            raise ValueError("traducción no identidad incorrecta")
+        if not 0x40100000 <= pa < 0x40000000 + memory_mib * 1024 * 1024 or pa == root:
+            raise ValueError("alias no corresponde a un marco de prueba")
+        if not 0x40100000 <= ro < 0x42000000 or ro % 8:
+            raise ValueError("rodata fuera del kernel")
+        faults = re.findall(rb"EXC: DATA_ABORT slot=4 ESR=(0x[0-9a-f]{16}) ELR=(0x[0-9a-f]{16}) FAR=(0x[0-9a-f]{16}) SPSR=(0x[0-9a-f]{16})\r?\n", output)
+        if len(faults) != 2:
+            raise ValueError("se requieren exactamente dos Data Abort de protección")
+        for fault, target in zip(faults, (va, ro)):
+            esr, elr, far, spsr = (int(v, 16) for v in fault)
+            if (esr >> 26) & 0x3f != 0x25 or esr & 0x3f != 0x0f or not esr & 0x40 or not esr & (1 << 25) or esr & 0x480:
+                raise ValueError("Data Abort no es por escritura a página RO L3")
+            if far != target or not 0x40100000 <= elr < 0x42000000 or elr % 4 or spsr & 0xf != 5:
+                raise ValueError("FAR, ELR o SPSR de Data Abort incorrectos")
+        if faults[0][1] != faults[1][1]:
+            raise ValueError("los abortos no proceden de la misma instrucción de prueba")
     clock = re.search(rb"TIMER: frequency=([1-9][0-9]*) Hz, rate=10 Hz\r?\n", output)
     if not clock:
         raise ValueError("frecuencia o tasa de temporizador inválida")
+    if not probes:
+        return 0
     count = re.search(rb"TIMER: IRQ count=([0-9]+)\r?\n", output)
     if not count or int(count[1]) < 3:
         raise ValueError("menos de tres IRQ contabilizadas")
@@ -77,6 +131,7 @@ def validate(output: bytes, memory_mib: int = 32) -> int:
 
 def main() -> None:
     memory_mib = int(sys.argv[2]) if len(sys.argv) > 2 else 32
+    probes = len(sys.argv) <= 3 or sys.argv[3] != "normal"
     command = [
         "qemu-system-aarch64",
         "-machine", "virt-8.2,virtualization=off,secure=off,gic-version=2",
@@ -101,10 +156,10 @@ def main() -> None:
 
     print(output.decode("utf-8", errors="replace"))
     try:
-        ticks = validate(output, memory_mib)
+        ticks = validate(output, memory_mib, probes)
     except ValueError as error:
         raise SystemExit(f"Fallo de prueba: {error}") from error
-    print(f"SMOKE OK: {memory_mib} MiB, DTB, PMM, EL1, BRK/ERET e IRQ ({ticks} ticks).")
+    print(f"SMOKE OK: {memory_mib} MiB, MMU y " + (f"BRK/Data Abort/PMM/IRQ ({ticks} ticks)." if probes else "arranque normal sin autopruebas."))
 
 
 if __name__ == "__main__":

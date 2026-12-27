@@ -1,4 +1,4 @@
-//! Vectores EL1 y despacho mínimo. Solo BRK controlado e IRQ de CNTP retornan.
+//! Vectores EL1: BRK y Data Abort deliberados, IRQ de CNTP; otros son fatales.
 const cpu = @import("cpu.zig");
 const uart = @import("../../drivers/pl011.zig");
 const gic = @import("../../drivers/gicv2.zig");
@@ -49,6 +49,22 @@ pub fn probe() bool {
     return registers_ok and returned;
 }
 
+// La recuperación solo está armada durante una llamada a nano_protected_write.
+var fault_state: u8 = 0;
+var fault_target: u64 = 0;
+
+pub fn probeProtectedWrite(target: u64, value: u64) bool {
+    const state: *volatile u8 = &fault_state;
+    const address: *volatile u64 = &fault_target;
+    address.* = target;
+    state.* = 1;
+    cpu.nano_protected_write(target, value);
+    const recovered = state.* == 2;
+    state.* = 0;
+    address.* = 0;
+    return recovered;
+}
+
 fn diagnostic(frame: *const Frame) void {
     uart.write("slot=");
     uart.writeDecimal(frame.slot);
@@ -85,6 +101,21 @@ export fn nano_handle_exception(frame: *Frame) callconv(.c) void {
                 diagnostic(frame);
                 probeState().* = 2;
                 // Solo esta instrucción BRK identificada explícitamente se omite.
+                frame.elr += 4;
+                return;
+            }
+            const state: *volatile u8 = &fault_state;
+            const target: *volatile u64 = &fault_target;
+            // EC=0x25 (Data Abort EL1), DFSC=0x0f (permiso L3), WnR=1,
+            // FnV=0, S1PTW=0, IL=1, FAR y PC exactos.
+            if (state.* == 1 and ec == 0x25 and frame.esr & 0x3f == 0x0f and
+                frame.esr & (1 << 6) != 0 and frame.esr & ((1 << 10) | (1 << 7)) == 0 and
+                frame.esr & (1 << 25) != 0 and frame.spsr & 0xf == 5 and
+                frame.far == target.* and frame.elr == @intFromPtr(&cpu.nano_test_store))
+            {
+                uart.write("EXC: DATA_ABORT ");
+                diagnostic(frame);
+                state.* = 2;
                 frame.elr += 4;
                 return;
             }

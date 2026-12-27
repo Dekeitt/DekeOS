@@ -1,0 +1,188 @@
+//! Activación única de MMU EL1 en QEMU virt; no hay cambios de tablas activas.
+const paging = @import("paging.zig");
+const physical = @import("physical.zig");
+const pmm = @import("pmm.zig");
+const cpu = @import("../arch/aarch64/cpu.zig");
+const exceptions = @import("../arch/aarch64/exceptions.zig");
+const uart = @import("../drivers/pl011.zig");
+
+extern var __kernel_start: u8;
+extern var __text_start: u8;
+extern var __text_end: u8;
+extern var __rodata_start: u8;
+extern var __rodata_end: u8;
+extern var __data_start: u8;
+extern var __kernel_end: u8;
+
+const dtb_base = 0x40000000;
+const probe_alias = 0x80000000;
+const mmio = [_]u64{ 0x08000000, 0x08010000, 0x09000000 };
+const marker: u64 = 0x4e41_4e4f_4d4d_5531;
+pub var tables: paging.Builder = undefined;
+
+const Storage = struct {
+    pub fn alloc(_: *Storage) !u64 {
+        return physical.allocator.allocate() orelse error.OutOfMemory;
+    }
+    pub fn release(_: *Storage, pa: u64) void {
+        physical.allocator.free(pa) catch unreachable;
+    }
+    pub fn table(_: *Storage, pa: u64) *paging.Table {
+        return @ptrFromInt(pa);
+    }
+};
+
+fn mapKernelRange(storage: *Storage, start: u64, end: u64, kind: paging.Kind) !void {
+    if (start % paging.page_size != 0 or end % paging.page_size != 0 or end < start)
+        return error.InvalidKernelBounds;
+    var addr = start;
+    while (addr < end) : (addr += paging.page_size) {
+        if (physical.allocator.state(addr) != .reserved) return error.KernelNotReserved;
+        try tables.map(storage, addr, addr, .page, kind);
+    }
+}
+
+fn blockIsAvailable(first: usize, base: u64) bool {
+    const allocator = &physical.allocator;
+    const pages = paging.block_size / paging.page_size;
+    if (base % paging.block_size != 0 or allocator.total_pages - first < pages) return false;
+    for (0..pages) |offset| {
+        const addr = base + @as(u64, offset) * paging.page_size;
+        if (allocator.addressAt(first + offset) != addr or allocator.state(addr) == .reserved)
+            return false;
+    }
+    return true;
+}
+
+fn mapRAM(storage: *Storage) !void {
+    var i: usize = 0;
+    while (i < physical.allocator.total_pages) {
+        const addr = physical.allocator.addressAt(i) orelse return error.InvalidPage;
+        // Todas las reservas (incluido DTB y no-map) quedan fuera. El kernel
+        // se mapea explícitamente con permisos por sección, no como RAM libre.
+        if (physical.allocator.state(addr) == .reserved) {
+            i += 1;
+            continue;
+        }
+        if (blockIsAvailable(i, addr)) {
+            try tables.map(storage, addr, addr, .block, .data);
+            i += paging.block_size / paging.page_size;
+        } else {
+            try tables.map(storage, addr, addr, .page, .data);
+            i += 1;
+        }
+    }
+}
+
+fn expectTranslation(va: u64, pa: u64) !u64 {
+    const result = cpu.nano_translate_read(va);
+    if (result & 1 != 0 or result & paging.address_mask != pa & paging.address_mask)
+        return error.TranslationMismatch;
+    return result;
+}
+
+fn printRegisters() void {
+    uart.write("MMU: SCTLR=");
+    uart.writeHex(cpu.nano_read_sctlr());
+    uart.write(" TCR=");
+    uart.writeHex(cpu.nano_read_tcr());
+    uart.write(" MAIR=");
+    uart.writeHex(cpu.nano_read_mair());
+    uart.write(" TTBR0=");
+    uart.writeHex(cpu.nano_read_ttbr0());
+    uart.write("\n");
+}
+
+pub fn init(comptime probes: bool) !void {
+    if (cpu.nano_read_sctlr() & ((1 << 0) | (1 << 2) | (1 << 12) | (1 << 25)) != 0)
+        return error.UnexpectedInitialSCTLR;
+    if ((cpu.nano_read_mmfr0() >> 28) & 0xf != 0) return error.No4KiBGranule;
+    const start = @intFromPtr(&__kernel_start);
+    const text_start = @intFromPtr(&__text_start);
+    const text_end = @intFromPtr(&__text_end);
+    const ro_start = @intFromPtr(&__rodata_start);
+    const ro_end = @intFromPtr(&__rodata_end);
+    const data_start = @intFromPtr(&__data_start);
+    const end = @intFromPtr(&__kernel_end);
+    if (start != text_start or text_end != ro_start or ro_end != data_start or
+        start >= text_end or ro_start >= ro_end or data_start >= end)
+        return error.InvalidKernelBounds;
+
+    const before = physical.allocator.free_pages;
+    var storage: Storage = .{};
+    var enabled = false;
+    const scratch = if (probes)
+        physical.allocator.allocate() orelse return error.OutOfMemory
+    else
+        0;
+    errdefer if (!enabled and probes) storage.release(scratch);
+    try tables.init(&storage);
+    errdefer if (!enabled) tables.deinit(&storage);
+
+    try mapKernelRange(&storage, text_start, text_end, .code);
+    try mapKernelRange(&storage, ro_start, ro_end, .rodata);
+    try mapKernelRange(&storage, data_start, end, .data);
+    try mapRAM(&storage);
+    for (mmio) |addr| {
+        if (physical.allocator.state(addr) != .outside) return error.MMIOOverlapsRAM;
+        try tables.map(&storage, addr, addr, .page, .device);
+    }
+    if (probes) try tables.map(&storage, probe_alias, scratch, .page, .rodata);
+    const cost = tables.table_count + @as(usize, if (probes) 1 else 0);
+    if (before - physical.allocator.free_pages != cost) return error.PageAccounting;
+
+    uart.write("MMU: root=");
+    uart.writeHex(tables.root);
+    uart.write(" tables=");
+    uart.writeDecimal(tables.table_count);
+    uart.write(" pages=");
+    uart.writeDecimal(tables.pages);
+    uart.write(" blocks=");
+    uart.writeDecimal(tables.blocks);
+    uart.write(" scratch=");
+    uart.writeDecimal(if (probes) 1 else 0);
+    uart.write(" free=");
+    uart.writeDecimal(physical.allocator.free_pages);
+    uart.write("\n");
+
+    // Tras activar, ningún error puede devolver los marcos de tablas al PMM.
+    cpu.nano_mmu_enable(tables.root, paging.mair, paging.tcr);
+    enabled = true;
+    if (cpu.nano_read_sctlr() & paging.sctlr_enabled != paging.sctlr_enabled or
+        cpu.nano_read_tcr() != paging.tcr or cpu.nano_read_mair() != paging.mair or
+        cpu.nano_read_ttbr0() != tables.root)
+        return error.MMURegisters;
+    printRegisters();
+    _ = try expectTranslation(text_start, text_start);
+    _ = try expectTranslation(data_start, data_start);
+    _ = try expectTranslation(0x09000000, 0x09000000);
+    if (cpu.nano_translate_read(dtb_base) & 1 == 0) return error.DTBStillMapped;
+    uart.write("NANO_MMU_READY\n");
+
+    if (probes) {
+        const pa: *volatile u64 = @ptrFromInt(scratch);
+        const alias: *volatile const u64 = @ptrFromInt(probe_alias);
+        pa.* = marker;
+        const par = try expectTranslation(probe_alias, scratch);
+        if (alias.* != marker or probe_alias == scratch) return error.AliasRead;
+        uart.write("MMU: alias=");
+        uart.writeHex(probe_alias);
+        uart.write(" physical=");
+        uart.writeHex(scratch);
+        uart.write(" PAR=");
+        uart.writeHex(par);
+        uart.write("\n");
+        if (!exceptions.probeProtectedWrite(probe_alias, ~marker) or alias.* != marker or pa.* != marker)
+            return error.AliasProtection;
+
+        const ro_addr = @intFromPtr(&cpu.nano_mmu_ro_probe);
+        const ro: *volatile const u64 = @ptrFromInt(ro_addr);
+        if (ro_addr < ro_start or ro_addr >= ro_end) return error.ProbeNotRodata;
+        const original = ro.*;
+        if (!exceptions.probeProtectedWrite(ro_addr, ~original) or ro.* != original)
+            return error.RodataProtection;
+        uart.write("MMU: rodata=");
+        uart.writeHex(ro_addr);
+        uart.write(" unchanged\nNANO_MMU_OK\n");
+    }
+}

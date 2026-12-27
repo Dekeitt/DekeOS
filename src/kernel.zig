@@ -1,9 +1,11 @@
-//! NanoOS: arranque, memoria física, excepciones y reloj. Sin MMU ni multitarea aún.
+//! NanoOS: arranque, PMM, MMU, excepciones y reloj. Sin multitarea aún.
 const uart = @import("drivers/pl011.zig");
 const cpu = @import("arch/aarch64/cpu.zig");
 const exceptions = @import("arch/aarch64/exceptions.zig");
 const gic = @import("drivers/gicv2.zig");
 const physical = @import("memory/physical.zig");
+const virtual = @import("memory/virtual.zig");
+const options = @import("boot_options");
 const timer = @import("drivers/generic_timer.zig");
 
 var bss_probe: u64 = 0;
@@ -27,10 +29,14 @@ export fn kernel_main(exception_level: u64) callconv(.c) noreturn {
     uart.writeHex(vbar);
     uart.write("\n");
 
-    if (!exceptions.probe()) bootError("BRK/context/ERET probe");
-    uart.write("NANO_EXCEPTION_OK\n");
+    if (options.probes) {
+        if (!exceptions.probe()) bootError("BRK/context/ERET probe");
+        uart.write("NANO_EXCEPTION_OK\n");
+    }
 
-    physical.initAndProbe() catch |err| bootError(@errorName(err));
+    physical.init() catch |err| bootError(@errorName(err));
+    if (options.probes) physical.probe() catch |err| bootError(@errorName(err));
+    virtual.init(options.probes) catch |err| bootError(@errorName(err));
 
     const frequency = timer.prepare() orelse bootError("invalid CNTFRQ");
     gic.init();
@@ -44,12 +50,15 @@ export fn kernel_main(exception_level: u64) callconv(.c) noreturn {
 
     timer.start();
     cpu.nano_enable_irq();
-    while (timer.ticks() < 3) cpu.nano_wait_irq();
-
-    // Solo el hilo principal puede emitir este marcador después de ERET.
-    uart.write("TIMER: IRQ count=");
-    uart.writeDecimal(timer.ticks());
-    uart.write("\nNANO_TIMER_OK\n");
+    if (options.probes) {
+        while (timer.ticks() < 3) cpu.nano_wait_irq();
+        // Solo el hilo principal puede emitir este marcador después de ERET.
+        uart.write("TIMER: IRQ count=");
+        uart.writeDecimal(timer.ticks());
+        uart.write("\nNANO_TIMER_OK\n");
+    } else {
+        uart.write("NANO_IDLE_READY\n");
+    }
     while (true) cpu.nano_wait_irq();
 }
 
