@@ -20,7 +20,7 @@ flowchart TD
     E --> H["Hito 04: tablas de traducción"]
 ~~~
 
-El arranque directo de ELF de QEMU virt deposita el DTB en 0x40000000; el script de enlace sitúa el kernel en 0x40100000. El hueco de arranque pasa de 512 KiB a 1 MiB porque QEMU genera un blob con esa capacidad y, si no cabe antes del ELF, no lo instala. El parser recibe un slice acotado: examina cabecera, tabla de reservas, tokens y propiedades big-endian. No copia el árbol ni almacena nombres dinámicamente. Lee nodos RAM de la raíz, las reservas del bloque memreserve y las regiones estáticas de /reserved-memory. Una reserva dinámica no interpretada provoca un error, no una omisión silenciosa. Se verifican tamaños, límites, alineaciones, aritmética y capacidad. No es un parser Device Tree general.
+El arranque directo de ELF de QEMU virt deposita el DTB en 0x40000000; el script de enlace sitúa el kernel en 0x40100000. El hueco de arranque pasa de 512 KiB a 1 MiB porque QEMU genera un blob con esa capacidad y, si no cabe antes del ELF, no lo instala. El parser recibe un slice acotado: examina cabecera, tabla de reservas, tokens y propiedades big-endian. No copia el árbol ni almacena nombres dinámicamente. Lee nodos RAM de la raíz, las reservas del bloque memreserve y las regiones estáticas de /reserved-memory. Una reserva dinámica no interpretada provoca un error, no una omisión silenciosa. Se verifican tamaños, límites, alineaciones, aritmética y capacidad. No es un parser Device Tree general: no interpreta initrd en /chosen ni conserva atributos no-map para la MMU; este perfil no usa initrd. El hito 04 deberá distinguir reservas físicas de permisos de mapeo.
 
 ## Mapa de RAM en QEMU
 
@@ -71,7 +71,7 @@ La asignación no tiene garantía de tiempo constante: puede recorrer varias pal
 
 Los tests nativos verifican entradas DTB sintéticas, reservas, regiones disjuntas, límites, agotamiento, reutilización y errores. La prueba QEMU escribe patrones en dos marcos físicos, verifica que no se solapan, rechaza liberaciones inválidas, agota el PMM y recupera todas las páginas; conserva las pruebas de excepción y reloj. El validador de host contrasta los contadores con la RAM configurada. ReleaseSmall y Debug se prueban con 32 y 64 MiB.
 
-La prueba exhaustiva es instrumentación temporal de desarrollo: más adelante separar los diagnósticos del arranque normal y medir ciclos de asignación, tiempos de arranque y bytes cargados. No eliminar validaciones ni contexto de excepciones solo para ahorrar bytes. No hay pruebas de hardware real, SMP, memoria virtual, ni tiempo de latencia.
+Dos optimizaciones de arranque a evaluar: recuperar el DTB/hueco de 1 MiB cuando ya no se necesite el árbol original (o compactarlo conservando toda información necesaria) y excluir la prueba exhaustiva y el BRK deliberado de una compilación de producción. La prueba exhaustiva es instrumentación temporal de desarrollo: más adelante separar los diagnósticos del arranque normal y medir ciclos de asignación, tiempos de arranque y bytes cargados. No eliminar validaciones ni contexto de excepciones solo para ahorrar bytes. No hay pruebas de hardware real, SMP, memoria virtual, ni tiempo de latencia.
 
 ## Referencias
 

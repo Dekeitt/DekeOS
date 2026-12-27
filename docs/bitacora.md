@@ -52,3 +52,5 @@ Hito 01 cerrado como verificado para QEMU. No hay prueba en hardware físico.
 - Lector DTB v17 acotado y dos bitmaps con pista por palabra; pruebas unitarias, del oráculo Python y de QEMU con 32/64 MiB.
 - [CI #9](https://github.com/Dekeitt/nano-os/actions/runs/52078379758), commit e19348e: compila, 9 tests Python y 4 tests Zig pasan. Los dos arranques ReleaseSmall fallan con InvalidHeader tras BRK. Debug no se ejecuta.
 - El hueco de 512 KiB no permite instalar el DTB generado por QEMU (capacidad 1 MiB). La corrección mueve el ELF a 0x40100000, amplía el slice y adapta el contrato de carga y las pruebas. No se reducirá el tamaño declarado del DTB sin una comprobación real.
+
+- [CI #10](https://github.com/Dekeitt/nano-os/actions/runs/52078672123), commit 798e75f: ahora se alcanza el lector del DTB, pero ambos arranques rechazan bytes de relleno no nulos (InvalidPadding). Se conserva la validación del límite y la alineación, ignorando el contenido de ese relleno no semántico para compatibilidad con el blob de QEMU/libfdt. Compilación, 9 tests Python y 4 tests Zig pasaron.

@@ -68,8 +68,9 @@ const Reader = struct {
 
     fn pad(self: *Reader) !void {
         const n = (4 - (self.pos & 3)) & 3;
-        const padding = try self.take(n);
-        for (padding) |byte| if (byte != 0) return error.InvalidPadding;
+        // libfdt puede dejar bytes residuales al modificar propiedades.
+        // No son parte del valor: comprobar el límite, no su contenido.
+        _ = try self.take(n);
     }
 
     fn name(self: *Reader) ![]const u8 {
