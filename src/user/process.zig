@@ -15,6 +15,17 @@ extern const nano_process_image: u8;
 extern const nano_process_image_end: u8;
 extern fn nano_enter_user(u64, u64, u64, u64, u64, u64, u64, u64) u64;
 extern fn nano_user_return() void;
+extern var __stack_bottom: u8;
+const canary_value: u64 = 0x4e414e4f5354414b;
+
+fn bootCanary() *volatile u64 {
+    return @ptrFromInt(@intFromPtr(&__stack_bottom));
+}
+
+fn checkStack() !void {
+    if (bootCanary().* != canary_value or cpu.nano_read_sp() < @intFromPtr(&__stack_bottom) + 256)
+        return error.ProcessBootStack;
+}
 
 comptime {
     if (elf.page_size != paging.page_size or elf.image_base != paging.user_code_va or
@@ -34,6 +45,9 @@ const Process = struct {
     irqs: u64 = 0,
 };
 
+// Un solo dueño explícito, evitando grandes copias de estructuras y
+// error unions en la pila EL1, especialmente en Debug.
+var process_slot: Process = undefined;
 var active: ?*Process = null;
 fn currentSlot() *volatile ?*Process {
     return &active;
@@ -78,16 +92,17 @@ fn kind(k: elf.Kind) paging.Kind {
     return switch (k) { .rx => .user_code, .ro => .user_rodata, .rw => .user_data };
 }
 
-fn load(image: []const u8, budget: ?usize) !Process {
-    if (isActive() or !cpu.irqsMasked()) return error.ProcessBusy;
+fn load(process: *Process, image: []const u8, budget: ?usize) !void {
+    try checkStack();
+    if (isActive()) return error.ProcessAlreadyActive;
+    if (!cpu.irqsMasked()) return error.ProcessIrqUnmasked;
     const plan = try elf.parse(image); // validar antes de reservar
     var specs: [elf.max_pages]paging.PageSpec = undefined;
     for (plan.pages[0..plan.page_count], 0..) |page, i|
         specs[i] = .{ .va = page.va, .kind = kind(page.kind) };
-    var branch = try virtual.prepareProcess(specs[0..plan.page_count], budget);
-    errdefer virtual.discardProcess(&branch);
-    // El constructor puso a cero todos los marcos, inclusive pila y BSS.
-    // Copiar por páginas; jamás usar campos p_paddr ni VA de usuario como ptr.
+    const branch = &process.branch;
+    try virtual.prepareProcess(branch, specs[0..plan.page_count], budget);
+    errdefer virtual.discardProcess(branch);
     for (plan.segments[0..plan.segment_count]) |segment| {
         var copied: usize = 0;
         while (copied < segment.filesz) {
@@ -99,8 +114,13 @@ fn load(image: []const u8, budget: ?usize) !Process {
             copied += count;
         }
     }
-    try virtual.publishProcess(&branch);
-    return .{ .branch = branch, .window = sys.Window.fromProcess(&branch), .entry = plan.entry };
+    try checkStack();
+    try virtual.publishProcess(branch);
+    process.window.initProcess(branch);
+    process.entry = plan.entry;
+    process.state = .ready;
+    process.completion = null;
+    process.irqs = 0;
 }
 
 fn denied(va: u64) !void {
@@ -148,15 +168,15 @@ fn checkRetired(addresses: []const paging.ImageMapping, frames: []const u64, ini
 }
 
 fn runOne(image: []const u8, mode: u64, initial: usize) !void {
-    var process = try load(image, null);
+    const process = &process_slot;
+    try load(process, image, null);
     var attached = true;
     defer if (attached) virtual.detachProcess(&process.branch) catch unreachable;
-    try checkMaps(&process);
+    try checkMaps(process);
     const count = process.branch.count;
     const frame_count = process.branch.frame_count;
     if (physical.allocator.free_pages + frame_count != initial) return error.ProcessAccounting;
-    const mappings = process.branch.mappings;
-    const frames = process.branch.frames;
+
     uart.write("PROC: run mode=");
     uart.writeDecimal(mode);
     uart.write(" entry=");
@@ -171,7 +191,7 @@ fn runOne(image: []const u8, mode: u64, initial: usize) !void {
     const ticks_before = timer.ticks();
     const saved_sp = cpu.nano_read_sp_el0();
     process.state = .running;
-    currentSlot().* = &process;
+    currentSlot().* = process;
     const returned = nano_enter_user(process.entry, elf.stack_top, mode, 0, 0, 0, 0, 0);
     currentSlot().* = null;
     if (returned != 1 or process.state != .stopped or cpu.nano_read_current_el() != 1 or
@@ -180,7 +200,8 @@ fn runOne(image: []const u8, mode: u64, initial: usize) !void {
     const completion = process.completion orelse return error.ProcessNoCompletion;
     try virtual.detachProcess(&process.branch);
     attached = false;
-    try checkRetired(mappings[0..count], frames[0..frame_count], initial);
+    try checkRetired(process.branch.mappings[0..count], process.branch.frames[0..frame_count], initial);
+    try checkStack();
     switch (completion) {
         .exited => |status| {
             if (mode != 0 or status != 23 or process.irqs == 0) {
@@ -201,7 +222,7 @@ fn runOne(image: []const u8, mode: u64, initial: usize) !void {
                     2 => ec == 0x24 and status == 15 and wnr and fault.far == process.entry,
                     3 => blk: {
                         if (ec != 0x20 or status != 15 or fault.pc != fault.far) break :blk false;
-                        for (mappings[0..count]) |mapping| {
+                        for (process.branch.mappings[0..count]) |mapping| {
                             if (mapping.kind == .user_data and mapping.va != elf.stack_va and fault.far == mapping.va)
                                 break :blk true;
                         }
@@ -240,6 +261,8 @@ pub fn run() !void {
     if (!cpu.irqsMasked() or isActive() or scheduler.current() != 0 or
         scheduler.thread(1).state != .empty or scheduler.thread(2).state != .empty)
         return error.ProcessInitialState;
+    bootCanary().* = canary_value;
+    try checkStack();
     const image_ptr: [*]const u8 = @ptrFromInt(@intFromPtr(&nano_process_image));
     const len = @intFromPtr(&nano_process_image_end) - @intFromPtr(&nano_process_image);
     const image = image_ptr[0..len];
@@ -257,13 +280,13 @@ pub fn run() !void {
     // Inyectar agotamiento en cada reserva real (incluidas las dos tablas).
     const frame_count = plan.page_count + 3;
     for (0..frame_count) |budget| {
-        if (load(image, budget)) |loaded| {
-            var unexpected = loaded;
-            try virtual.detachProcess(&unexpected.branch);
+        if (load(&process_slot, image, budget)) {
+            try virtual.detachProcess(&process_slot.branch);
             return error.AcceptedExhaustion;
         } else |err| {
             if (err != error.OutOfMemory) return err;
         }
+        try checkStack();
         if (physical.allocator.free_pages != initial) return error.ProcessRollbackLeak;
         for (plan.pages[0..plan.page_count]) |page| try denied(page.va);
         try denied(elf.stack_va);
@@ -276,5 +299,6 @@ pub fn run() !void {
     // Una ejecución normal, cuatro abortos sin recuperar instrucción,
     // otra ejecución normal que comprueba .data y BSS iniciales de nuevo.
     for ([_]u64{ 0, 1, 2, 3, 4, 0 }) |mode| try runOne(image, mode, initial);
+    try checkStack();
     uart.write("NANO_PROCESS_OK\n");
 }

@@ -400,9 +400,10 @@ pub const ProcessBranch = struct {
         self.count += 1;
     }
 
-    pub fn create(storage: anytype, specs: []const PageSpec) !ProcessBranch {
+    pub fn createInto(self: *ProcessBranch, storage: anytype, specs: []const PageSpec) !void {
+        self.frame_count = 0;
+        self.count = 0;
         if (specs.len == 0 or specs.len > process_max_image_pages) return error.ProcessCapacity;
-        var self: ProcessBranch = .{};
         errdefer self.destroy(storage);
         const l2 = try self.newFrame(storage);
         const l3 = try self.newFrame(storage);
@@ -412,6 +413,11 @@ pub const ProcessBranch = struct {
             try self.addPage(storage, spec);
         }
         try self.addPage(storage, .{ .va = process_stack_va, .kind = .user_data });
+    }
+
+    pub fn create(storage: anytype, specs: []const PageSpec) !ProcessBranch {
+        var self: ProcessBranch = .{};
+        try self.createInto(storage, specs);
         return self;
     }
 

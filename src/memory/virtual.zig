@@ -252,17 +252,16 @@ fn userRootSlot(storage: *Storage) *volatile u64 {
     return &storage.table(tables.root)[paging.user_root_index];
 }
 
-pub fn prepareProcess(specs: []const paging.PageSpec, budget: ?usize) !paging.ProcessBranch {
+pub fn prepareProcess(branch: *paging.ProcessBranch, specs: []const paging.PageSpec, budget: ?usize) !void {
     if (!cpu.irqsMasked()) return error.IrqMustBeMasked;
     var storage: Storage = .{ .budget = budget };
     if (userRootSlot(&storage).* != 0) return error.UserWindowBusy;
-    var branch = try paging.ProcessBranch.create(&storage, specs);
+    try branch.createInto(&storage, specs);
     errdefer branch.destroy(&storage);
     for (branch.frames[0..branch.frame_count]) |pa| {
         if (physical.allocator.state(pa) != .allocated or !isWritableIdentityFrame(pa))
             return error.InvalidProcessFrame;
     }
-    return branch;
 }
 
 /// BBM de una hoja ya activa; no se divide un bloque de 2 MiB en este hito.

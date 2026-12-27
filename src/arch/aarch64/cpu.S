@@ -259,3 +259,8 @@ nano_sync_instruction_page:
     dsb ish
     isb
     ret
+.global nano_read_sp
+.type nano_read_sp,%function
+nano_read_sp:
+    mov x0,sp
+    ret

@@ -33,10 +33,11 @@ pub const Window = struct {
         return result;
     }
 
-    pub fn fromProcess(branch: *const paging.ProcessBranch) Window {
-        var result: Window = .{ .count = branch.count, .owned = true };
+    pub fn initProcess(self: *Window, branch: *const paging.ProcessBranch) void {
+        self.count = branch.count;
+        self.owned = true;
         for (branch.mappings[0..branch.count], 0..) |mapping, i| {
-            result.pages[i] = .{
+            self.pages[i] = .{
                 .va = mapping.va, .pa = mapping.pa,
                 .access = switch (mapping.kind) {
                     .user_code => .rx,
@@ -46,7 +47,6 @@ pub const Window = struct {
                 },
             };
         }
-        return result;
     }
 
     pub fn executable(self: *const Window, pc: u64) bool {
