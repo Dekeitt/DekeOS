@@ -1,8 +1,9 @@
-//! Despacho SVC y backend del kernel. Solo ventana de prueba EL0 activa.
+//! Despacho SVC y backend del contexto EL0 activo.
 const abi = @import("abi.zig");
 const span = @import("range.zig");
 const paging = @import("../memory/paging.zig");
 const physical = @import("../memory/physical.zig");
+const pmm = @import("../memory/pmm.zig");
 const virtual = @import("../memory/virtual.zig");
 const cpu = @import("../arch/aarch64/cpu.zig");
 const Frame = @import("../arch/aarch64/context.zig").Frame;
@@ -18,19 +19,50 @@ comptime {
 /// Capturar solo marcos de la rama del contexto actual, nunca datos de EL0.
 /// El llamador mantiene la rama publicada y IRQ enmascaradas durante copy.
 pub const Window = struct {
-    pages: [3]span.Page,
+    pages: [paging.process_max_pages]span.Page = undefined,
+    count: usize = 0,
+    owned: bool = false,
 
     pub fn fromBranch(code_pa: u64, branch: *const paging.UserBranch) Window {
-        return .{ .pages = .{
+        var result: Window = .{ .count = 3 };
+        result.pages[0..3].* = .{
             .{ .va = paging.user_code_va, .pa = code_pa, .access = .rx },
             .{ .va = paging.user_data_va, .pa = branch.dataPA(), .access = .rw },
             .{ .va = paging.user_stack_va, .pa = branch.stackPA(), .access = .rw },
-        } };
+        };
+        return result;
     }
 
-    fn validatePage(page: span.Page) !void {
+    pub fn fromProcess(branch: *const paging.ProcessBranch) Window {
+        var result: Window = .{ .count = branch.count, .owned = true };
+        for (branch.mappings[0..branch.count], 0..) |mapping, i| {
+            result.pages[i] = .{
+                .va = mapping.va, .pa = mapping.pa,
+                .access = switch (mapping.kind) {
+                    .user_code => .rx,
+                    .user_rodata => .ro,
+                    .user_data => .rw,
+                    else => unreachable,
+                },
+            };
+        }
+        return result;
+    }
+
+    pub fn executable(self: *const Window, pc: u64) bool {
+        if (pc % 4 != 0) return false;
+        const base = pc & ~(paging.page_size - 1);
+        for (self.pages[0..self.count]) |page| {
+            if (page.va == base and page.access == .rx and
+                virtual.matchesUserPage(base, page.pa, .user_code)) return true;
+        }
+        return false;
+    }
+
+    fn validatePage(self: *const Window, page: span.Page) !void {
         const kind: paging.Kind = switch (page.access) {
             .rx => .user_code,
+            .ro => .user_rodata,
             .rw => .user_data,
             .none => return error.NotUserPage,
         };
@@ -38,8 +70,9 @@ pub const Window = struct {
         const par = cpu.nano_translate_user_read(page.va);
         if (par & 1 != 0 or par & paging.address_mask != page.pa) return error.UserTranslationMismatch;
         switch (page.access) {
-            .rx => {
-                if (physical.allocator.state(page.pa) != .reserved or
+            .rx, .ro => {
+                const expected: pmm.State = if (self.owned) .allocated else .reserved;
+                if (physical.allocator.state(page.pa) != expected or
                     !virtual.matchesUserPage(page.pa, page.pa, .rodata)) return error.InvalidCodeAlias;
             },
             .rw => {
@@ -52,10 +85,10 @@ pub const Window = struct {
 
     pub fn copyFromUser(self: *Window, address: u64, destination: []u8) !void {
         if (!cpu.irqsMasked()) return error.IrqMustBeMasked;
-        const plan = try span.plan(&self.pages, address, destination.len);
+        const plan = try span.plan(self.pages[0..self.count], address, destination.len);
         // Primero validar TODAS las hojas efectivas. Ninguna lectura parcial
         // y ninguna referencia a VA arbitraria; usar solo PA identidad.
-        for (plan.chunks[0..plan.count]) |chunk| try validatePage(chunk.page);
+        for (plan.chunks[0..plan.count]) |chunk| try self.validatePage(chunk.page);
         var copied: usize = 0;
         for (plan.chunks[0..plan.count]) |chunk| {
             const source: [*]const volatile u8 = @ptrFromInt(chunk.page.pa + chunk.offset);
@@ -79,7 +112,7 @@ pub const Window = struct {
 pub fn handle(frame: *Frame, window: *Window) !abi.Reply {
     if (!cpu.irqsMasked() or frame.slot != 8 or !protocol.userOrigin(frame.spsr) or
         frame.esr & ~@as(u64, 0xffff) != 0x56000000 or
-        frame.elr < paging.user_code_va + 4 or frame.elr >= paging.user_code_va + paging.page_size or frame.elr % 4 != 0)
+        frame.elr < 4 or !window.executable(frame.elr - 4))
         return error.InvalidSyscallOrigin;
     const reply: abi.Reply = if (frame.esr & 0xffff == 0)
         abi.dispatch(frame.gpr[8], frame.gpr[0..6].*, window)

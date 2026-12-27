@@ -1,0 +1,280 @@
+//! Un único proceso EL0 activo, imagen ELF en memoria, salida/aborto y reaper.
+const elf = @import("elf.zig");
+const paging = @import("../memory/paging.zig");
+const virtual = @import("../memory/virtual.zig");
+const physical = @import("../memory/physical.zig");
+const cpu = @import("../arch/aarch64/cpu.zig");
+const Frame = @import("../arch/aarch64/context.zig").Frame;
+const uart = @import("../drivers/pl011.zig");
+const timer = @import("../drivers/generic_timer.zig");
+const scheduler = @import("../scheduler/kernel.zig");
+const protocol = @import("protocol.zig");
+const sys = @import("../syscall/kernel.zig");
+
+extern const nano_process_image: u8;
+extern const nano_process_image_end: u8;
+extern fn nano_enter_user(u64, u64, u64, u64, u64, u64, u64, u64) u64;
+extern fn nano_user_return() void;
+
+comptime {
+    if (elf.page_size != paging.page_size or elf.image_base != paging.user_code_va or
+        elf.stack_va != paging.process_stack_va or elf.guard_va != paging.process_guard_va or
+        elf.max_pages != paging.process_max_image_pages) @compileError("geometria ELF/MMU incompatible");
+}
+
+const Fault = struct { esr: u64, pc: u64, far: u64 };
+const Completion = union(enum) { exited: u8, fault: Fault };
+const State = enum { ready, running, stopped };
+const Process = struct {
+    branch: paging.ProcessBranch,
+    window: sys.Window,
+    entry: u64,
+    state: State = .ready,
+    completion: ?Completion = null,
+    irqs: u64 = 0,
+};
+
+var active: ?*Process = null;
+fn currentSlot() *volatile ?*Process {
+    return &active;
+}
+pub fn isActive() bool {
+    return currentSlot().* != null;
+}
+
+fn finish(process: *Process, frame: *Frame, completion: Completion) void {
+    process.completion = completion;
+    process.state = .stopped;
+    // No confiar en ninguna dirección de retorno aportada por EL0.
+    frame.elr = @intFromPtr(&nano_user_return);
+    frame.spsr = 0x3c5;
+}
+
+pub fn onSync(frame: *Frame) !void {
+    const process = currentSlot().* orelse return error.NoActiveProcess;
+    if (process.state != .running or frame.slot != 8 or !cpu.irqsMasked() or !protocol.userOrigin(frame.spsr))
+        return error.InvalidProcessOrigin;
+    // El SP_EL0 es controlado por el usuario; no se desreferencia en EL1.
+    // Una excepción sincrónica distinta de SVC mata el proceso, no el kernel.
+    if (frame.esr & ~@as(u64, 0xffff) == 0x56000000 and
+        frame.elr >= 4 and process.window.executable(frame.elr - 4))
+    {
+        switch (try sys.handle(frame, &process.window)) {
+            .value => {},
+            .exit_code => |status| finish(process, frame, .{ .exited = status }),
+        }
+    } else {
+        finish(process, frame, .{ .fault = .{ .esr = frame.esr, .pc = frame.elr, .far = frame.far } });
+    }
+}
+pub fn onIrq(frame: *const Frame) !void {
+    const process = currentSlot().* orelse return error.NoActiveProcess;
+    if (process.state != .running or frame.slot != 9 or !protocol.userOrigin(frame.spsr))
+        return error.InvalidProcessIrq;
+    process.irqs += 1;
+}
+
+fn kind(k: elf.Kind) paging.Kind {
+    return switch (k) { .rx => .user_code, .ro => .user_rodata, .rw => .user_data };
+}
+
+fn load(image: []const u8, budget: ?usize) !Process {
+    if (isActive() or !cpu.irqsMasked()) return error.ProcessBusy;
+    const plan = try elf.parse(image); // validar antes de reservar
+    var specs: [elf.max_pages]paging.PageSpec = undefined;
+    for (plan.pages[0..plan.page_count], 0..) |page, i|
+        specs[i] = .{ .va = page.va, .kind = kind(page.kind) };
+    var branch = try virtual.prepareProcess(specs[0..plan.page_count], budget);
+    errdefer virtual.discardProcess(&branch);
+    // El constructor puso a cero todos los marcos, inclusive pila y BSS.
+    // Copiar por páginas; jamás usar campos p_paddr ni VA de usuario como ptr.
+    for (plan.segments[0..plan.segment_count]) |segment| {
+        var copied: usize = 0;
+        while (copied < segment.filesz) {
+            const va = segment.va + copied;
+            const pa = branch.paFor(va) orelse return error.MissingProcessMapping;
+            const count = @min(segment.filesz - copied, paging.page_size - va % paging.page_size);
+            const dest: [*]u8 = @ptrFromInt(pa);
+            @memcpy(dest[0..count], image[segment.offset + copied ..][0..count]);
+            copied += count;
+        }
+    }
+    try virtual.publishProcess(&branch);
+    return .{ .branch = branch, .window = sys.Window.fromProcess(&branch), .entry = plan.entry };
+}
+
+fn denied(va: u64) !void {
+    if (cpu.nano_translate_user_read(va) & 1 == 0 or cpu.nano_translate_user_write(va) & 1 == 0)
+        return error.ProcessAccessAllowed;
+}
+
+fn checkMaps(process: *const Process) !void {
+    for (process.branch.mappings[0..process.branch.count]) |mapping| {
+        const read = cpu.nano_translate_user_read(mapping.va);
+        const write = cpu.nano_translate_user_write(mapping.va);
+        if (!virtual.matchesUserPage(mapping.va, mapping.pa, mapping.kind) or read & 1 != 0 or
+            read & paging.address_mask != mapping.pa or
+            (if (mapping.kind == .user_data) write & 1 != 0 or write & paging.address_mask != mapping.pa
+                else write & 1 == 0))
+            return error.ProcessMapping;
+        if (mapping.kind != .user_data and
+            (!mapping.sealed or !virtual.matchesUserPage(mapping.pa, mapping.pa, .rodata) or
+                cpu.nano_translate_write(mapping.pa) & 1 == 0)) return error.ProcessCodeUnsealed;
+        try denied(mapping.pa);
+    }
+    try denied(elf.guard_va);
+    try denied(elf.stack_top);
+    try denied(0x40100000);
+    try denied(0x08000004);
+    try denied(0x09000000);
+    for (process.branch.frames[0..2]) |pa| try denied(pa);
+}
+
+fn checkRetired(addresses: []const paging.ImageMapping, frames: []const u64, initial: usize) !void {
+    if (physical.allocator.free_pages != initial) return error.ProcessPageLeak;
+    for (addresses) |mapping| {
+        try denied(mapping.va);
+        if (cpu.nano_translate_read(mapping.va) & 1 == 0) return error.ProcessStillMapped;
+    }
+    // El alias se vuelve RW/NX (solo EL1) antes de devolver cada marco.
+    for (frames) |pa| {
+        if (physical.allocator.state(pa) != .free or !virtual.isWritableIdentityFrame(pa))
+            return error.ProcessFrameNotRecovered;
+        const cells: *const volatile paging.Table = @ptrFromInt(pa);
+        for (0..512) |i| {
+            if (cells[i] != 0) return error.ProcessFrameNotScrubbed;
+        }
+    }
+}
+
+fn runOne(image: []const u8, mode: u64, initial: usize) !void {
+    var process = try load(image, null);
+    var attached = true;
+    defer if (attached) virtual.detachProcess(&process.branch) catch unreachable;
+    try checkMaps(&process);
+    const count = process.branch.count;
+    const frame_count = process.branch.frame_count;
+    if (physical.allocator.free_pages + frame_count != initial) return error.ProcessAccounting;
+    const mappings = process.branch.mappings;
+    const frames = process.branch.frames;
+    uart.write("PROC: run mode=");
+    uart.writeDecimal(mode);
+    uart.write(" entry=");
+    uart.writeHex(process.entry);
+    uart.write(" pages=");
+    uart.writeDecimal(count);
+    uart.write(" frames=");
+    uart.writeDecimal(frame_count);
+    uart.write(" free=");
+    uart.writeDecimal(physical.allocator.free_pages);
+    uart.write("\n");
+    const ticks_before = timer.ticks();
+    const saved_sp = cpu.nano_read_sp_el0();
+    process.state = .running;
+    currentSlot().* = &process;
+    const returned = nano_enter_user(process.entry, elf.stack_top, mode, 0, 0, 0, 0, 0);
+    currentSlot().* = null;
+    if (returned != 1 or process.state != .stopped or cpu.nano_read_current_el() != 1 or
+        !cpu.irqsMasked() or cpu.nano_read_sp_el0() != saved_sp or timer.ticks() -% ticks_before != process.irqs)
+        return error.ProcessReturn;
+    const completion = process.completion orelse return error.ProcessNoCompletion;
+    try virtual.detachProcess(&process.branch);
+    attached = false;
+    try checkRetired(mappings[0..count], frames[0..frame_count], initial);
+    switch (completion) {
+        .exited => |status| {
+            if (mode != 0 or status != 23 or process.irqs == 0) {
+                uart.write("PROC: unexpected exit=");
+                uart.writeDecimal(status);
+                uart.write("\n");
+                return error.ProcessExit;
+            }
+            uart.write("PROC: exit mode=0 status=23");
+        },
+        .fault => |fault| {
+            const ec = fault.esr >> 26 & 0x3f;
+            const status = fault.esr & 0x3f;
+            const wnr = fault.esr & 0x40 != 0;
+            if (fault.esr & (1 << 25) == 0 or fault.esr & 0x480 != 0 or
+                !(switch (mode) {
+                    1 => ec == 0x24 and status == 7 and !wnr and fault.far == elf.guard_va,
+                    2 => ec == 0x24 and status == 15 and wnr and fault.far == process.entry,
+                    3 => blk: {
+                        if (ec != 0x20 or status != 15 or fault.pc != fault.far) break :blk false;
+                        for (mappings[0..count]) |mapping| {
+                            if (mapping.kind == .user_data and mapping.va != elf.stack_va and fault.far == mapping.va)
+                                break :blk true;
+                        }
+                        break :blk false;
+                    },
+                    4 => ec == 0x24 and status == 15 and !wnr and fault.far == 0x08000004,
+                    else => false,
+                })) {
+                uart.write("PROC: unexpected ESR=");
+                uart.writeHex(fault.esr);
+                uart.write(" FAR=");
+                uart.writeHex(fault.far);
+                uart.write("\n");
+                return error.ProcessUnexpectedFault;
+            }
+            uart.write("PROC: fault mode=");
+            uart.writeDecimal(mode);
+            uart.write(" esr=");
+            uart.writeHex(fault.esr);
+            uart.write(" pc=");
+            uart.writeHex(fault.pc);
+            uart.write(" far=");
+            uart.writeHex(fault.far);
+        },
+    }
+    uart.write(" irq=");
+    uart.writeDecimal(process.irqs);
+    uart.write(" restored=");
+    uart.writeDecimal(physical.allocator.free_pages);
+    uart.write(" unmapped=");
+    uart.writeDecimal(count);
+    uart.write("\n");
+}
+
+pub fn run() !void {
+    if (!cpu.irqsMasked() or isActive() or scheduler.current() != 0 or
+        scheduler.thread(1).state != .empty or scheduler.thread(2).state != .empty)
+        return error.ProcessInitialState;
+    const image_ptr: [*]const u8 = @ptrFromInt(@intFromPtr(&nano_process_image));
+    const len = @intFromPtr(&nano_process_image_end) - @intFromPtr(&nano_process_image);
+    const image = image_ptr[0..len];
+    const plan = try elf.parse(image);
+    const initial = physical.allocator.free_pages;
+    // Truncado y cabecera inválida, ambos sin tocar el PMM ni publicar.
+    if (elf.parse(image[0..63])) |_| return error.AcceptedTruncatedELF else |err| {
+        if (err != error.InvalidFileSize) return err;
+    }
+    var header: [64]u8 = image[0..64].*;
+    header[18] = 62;
+    if (elf.parse(&header)) |_| return error.AcceptedWrongMachine else |err| {
+        if (err != error.InvalidHeader) return err;
+    }
+    // Inyectar agotamiento en cada reserva real (incluidas las dos tablas).
+    const frame_count = plan.page_count + 3;
+    for (0..frame_count) |budget| {
+        if (load(image, budget)) |loaded| {
+            var unexpected = loaded;
+            try virtual.detachProcess(&unexpected.branch);
+            return error.AcceptedExhaustion;
+        } else |err| {
+            if (err != error.OutOfMemory) return err;
+        }
+        if (physical.allocator.free_pages != initial) return error.ProcessRollbackLeak;
+        for (plan.pages[0..plan.page_count]) |page| try denied(page.va);
+        try denied(elf.stack_va);
+    }
+    uart.write("PROC: rollback attempts=");
+    uart.writeDecimal(frame_count);
+    uart.write(" invalid=2 restored=");
+    uart.writeDecimal(initial);
+    uart.write("\n");
+    // Una ejecución normal, cuatro abortos sin recuperar instrucción,
+    // otra ejecución normal que comprueba .data y BSS iniciales de nuevo.
+    for ([_]u64{ 0, 1, 2, 3, 4, 0 }) |mode| try runOne(image, mode, initial);
+    uart.write("NANO_PROCESS_OK\n");
+}

@@ -15,6 +15,7 @@ pub const Kind = enum {
     data,
     device,
     user_code,
+    user_rodata,
     user_data,
 
     fn attributes(self: Kind) u64 {
@@ -31,6 +32,7 @@ pub const Kind = enum {
             .data => normal | pxn | uxn,
             .device => (2 << 8) | pxn | uxn, // Device-nGnRnE
             .user_code => normal | ro | user | pxn | ng, // AP=11, RX EL0
+            .user_rodata => normal | ro | user | pxn | uxn | ng,
             .user_data => normal | user | pxn | uxn | ng, // AP=01, RW/NX
         };
     }
@@ -42,7 +44,7 @@ pub const tcr: u64 = 25 | (1 << 8) | (1 << 10) | (3 << 12) | // T0SZ=25, TG0=4Ki
 pub const sctlr_enabled: u64 = (1 << 0) | (1 << 2) | (1 << 12) | (1 << 19); // M, C, I, WXN
 
 pub fn descriptor(pa: u64, size: Size, kind: Kind) !u64 {
-    if (size == .block and (kind == .user_code or kind == .user_data)) return error.UserBlockUnsupported;
+    if (size == .block and (kind == .user_code or kind == .user_rodata or kind == .user_data)) return error.UserBlockUnsupported;
     const alignment = if (size == .page) page_size else block_size;
     if (pa >= pa_limit or pa % alignment != 0) return error.InvalidPhysicalAddress;
     return pa | kind.attributes() | @as(u64, if (size == .page) 3 else 1);
@@ -155,6 +157,15 @@ pub const Builder = struct {
         const entry = self.leaf(storage, va) orelse return false;
         const expected = descriptor(pa, .page, kind) catch return false;
         return entry.size == .page and entry.bits == expected;
+    }
+
+    /// Solo hoja identidad de 4 KiB: no dividir bloques activos en este hito.
+    /// El llamador aplica break-before-make y TLBI antes de cambiar permisos.
+    pub fn identityPageSlot(self: *const Builder, storage: anytype, pa: u64, kind: Kind) ?*u64 {
+        if (pa % page_size != 0 or !self.matchesPage(storage, pa, pa, kind)) return null;
+        const l1 = storage.table(self.root)[index(pa, 30)] & address_mask;
+        const l2 = storage.table(l1)[index(pa, 21)] & address_mask;
+        return &storage.table(l2)[index(pa, 12)];
     }
 
     pub fn mappedSize(self: *const Builder, storage: anytype, va: u64) ?Size {
@@ -339,4 +350,137 @@ test "EL0: agotamiento de rama desconectada revierte todos los marcos" {
         try t.expectError(error.OutOfMemory, UserBranch.create(&storage, 0x40100000));
         try t.expectEqual(@as(usize, 0), storage.count);
     }
+}
+
+// Rama de proceso independiente de la prueba estática: máximo 16 páginas
+// de imagen y una de pila, todas dentro del primer L3 de L1[3].
+pub const process_max_image_pages = 16;
+pub const process_max_pages = process_max_image_pages + 1;
+pub const process_stack_va: u64 = 0xc01fe000;
+pub const process_stack_top: u64 = process_stack_va + page_size;
+pub const process_guard_va: u64 = process_stack_va - page_size;
+pub const PageSpec = struct { va: u64, kind: Kind };
+pub const ImageMapping = struct { va: u64, pa: u64, kind: Kind, sealed: bool = false };
+
+pub const ProcessBranch = struct {
+    frames: [process_max_pages + 2]u64 = undefined,
+    frame_count: usize = 0,
+    mappings: [process_max_pages]ImageMapping = undefined,
+    count: usize = 0,
+
+    fn newFrame(self: *ProcessBranch, storage: anytype) !u64 {
+        if (self.frame_count == self.frames.len) return error.ProcessCapacity;
+        const pa = try storage.alloc();
+        if (pa == 0 or pa >= pa_limit or pa % page_size != 0) {
+            storage.release(pa);
+            return error.InvalidProcessFrame;
+        }
+        // El PMM garantiza unicidad. No liberar una segunda vez si falla
+        // su contrato interno.
+        for (self.frames[0..self.frame_count]) |old| {
+            if (old == pa) return error.DuplicateProcessFrame;
+        }
+        self.frames[self.frame_count] = pa;
+        self.frame_count += 1;
+        @memset(storage.table(pa), 0);
+        return pa;
+    }
+
+    fn addPage(self: *ProcessBranch, storage: anytype, spec: PageSpec) !void {
+        if (self.count == self.mappings.len or spec.va < user_code_va or
+            spec.va >= process_stack_top or spec.va % page_size != 0 or
+            (spec.kind != .user_code and spec.kind != .user_rodata and spec.kind != .user_data))
+            return error.InvalidProcessPage;
+        const l3 = storage.table(self.frames[1]);
+        const slot = &l3[index(spec.va, 12)];
+        if (slot.* != 0) return error.MappingConflict;
+        const pa = try self.newFrame(storage);
+        slot.* = try descriptor(pa, .page, spec.kind);
+        self.mappings[self.count] = .{ .va = spec.va, .pa = pa, .kind = spec.kind };
+        self.count += 1;
+    }
+
+    pub fn create(storage: anytype, specs: []const PageSpec) !ProcessBranch {
+        if (specs.len == 0 or specs.len > process_max_image_pages) return error.ProcessCapacity;
+        var self: ProcessBranch = .{};
+        errdefer self.destroy(storage);
+        const l2 = try self.newFrame(storage);
+        const l3 = try self.newFrame(storage);
+        storage.table(l2)[0] = l3 | 3;
+        for (specs) |spec| {
+            if (spec.va >= process_guard_va) return error.InvalidProcessPage;
+            try self.addPage(storage, spec);
+        }
+        try self.addPage(storage, .{ .va = process_stack_va, .kind = .user_data });
+        return self;
+    }
+
+    pub fn rootEntry(self: *const ProcessBranch) u64 {
+        return self.frames[0] | 3;
+    }
+
+    pub fn paFor(self: *const ProcessBranch, va: u64) ?u64 {
+        const base = va & ~(page_size - 1);
+        for (self.mappings[0..self.count]) |mapping| {
+            if (mapping.va == base) return mapping.pa + va % page_size;
+        }
+        return null;
+    }
+
+    /// Solo desconectada, con alias RW restaurados y TLBI ya completado.
+    pub fn destroy(self: *ProcessBranch, storage: anytype) void {
+        while (self.frame_count != 0) {
+            self.frame_count -= 1;
+            const pa = self.frames[self.frame_count];
+            @memset(storage.table(pa), 0);
+            storage.release(pa);
+        }
+        self.count = 0;
+    }
+};
+
+test "proceso: RX, R/NX, RW/NX, guardia, pila y retirada" {
+    const t = @import("std").testing;
+    var storage: Fake = .{};
+    var builder: Builder = .{};
+    try builder.init(&storage);
+    defer builder.deinit(&storage);
+    const specs = [_]PageSpec{
+        .{ .va = user_code_va, .kind = .user_code },
+        .{ .va = user_code_va + page_size, .kind = .user_rodata },
+        .{ .va = user_code_va + 3 * page_size, .kind = .user_data },
+    };
+    var branch = try ProcessBranch.create(&storage, &specs);
+    try t.expectEqual(@as(usize, 6), branch.frame_count);
+    try t.expectEqual(@as(usize, 4), branch.count);
+    try t.expect(builder.resolve(&storage, user_code_va) == null);
+    storage.table(builder.root)[user_root_index] = branch.rootEntry();
+    for (branch.mappings[0..branch.count]) |mapping| {
+        try t.expect(builder.matchesPage(&storage, mapping.va, mapping.pa, mapping.kind));
+        try t.expectEqual(@as(?u64, mapping.pa + 17), branch.paFor(mapping.va + 17));
+    }
+    try t.expect(builder.resolve(&storage, process_guard_va) == null);
+    try t.expect(builder.resolve(&storage, process_stack_top) == null);
+    try t.expect(builder.resolve(&storage, user_code_va + 2 * page_size) == null);
+    storage.table(builder.root)[user_root_index] = 0;
+    branch.destroy(&storage);
+    try t.expectEqual(@as(usize, 1), storage.count);
+}
+
+test "proceso: rollback de todas las reservas y conflicto de hojas" {
+    const t = @import("std").testing;
+    const specs = [_]PageSpec{
+        .{ .va = user_code_va, .kind = .user_code },
+        .{ .va = user_code_va + page_size, .kind = .user_data },
+    };
+    for (0..5) |limit| {
+        var storage: Fake = .{ .limit = limit };
+        try t.expectError(error.OutOfMemory, ProcessBranch.create(&storage, &specs));
+        try t.expectEqual(@as(usize, 0), storage.count);
+    }
+    var storage: Fake = .{};
+    try t.expectError(error.MappingConflict, ProcessBranch.create(&storage, &.{specs[0], specs[0]}));
+    try t.expectEqual(@as(usize, 0), storage.count);
+    try t.expectError(error.InvalidProcessPage, ProcessBranch.create(&storage, &.{.{ .va = process_guard_va, .kind = .user_data }}));
+    try t.expectEqual(@as(usize, 0), storage.count);
 }

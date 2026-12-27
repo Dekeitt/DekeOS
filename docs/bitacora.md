@@ -139,3 +139,9 @@ Hito 01 cerrado como verificado para QEMU. No hay prueba en hardware físico.
 - ReleaseSmall normal 25.120 B ELF / 40.692 B PT_LOAD, sin cambio; 7919 marcos libres. Probe 54.024 B / 67.028 B (+4.120/+3.124 B), 7909/16101 marcos libres antes/después, 7905/16097 durante EL0. Debug normal 1.241.992 B / 193.500 B, 7881 libres; probe 1.368.352 B / 263.156 B, 7862/16054 libres, 7858/16050 durante. El probe usa un marco residente más en ReleaseSmall y dos en Debug frente al hito 07, sin coste dinámico extra para la ABI.
 - La ruta normal no contiene la ejecución EL0 de prueba ni las rutinas sin referencias, de modo que no representa el futuro coste de procesos. No se miden latencias, uso máximo de pila ni hardware real. ABI v1 experimental, dos programas de prueba originales secuenciales, sin procesos externos ni SMP.
 - Siguiente: hito 09, cargador ELF64 estático AArch64, permisos W^X, inicialización de segmentos/BSS, entrada EL0 desde imagen original, salida y rollback PMM/MMU. Mantener un contexto activo inicialmente si simplifica sin anunciar aislamiento multiproceso.
+
+## 2026-12-27 — Hito 09: cargador ELF y proceso activo
+
+- Parser Zig ELF64 estático estricto; imagen real `hello.elf` Zig + puente SVC; plan de hasta 16 páginas, pila privada, dos tablas, BSS cero y copias por PA. Alias RX/RO sellados con BBM y TLBI; requiere identidad L3, sin división de bloques ni arena permanente.
+- Contexto único, IRQ retorna a EL0, exit/aborto retorna EL1 fijo, reaper fuera de excepción. Pruebas de rollback de reservas, ejecución normal, cuatro abortos EL0 y nueva ejecución normal.
+- 30 pruebas Python pasan localmente; Zig/QEMU no disponibles aquí, CI pendiente.

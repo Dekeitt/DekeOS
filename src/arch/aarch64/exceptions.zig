@@ -9,6 +9,7 @@ const Frame = @import("context.zig").Frame;
 const scheduler = @import("../../scheduler/kernel.zig");
 const sched_probe = @import("../../scheduler/probe.zig");
 const user_probe = @import("../../user/probe.zig");
+const process = @import("../../user/process.zig");
 
 const sync_el1h = 4;
 const irq_el1h = 5;
@@ -107,7 +108,11 @@ export fn nano_handle_exception(frame: *Frame) callconv(.c) *Frame {
         },
         8 => {
             if (options.probes) {
-                user_probe.onSync(frame) catch |err| fatal(frame, @errorName(err));
+                if (process.isActive()) {
+                    process.onSync(frame) catch |err| fatal(frame, @errorName(err));
+                } else {
+                    user_probe.onSync(frame) catch |err| fatal(frame, @errorName(err));
+                }
                 return frame;
             }
             fatal(frame, "sincrona EL0 fuera de autoprueba");
@@ -119,7 +124,11 @@ export fn nano_handle_exception(frame: *Frame) callconv(.c) *Frame {
                 if (gic.isSpecial(id)) return frame;
                 if (id == gic.timer_intid and timer.onInterrupt()) {
                     gic.end(token);
-                    user_probe.onIrq(frame) catch |err| fatal(frame, @errorName(err));
+                    if (process.isActive()) {
+                        process.onIrq(frame) catch |err| fatal(frame, @errorName(err));
+                    } else {
+                        user_probe.onIrq(frame) catch |err| fatal(frame, @errorName(err));
+                    }
                     return frame;
                 }
                 gic.end(token);

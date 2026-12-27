@@ -36,13 +36,17 @@ def validate(output: bytes, memory_mib: int = 32, probes: bool = True) -> int:
         markers += [f"USER: fault step={step} ".encode() for step in range(1, 8)]
         markers += [b"USER: SVC ", b"SYSCALL: begin ", b"USER stdout: code", b"USER stdout: data",
                     b"USER stdout: stack", b"SYSCALL: result ", b"USER: return ", b"NANO_USER_OK",
-                    b"NANO_SYSCALL_OK", b"TIMER: IRQ count=", b"NANO_TIMER_OK"]
+                    b"NANO_SYSCALL_OK", b"PROC: rollback ", b"PROC: run mode=0 ", b"ELF stdout: hello",
+                    b"ELF cross: OK", b"PROC: exit mode=0 ", b"PROC: run mode=1 ", b"PROC: fault mode=1 ",
+                    b"PROC: run mode=2 ", b"PROC: fault mode=2 ", b"PROC: run mode=3 ", b"PROC: fault mode=3 ",
+                    b"PROC: run mode=4 ", b"PROC: fault mode=4 ", b"PROC: run mode=0 ", b"ELF stdout: hello",
+                    b"ELF cross: OK", b"PROC: exit mode=0 ", b"NANO_PROCESS_OK", b"TIMER: IRQ count=", b"NANO_TIMER_OK"]
     else:
         markers += [b"NANO_IDLE_READY"]
         if any(m in output for m in (b"EXC: BRK ", b"EXC: DATA_ABORT ", b"PMM: probe_pages=",
                                     b"MMU: alias=", b"HEAP: packed=", b"NANO_HEAP_OK", b"SCHED: stack_a=", b"SCHED: switches=",
                                     b"NANO_SCHED_OK", b"USER: ", b"USER stdout:", b"SYSCALL: ", b"NANO_USER_READY", b"NANO_USER_OK",
-                                    b"NANO_SYSCALL_OK", b"NANO_TIMER_OK")):
+                                    b"NANO_SYSCALL_OK", b"PROC: ", b"ELF stdout:", b"ELF cross:", b"NANO_PROCESS_OK", b"NANO_TIMER_OK")):
             raise ValueError("autopruebas presentes en el arranque normal")
     position = 0
     for marker in markers:
@@ -227,15 +231,69 @@ def validate(output: bytes, memory_mib: int = 32, probes: bool = True) -> int:
         faults_count, user_irq, data_value, restored, unmapped = map(int, user_return.groups())
         if faults_count != 7 or user_irq < 1 or data_value != 0x6e41 or restored != remaining or unmapped != 3:
             raise ValueError("ejecución EL0, IRQ, memoria o retirada incorrectas")
+        process_irq = validate_process(output, remaining)
     clock = re.search(rb"TIMER: frequency=([1-9][0-9]*) Hz, rate=10 Hz\r?\n", output)
     if not clock:
         raise ValueError("frecuencia o tasa de temporizador inválida")
     if not probes:
         return 0
     count = re.search(rb"TIMER: IRQ count=([0-9]+)\r?\n", output)
-    if not count or int(count[1]) <= switches + user_irq + syscall_irq:
+    if not count or int(count[1]) <= switches + user_irq + syscall_irq + process_irq:
         raise ValueError("no se confirma una IRQ posterior a retirar los trabajadores y EL0")
     return int(count[1])
+
+
+def validate_process(output: bytes, remaining: int) -> int:
+    rollback = re.search(rb"PROC: rollback attempts=([0-9]+) invalid=2 restored=([0-9]+)\r?\n", output)
+    runs = list(re.finditer(rb"PROC: run mode=([0-9]+) entry=(0x[0-9a-f]{16}) pages=([0-9]+) frames=([0-9]+) free=([0-9]+)\r?\n", output))
+    if not rollback or int(rollback[2]) != remaining or len(runs) != 6:
+        raise ValueError("cargador ELF: rollback o ciclos incompletos")
+    if len(re.findall(rb"PROC: exit ", output)) != 2 or len(re.findall(rb"PROC: fault ", output)) != 4:
+        raise ValueError("cargador ELF: número de terminaciones incorrecto")
+    expected = [0, 1, 2, 3, 4, 0]
+    irq_total = 0
+    first_entry = int(runs[0][2], 16)
+    first_pages = int(runs[0][3])
+    first_frames = int(runs[0][4])
+    if not 0xc0000000 <= first_entry < 0xc0002000 or first_entry % 4 or not 5 <= first_pages <= 17:
+        raise ValueError("cargador ELF: entrada o páginas inválidas")
+    if first_frames != first_pages + 2 or int(rollback[1]) != first_frames:
+        raise ValueError("cargador ELF: tablas o reservas sin comprobar")
+    end = output.find(b"NANO_PROCESS_OK", runs[-1].end())
+    if end < 0:
+        raise ValueError("falta marcador de procesos")
+    for i, (run, mode) in enumerate(zip(runs, expected)):
+        if (int(run[1]), int(run[2], 16), int(run[3]), int(run[4]), int(run[5])) != (
+                mode, first_entry, first_pages, first_frames, remaining - first_frames):
+            raise ValueError("cargador ELF: modo, entrada o contabilidad inválidos")
+        body = output[run.end():runs[i+1].start() if i+1 < len(runs) else end]
+        if mode == 0:
+            finish = re.fullmatch(rb"ELF stdout: hello\r?\nELF cross: OK\r?\nPROC: exit mode=0 status=23 irq=([0-9]+) restored=([0-9]+) unmapped=([0-9]+)\r?\n", body)
+            if not finish:
+                raise ValueError("cargador ELF: stdout, BSS o exit incorrecto")
+            irq, restored, unmapped = map(int, finish.groups())
+            if irq < 1:
+                raise ValueError("falta IRQ real del proceso")
+        else:
+            finish = re.fullmatch(rb"PROC: fault mode=([0-9]+) esr=(0x[0-9a-f]{16}) pc=(0x[0-9a-f]{16}) far=(0x[0-9a-f]{16}) irq=([0-9]+) restored=([0-9]+) unmapped=([0-9]+)\r?\n", body)
+            if not finish or int(finish[1]) != mode:
+                raise ValueError("cargador ELF: aborto faltante o salida inesperada")
+            esr, pc, far = (int(value, 16) for value in finish.groups()[1:4])
+            irq, restored, unmapped = map(int, finish.groups()[4:])
+            if not esr & (1 << 25) or esr & 0x480 or pc % 4:
+                raise ValueError("cargador ELF: síndrome de aborto inválido")
+            ec, status, write = esr >> 26 & 0x3f, esr & 0x3f, bool(esr & 0x40)
+            wanted = {1:(0x24, 7, False, 0xc01fd000), 2:(0x24, 15, True, first_entry),
+                      4:(0x24, 15, False, 0x08000004)}
+            if mode == 3:
+                if ec != 0x20 or status != 15 or pc != far or not 0xc0004000 <= far < 0xc01fd000 or far % 4096:
+                    raise ValueError("cargador ELF: ejecución NX no rechazada")
+            elif (ec, status, write, far) != wanted[mode] or not 0xc0000000 <= pc < 0xc0002000:
+                raise ValueError("cargador ELF: fallo de protección incorrecto")
+        if restored != remaining or unmapped != first_pages:
+            raise ValueError("cargador ELF: páginas perdidas o traducciones activas")
+        irq_total += irq
+    return irq_total
 
 
 def main() -> None:
@@ -268,7 +326,7 @@ def main() -> None:
         ticks = validate(output, memory_mib, probes)
     except ValueError as error:
         raise SystemExit(f"Fallo de prueba: {error}") from error
-    print(f"SMOKE OK: {memory_mib} MiB, MMU, heap, scheduler, EL0 y syscalls; " + (f"BRK/Data Abort/PMM/preempción/EL0/SVC/IRQ ({ticks} ticks)." if probes else "arranque normal sin autopruebas."))
+    print(f"SMOKE OK: {memory_mib} MiB, MMU, heap, scheduler, EL0, syscalls y procesos; " + (f"BRK/Data Abort/PMM/preempción/EL0/SVC/ELF/IRQ ({ticks} ticks)." if probes else "arranque normal sin autopruebas."))
 
 
 if __name__ == "__main__":

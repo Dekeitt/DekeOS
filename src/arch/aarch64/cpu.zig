@@ -34,3 +34,5 @@ pub extern fn nano_translate_user_read(va: u64) u64;
 pub extern fn nano_translate_user_write(va: u64) u64;
 pub extern fn nano_read_sp_el0() u64;
 pub extern fn nano_read_current_el() u64;
+pub extern fn nano_translate_write(va: u64) u64;
+pub extern fn nano_sync_instruction_page(pa: u64) void;

@@ -1,0 +1,195 @@
+//! Parser ELF64 estricto, independiente de MMU y memoria física.
+const std = @import("std");
+
+pub const page_size: u64 = 4096;
+pub const image_base: u64 = 0xc0000000;
+pub const stack_va: u64 = 0xc01fe000;
+pub const stack_top: u64 = stack_va + page_size;
+pub const guard_va: u64 = stack_va - page_size;
+pub const max_pages = 16;
+pub const max_segments = 8;
+pub const max_file = 128 * 1024;
+pub const Kind = enum { rx, ro, rw };
+pub const Segment = struct {
+    va: u64,
+    offset: usize,
+    filesz: usize,
+    memsz: usize,
+    kind: Kind,
+};
+pub const Page = struct { va: u64, kind: Kind };
+pub const Plan = struct {
+    entry: u64,
+    segments: [max_segments]Segment = undefined,
+    segment_count: usize = 0,
+    pages: [max_pages]Page = undefined,
+    page_count: usize = 0,
+};
+
+fn read(comptime T: type, bytes: []const u8, offset: usize) T {
+    return std.mem.readInt(T, bytes[offset..][0..@sizeOf(T)], .little);
+}
+
+fn add(a: u64, b: u64) !u64 {
+    const sum = @addWithOverflow(a, b);
+    if (sum[1] != 0) return error.Overflow;
+    return sum[0];
+}
+
+/// Subconjunto intencional: ET_EXEC, AArch64, LE, PT_LOAD alineados
+/// a 4 KiB, sin intérprete, segmentos dinámicos ni páginas solapadas.
+pub fn parse(bytes: []const u8) !Plan {
+    if (bytes.len < 64 or bytes.len > max_file) return error.InvalidFileSize;
+    if (!std.mem.eql(u8, bytes[0..7], "\x7fELF\x02\x01\x01") or
+        read(u16, bytes, 16) != 2 or read(u16, bytes, 18) != 183 or read(u32, bytes, 20) != 1 or
+        read(u32, bytes, 48) != 0 or read(u16, bytes, 52) != 64 or read(u16, bytes, 54) != 56)
+        return error.InvalidHeader;
+    const phoff = read(u64, bytes, 32);
+    const phnum = read(u16, bytes, 56);
+    if (phnum == 0 or phnum > max_segments or phoff < 64 or phoff % 8 != 0)
+        return error.InvalidProgramHeaders;
+    const phend = try add(phoff, @as(u64, phnum) * 56);
+    if (phend > bytes.len) return error.Truncated;
+    var plan: Plan = .{ .entry = read(u64, bytes, 24) };
+    var entry_valid = false;
+    for (0..phnum) |i| {
+        const off: usize = @intCast(phoff + i * 56);
+        const ph = bytes[off..][0..56];
+        const typ = read(u32, ph, 0);
+        if (typ == 0) continue; // PT_NULL
+        if (typ != 1) return error.UnsupportedSegment;
+        const kind: Kind = switch (read(u32, ph, 4)) {
+            5 => .rx,
+            4 => .ro,
+            6 => .rw,
+            else => return error.InvalidPermissions,
+        };
+        const file_off = read(u64, ph, 8);
+        const va = read(u64, ph, 16);
+        const filesz = read(u64, ph, 32);
+        const memsz = read(u64, ph, 40);
+        if (read(u64, ph, 48) != page_size or va % page_size != 0 or file_off % page_size != 0 or
+            va < image_base or va >= guard_va or memsz == 0 or filesz > memsz)
+            return error.InvalidSegment;
+        const file_end = try add(file_off, filesz);
+        if (file_end > bytes.len or (filesz != 0 and file_off < phend)) return error.Truncated;
+        const end = try add(va, memsz);
+        if (end > guard_va) return error.InvalidSegment;
+        const rounded = (try add(end, page_size - 1)) & ~(page_size - 1);
+        var page = va;
+        while (page < rounded) : (page += page_size) {
+            if (plan.page_count == max_pages) return error.TooManyPages;
+            for (plan.pages[0..plan.page_count]) |old| {
+                if (old.va == page) return error.OverlappingPages;
+            }
+            plan.pages[plan.page_count] = .{ .va = page, .kind = kind };
+            plan.page_count += 1;
+        }
+        // p_paddr deliberadamente no se usa: el PMM decide marcos.
+        plan.segments[plan.segment_count] = .{ .va = va, .offset = @intCast(file_off), .filesz = @intCast(filesz), .memsz = @intCast(memsz), .kind = kind };
+        plan.segment_count += 1;
+        if (kind == .rx and plan.entry % 4 == 0 and plan.entry >= va and
+            filesz >= 4 and plan.entry - va <= filesz - 4) entry_valid = true;
+    }
+    if (!entry_valid) return error.InvalidEntry;
+    return plan;
+}
+
+fn put(comptime T: type, bytes: []u8, offset: usize, value: T) void {
+    std.mem.writeInt(T, bytes[offset..][0..@sizeOf(T)], value, .little);
+}
+
+fn fixture() [8196]u8 {
+    var bytes = [_]u8{0} ** 8196;
+    @memcpy(bytes[0..7], "\x7fELF\x02\x01\x01");
+    put(u16, &bytes, 16, 2);
+    put(u16, &bytes, 18, 183);
+    put(u32, &bytes, 20, 1);
+    put(u64, &bytes, 24, image_base);
+    put(u64, &bytes, 32, 64);
+    put(u16, &bytes, 52, 64);
+    put(u16, &bytes, 54, 56);
+    put(u16, &bytes, 56, 2);
+    put(u32, &bytes, 64, 1);
+    put(u32, &bytes, 68, 5);
+    put(u64, &bytes, 72, 4096);
+    put(u64, &bytes, 80, image_base);
+    put(u64, &bytes, 96, 4);
+    put(u64, &bytes, 104, 8);
+    put(u64, &bytes, 112, 4096);
+    put(u32, &bytes, 120, 1);
+    put(u32, &bytes, 124, 6);
+    put(u64, &bytes, 128, 8192);
+    put(u64, &bytes, 136, image_base + 8192);
+    put(u64, &bytes, 152, 4);
+    put(u64, &bytes, 160, 4097);
+    put(u64, &bytes, 168, 4096);
+    return bytes;
+}
+
+test "ELF válido, BSS multipágina, páginas dispersas y sin usar p_paddr" {
+    const t = std.testing;
+    var bytes = fixture();
+    put(u64, &bytes, 88, 0x09000000); // p_paddr malicioso se ignora
+    const plan = try parse(&bytes);
+    try t.expectEqual(image_base, plan.entry);
+    try t.expectEqual(@as(usize, 2), plan.segment_count);
+    try t.expectEqual(@as(usize, 3), plan.page_count);
+    try t.expectEqual(Kind.rx, plan.pages[0].kind);
+    try t.expectEqual(image_base + 12288, plan.pages[2].va);
+    try t.expectEqual(@as(usize, 4097), plan.segments[1].memsz);
+}
+
+test "ELF truncado, clase, máquina, tipo, tamaños, desbordamiento de PHDR" {
+    const t = std.testing;
+    var bytes = fixture();
+    try t.expectError(error.InvalidFileSize, parse(bytes[0..63]));
+    try t.expectError(error.Truncated, parse(bytes[0..100]));
+    try t.expectError(error.Truncated, parse(bytes[0..8194]));
+    bytes[4] = 1;
+    try t.expectError(error.InvalidHeader, parse(&bytes));
+    bytes = fixture();
+    put(u16, &bytes, 18, 62);
+    try t.expectError(error.InvalidHeader, parse(&bytes));
+    bytes = fixture();
+    put(u16, &bytes, 16, 3);
+    try t.expectError(error.InvalidHeader, parse(&bytes));
+    bytes = fixture();
+    put(u64, &bytes, 32, std.math.maxInt(u64) - 7);
+    try t.expectError(error.Overflow, parse(&bytes));
+}
+
+test "ELF W^X, intérprete/dinámico, solapamiento, guardia, tamaños y entry" {
+    const t = std.testing;
+    var bytes = fixture();
+    put(u32, &bytes, 68, 7);
+    try t.expectError(error.InvalidPermissions, parse(&bytes));
+    bytes = fixture();
+    put(u32, &bytes, 120, 3);
+    try t.expectError(error.UnsupportedSegment, parse(&bytes));
+    bytes = fixture();
+    put(u32, &bytes, 120, 2);
+    try t.expectError(error.UnsupportedSegment, parse(&bytes));
+    bytes = fixture();
+    put(u64, &bytes, 136, image_base);
+    try t.expectError(error.OverlappingPages, parse(&bytes));
+    bytes = fixture();
+    put(u64, &bytes, 136, guard_va);
+    try t.expectError(error.InvalidSegment, parse(&bytes));
+    bytes = fixture();
+    put(u64, &bytes, 160, std.math.maxInt(u64));
+    try t.expectError(error.Overflow, parse(&bytes));
+    bytes = fixture();
+    put(u64, &bytes, 160, 3);
+    try t.expectError(error.InvalidSegment, parse(&bytes));
+    bytes = fixture();
+    put(u64, &bytes, 160, page_size * max_pages);
+    try t.expectError(error.TooManyPages, parse(&bytes));
+    bytes = fixture();
+    put(u64, &bytes, 24, image_base + 4);
+    try t.expectError(error.InvalidEntry, parse(&bytes));
+    put(u64, &bytes, 24, image_base + 8192);
+    try t.expectError(error.InvalidEntry, parse(&bytes));
+    put(u64, &bytes, 24, image_base + 1);
+    try t.expectError(error.InvalidEntry, parse(&bytes));
+}

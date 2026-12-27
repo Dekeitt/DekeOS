@@ -228,3 +228,34 @@ nano_read_current_el:
     mrs x0, CurrentEL
     lsr x0, x0, #2
     ret
+
+.global nano_translate_write
+.type nano_translate_write, %function
+nano_translate_write:
+    at s1e1w, x0
+    isb
+    mrs x0, par_el1
+    ret
+
+/* Código cargado por el alias identidad RW antes de sellarlo y publicar.
+ * DminLine de CTR_EL0 en palabras de 4 bytes; limpiar hasta PoU y luego
+ * invalidar I-cache completo (un CPU, alias de ejecución diferente).
+ */
+.global nano_sync_instruction_page
+.type nano_sync_instruction_page,%function
+nano_sync_instruction_page:
+    mrs x1,ctr_el0
+    ubfx x1,x1,#16,#4
+    mov x2,#4
+    lsl x1,x2,x1
+    add x2,x0,#4096
+1:
+    dc cvau,x0
+    add x0,x0,x1
+    cmp x0,x2
+    b.lo 1b
+    dsb ish
+    ic iallu
+    dsb ish
+    isb
+    ret

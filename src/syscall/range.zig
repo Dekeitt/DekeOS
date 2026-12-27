@@ -5,7 +5,7 @@ const abi = @import("abi.zig");
 pub const page_size: u64 = 4096;
 pub const va_limit: u64 = 1 << 39;
 pub const pa_limit: u64 = 1 << 32;
-pub const Access = enum { rx, rw, none };
+pub const Access = enum { rx, ro, rw, none };
 pub const Page = struct {
     va: u64,
     pa: u64,

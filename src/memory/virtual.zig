@@ -17,7 +17,12 @@ const marker: u64 = 0x4e41_4e4f_4d4d_5531;
 pub var tables: paging.Builder = undefined;
 
 const Storage = struct {
-    pub fn alloc(_: *Storage) !u64 {
+    budget: ?usize = null,
+    pub fn alloc(self: *Storage) !u64 {
+        if (self.budget) |*left| {
+            if (left.* == 0) return error.OutOfMemory;
+            left.* -= 1;
+        }
         return physical.allocator.allocate() orelse error.OutOfMemory;
     }
     pub fn release(_: *Storage, pa: u64) void {
@@ -241,4 +246,83 @@ pub fn identityPermissionStatus(pa: u64) !u64 {
     var storage: Storage = .{};
     const size = tables.mappedSize(&storage, pa) orelse return error.PageNotMapped;
     return if (size == .page) 0x0f else 0x0e;
+}
+
+fn userRootSlot(storage: *Storage) *volatile u64 {
+    return &storage.table(tables.root)[paging.user_root_index];
+}
+
+pub fn prepareProcess(specs: []const paging.PageSpec, budget: ?usize) !paging.ProcessBranch {
+    if (!cpu.irqsMasked()) return error.IrqMustBeMasked;
+    var storage: Storage = .{ .budget = budget };
+    if (userRootSlot(&storage).* != 0) return error.UserWindowBusy;
+    var branch = try paging.ProcessBranch.create(&storage, specs);
+    errdefer branch.destroy(&storage);
+    for (branch.frames[0..branch.frame_count]) |pa| {
+        if (physical.allocator.state(pa) != .allocated or !isWritableIdentityFrame(pa))
+            return error.InvalidProcessFrame;
+    }
+    return branch;
+}
+
+/// BBM de una hoja ya activa; no se divide un bloque de 2 MiB en este hito.
+fn changeIdentity(pa: u64, old: paging.Kind, new: paging.Kind) !void {
+    var storage: Storage = .{};
+    const slot: *volatile u64 = tables.identityPageSlot(&storage, pa, old) orelse return error.IdentityLeafRequired;
+    const desc = try paging.descriptor(pa, .page, new);
+    slot.* = 0;
+    cpu.nano_sync_tlb();
+    slot.* = desc;
+    cpu.nano_sync_tlb();
+}
+
+fn unseal(branch: *paging.ProcessBranch) void {
+    for (branch.mappings[0..branch.count]) |*mapping| {
+        if (mapping.sealed) {
+            changeIdentity(mapping.pa, .rodata, .data) catch unreachable;
+            mapping.sealed = false;
+        }
+    }
+}
+
+/// Todas las páginas deben estar copiadas y la rama desconectada.
+/// Sellar los alias de las hojas RX/RO para no tener PA escribibles mientras
+/// el usuario las usa. Si falta una hoja de identidad, revertir todo.
+pub fn publishProcess(branch: *paging.ProcessBranch) !void {
+    if (!cpu.irqsMasked()) return error.IrqMustBeMasked;
+    var storage: Storage = .{};
+    const slot = userRootSlot(&storage);
+    if (slot.* != 0 or branch.count == 0 or branch.frame_count != branch.count + 2)
+        return error.InvalidProcessBranch;
+    errdefer unseal(branch);
+    for (branch.mappings[0..branch.count]) |*mapping| {
+        if (mapping.kind != .user_data) {
+            if (mapping.kind == .user_code) cpu.nano_sync_instruction_page(mapping.pa);
+            try changeIdentity(mapping.pa, .data, .rodata);
+            mapping.sealed = true;
+            if (cpu.nano_translate_write(mapping.pa) & 1 == 0) return error.IdentityStillWritable;
+        }
+    }
+    cpu.nano_dsb();
+    slot.* = branch.rootEntry();
+    cpu.nano_sync_tlb();
+}
+
+/// Retirada transaccional desde EL1, nunca desde el manejador de excepción.
+pub fn detachProcess(branch: *paging.ProcessBranch) !void {
+    if (!cpu.irqsMasked()) return error.IrqMustBeMasked;
+    var storage: Storage = .{};
+    const slot = userRootSlot(&storage);
+    if (branch.frame_count == 0 or slot.* != branch.rootEntry()) return error.InvalidProcessBranch;
+    slot.* = 0;
+    cpu.nano_sync_tlb();
+    unseal(branch);
+    branch.destroy(&storage);
+}
+
+pub fn discardProcess(branch: *paging.ProcessBranch) void {
+    // Solo rama no publicada (también tras error de publishProcess).
+    var storage: Storage = .{};
+    unseal(branch);
+    branch.destroy(&storage);
 }

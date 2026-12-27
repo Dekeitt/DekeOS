@@ -11,6 +11,11 @@ pub fn build(b: *std.Build) void {
 
     const kernel = makeKernel(b, target, optimize, false);
     const probe_kernel = makeKernel(b, target, optimize, true);
+    // Compilar un ELF de usuario real, independiente del kernel.
+    const app = makeApp(b, target);
+    const embed = b.addSystemCommand(&.{ "python3", "tests/embed_elf.py" });
+    embed.addArtifactArg(app);
+    probe_kernel.root_module.addAssemblyFile(embed.addOutputFileArg("process_image.S"));
     b.installArtifact(kernel);
 
     const run = b.addSystemCommand(&.{
@@ -33,8 +38,8 @@ pub fn build(b: *std.Build) void {
     check.addArtifactArg(kernel);
     b.step("check", "Validar el ELF AArch64 sin ejecutar QEMU").dependOn(&check.step);
 
-    const unit = b.step("unit", "Pruebas nativas del DTB, PMM, MMU, heap, scheduler, protocolo EL0 y syscalls");
-    for ([_][]const u8{ "src/memory/fdt.zig", "src/memory/pmm.zig", "src/memory/paging.zig", "src/memory/heap.zig", "src/scheduler/table.zig", "src/user/protocol.zig", "src/syscall/range.zig" }) |source| {
+    const unit = b.step("unit", "Pruebas nativas del DTB, PMM, MMU, heap, scheduler, protocolo EL0, syscalls y ELF");
+    for ([_][]const u8{ "src/memory/fdt.zig", "src/memory/pmm.zig", "src/memory/paging.zig", "src/memory/heap.zig", "src/scheduler/table.zig", "src/user/protocol.zig", "src/syscall/range.zig", "src/user/elf.zig" }) |source| {
         const tests = b.addTest(.{ .root_module = b.createModule(.{
             .root_source_file = b.path(source),
             .target = b.graph.host,
@@ -43,7 +48,7 @@ pub fn build(b: *std.Build) void {
         const execute = b.addRunArtifact(tests);
         unit.dependOn(&execute.step);
     }
-    const test_step = b.step("test", "Validar ELF, MMU, PMM, heap, scheduler, EL0, syscalls, excepciones e IRQ");
+    const test_step = b.step("test", "Validar ELF, MMU, PMM, heap, scheduler, EL0, syscalls, procesos ELF, excepciones e IRQ");
     test_step.dependOn(unit);
     const probe_check = b.addSystemCommand(&.{ "python3", "tests/check_elf.py" });
     probe_check.addArtifactArg(probe_kernel);
@@ -96,4 +101,32 @@ fn makeKernel(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
     kernel.setLinkerScript(b.path("src/arch/aarch64/linker.ld"));
     return kernel;
 
+}
+
+
+fn makeApp(b: *std.Build, target: std.Build.ResolvedTarget) *std.Build.Step.Compile {
+    const module = b.createModule(.{
+        .root_source_file = b.path("apps/hello/main.zig"),
+        .target = target,
+        .optimize = .ReleaseSmall,
+        .single_threaded = true,
+        .stack_check = false,
+        .stack_protector = false,
+        .strip = true,
+        .pic = false,
+        .unwind_tables = .none,
+    });
+    module.addAssemblyFile(b.path("apps/hello/syscall.S"));
+    const app = b.addExecutable(.{
+        .name = "hello.elf",
+        .root_module = module,
+        .linkage = .static,
+    });
+    app.entry = .{ .symbol_name = "_start" };
+    app.pie = false;
+    app.link_gc_sections = true;
+    app.link_z_max_page_size = 4096;
+    app.setLinkerScript(b.path("apps/hello/linker.ld"));
+    b.installArtifact(app);
+    return app;
 }
