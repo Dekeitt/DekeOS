@@ -42,7 +42,7 @@ Un bloque L2 usa el desplazamiento de 21 bits. No usamos bloques de 1 GiB ni TTB
 | DTB, huecos y demás reservas | sin traducción | — |
 | Alias de prueba (solo ELF de pruebas) | R-- | Normal WB/WA |
 
-Se establece UXN en todas las hojas y AP no autoriza EL0. Las fronteras de texto, rodata y datos proceden del linker y están alineadas a 4 KiB. Las reservas externas DTB que se solapen con el kernel causan rechazo; todas las restantes se excluyen conservadoramente, también si eran no-map. Se conserva el DTB físico reservado pero no mapeado: todavía no se libera ni se reinterpreta con la MMU activa.
+Se establece UXN en todas las hojas y AP no autoriza EL0. Las fronteras de texto, rodata y datos proceden del linker y están alineadas a 4 KiB. Las reservas externas DTB que se solapen con el kernel o sus páginas MMIO causan rechazo; todas las restantes se excluyen conservadoramente, también si eran no-map. Se conserva el DTB físico reservado pero no mapeado: todavía no se libera ni se reinterpreta con la MMU activa.
 
 Las páginas RAM no reservadas se mapean por identidad, utilizando bloques L2 solo cuando los 512 marcos contiguos están disponibles para la misma política. Las tablas asignadas por PMM heredan esa identidad RW/NX. Los periféricos solo se mapean en las páginas requeridas del perfil QEMU; no se mapea toda la ventana de dispositivos.
 
@@ -69,7 +69,7 @@ El manejador acepta únicamente Data Abort desde EL1h (EC=0x25), fallo de permis
 - zig build unit: pruebas nativas del constructor de tablas, DTB y PMM. Sin QEMU.
 - zig build check: valida el ELF normal sin QEMU.
 
-Se mantiene comprobación de límites, atributos y registros en el arranque normal. La separación evita el coste de autopruebas sin perder cobertura; no se afirma una reducción de tiempo medida. El tamaño y la contabilidad PMM se documentarán tras CI. La liberación del DTB se pospone hasta disponer de una política de vida de los datos de hardware, pues todavía se necesitará en etapas de drivers y posible portabilidad.
+Se mantiene comprobación de límites, atributos y registros en el arranque normal. La separación evita el coste de autopruebas sin perder cobertura; no se afirma una reducción de tiempo medida. Los resultados de CI se registran en la bitácora. La liberación del DTB se pospone hasta disponer de una política de vida de los datos de hardware, pues todavía se necesitará en etapas de drivers y posible portabilidad.
 
 ## Referencias
 

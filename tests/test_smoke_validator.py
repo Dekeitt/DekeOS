@@ -14,6 +14,7 @@ PMM: total=8192 reserved=270 free=7922 bitmap=2048 capacity=4096
 NANO_PMM_READY
 PMM: probe_pages=7922 restored=7922
 NANO_PMM_OK
+MMU: layout text=0x0000000040100000 rodata=0x0000000040104000 data=0x0000000040106000 end=0x000000004010e000
 MMU: root=0x000000004010f000 tables=8 pages=260 blocks=15 scratch=1 free=7913
 MMU: SCTLR=0x0000000000cd183d TCR=0x00000000b5993519 MAIR=0x000000000000ff00 TTBR0=0x000000004010f000
 NANO_MMU_READY
@@ -60,6 +61,10 @@ class TestValidator(unittest.TestCase):
     def test_wrong_ram(self):
         with self.assertRaises(ValueError):
             validate(VALID, 64)
+
+    def test_bad_layout(self):
+        with self.assertRaises(ValueError):
+            validate(VALID.replace(b"data=0x0000000040106000", b"data=0x0000000040106001"))
 
     def test_bad_fault(self):
         with self.assertRaises(ValueError):

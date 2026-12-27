@@ -19,7 +19,7 @@ def validate(output: bytes, memory_mib: int = 32, probes: bool = True) -> int:
     markers += [b"DTB: size=", b"PMM: total=", b"NANO_PMM_READY"]
     if probes:
         markers += [b"PMM: probe_pages=", b"NANO_PMM_OK"]
-    markers += [b"MMU: root=", b"MMU: SCTLR=", b"NANO_MMU_READY"]
+    markers += [b"MMU: layout text=", b"MMU: root=", b"MMU: SCTLR=", b"NANO_MMU_READY"]
     if probes:
         markers += [b"MMU: alias=", b"EXC: DATA_ABORT ", b"EXC: DATA_ABORT ",
                     b"MMU: rodata=", b"NANO_MMU_OK"]
@@ -76,12 +76,20 @@ def validate(output: bytes, memory_mib: int = 32, probes: bool = True) -> int:
         if not probe or int(probe[1]) != free or int(probe[2]) != free:
             raise ValueError("el PMM no agotó y recuperó todas las páginas libres")
 
+    layout = re.search(rb"MMU: layout text=(0x[0-9a-f]{16}) rodata=(0x[0-9a-f]{16}) data=(0x[0-9a-f]{16}) end=(0x[0-9a-f]{16})\r?\n", output)
+    if not layout:
+        raise ValueError("faltan fronteras de las secciones")
+    text_start, ro_start, data_start, kernel_end = (int(value, 16) for value in layout.groups())
+    if not text_start == 0x40100000 < ro_start < data_start < kernel_end <= 0x42000000 or any(v % 4096 for v in (text_start, ro_start, data_start, kernel_end)):
+        raise ValueError("secciones del kernel fuera de orden o sin alinear")
+    if reserved != (kernel_end - 0x40000000) // 4096:
+        raise ValueError("reserva de arranque no cubre exactamente el prefijo QEMU")
     mmu = re.search(rb"MMU: root=(0x[0-9a-f]{16}) tables=([0-9]+) pages=([0-9]+) blocks=([0-9]+) scratch=([0-9]+) free=([0-9]+)\r?\n", output)
     if not mmu:
         raise ValueError("faltan contadores de las tablas")
     root = int(mmu[1], 16)
     tables, pages, blocks, scratch, remaining = map(int, mmu.groups()[1:])
-    if root % 4096 or not 0x40100000 <= root < 0x40000000 + memory_mib * 1024 * 1024:
+    if root % 4096 or not kernel_end <= root < 0x40000000 + memory_mib * 1024 * 1024:
         raise ValueError("raíz de tablas fuera de RAM o mal alineada")
     if not 1 <= tables <= 96 or scratch != int(probes) or remaining != free - tables - scratch:
         raise ValueError("contabilidad de tablas o scratch incorrecta")
@@ -103,9 +111,9 @@ def validate(output: bytes, memory_mib: int = 32, probes: bool = True) -> int:
         ro = int(rodata[1], 16)
         if va != 0x80000000 or va == pa or pa % 4096 or par & 1 or par & 0x0000fffffffff000 != pa:
             raise ValueError("traducción no identidad incorrecta")
-        if not 0x40100000 <= pa < 0x40000000 + memory_mib * 1024 * 1024 or pa == root:
+        if not kernel_end <= pa < 0x40000000 + memory_mib * 1024 * 1024 or pa == root:
             raise ValueError("alias no corresponde a un marco de prueba")
-        if not 0x40100000 <= ro < 0x42000000 or ro % 8:
+        if not ro_start <= ro < data_start or ro % 8:
             raise ValueError("rodata fuera del kernel")
         faults = re.findall(rb"EXC: DATA_ABORT slot=4 ESR=(0x[0-9a-f]{16}) ELR=(0x[0-9a-f]{16}) FAR=(0x[0-9a-f]{16}) SPSR=(0x[0-9a-f]{16})\r?\n", output)
         if len(faults) != 2:
@@ -114,7 +122,7 @@ def validate(output: bytes, memory_mib: int = 32, probes: bool = True) -> int:
             esr, elr, far, spsr = (int(v, 16) for v in fault)
             if (esr >> 26) & 0x3f != 0x25 or esr & 0x3f != 0x0f or not esr & 0x40 or not esr & (1 << 25) or esr & 0x480:
                 raise ValueError("Data Abort no es por escritura a página RO L3")
-            if far != target or not 0x40100000 <= elr < 0x42000000 or elr % 4 or spsr & 0xf != 5:
+            if far != target or not text_start <= elr < ro_start or elr % 4 or spsr & 0xf != 5:
                 raise ValueError("FAR, ELR o SPSR de Data Abort incorrectos")
         if faults[0][1] != faults[1][1]:
             raise ValueError("los abortos no proceden de la misma instrucción de prueba")

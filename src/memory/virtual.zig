@@ -13,7 +13,6 @@ extern var __kernel_end: u8;
 
 const dtb_base = 0x40000000;
 const probe_alias = 0x80000000;
-const mmio = [_]u64{ 0x08000000, 0x08010000, 0x09000000 };
 const marker: u64 = 0x4e41_4e4f_4d4d_5531;
 pub var tables: paging.Builder = undefined;
 
@@ -128,7 +127,7 @@ pub fn init(comptime probes: bool) !void {
     try mapKernelRange(&storage, ro_start, data_start, .rodata);
     try mapKernelRange(&storage, data_start, end, .data);
     try mapRAM(&storage);
-    for (mmio) |addr| {
+    for (physical.mmio_pages) |addr| {
         if (physical.allocator.state(addr) != .outside) return error.MMIOOverlapsRAM;
         try tables.map(&storage, addr, addr, .page, .device);
     }

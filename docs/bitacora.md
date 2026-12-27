@@ -68,3 +68,11 @@ Hito 01 cerrado como verificado para QEMU. No hay prueba en hardware físico.
 
 - Constructor de 3 niveles con hojas de 4 KiB y bloques L2 de 2 MiB; permisos W^X, MMIO Device, activación de cachés. Separación de ELF normal y de pruebas.
 - [CI #15](https://github.com/Dekeitt/nano-os/actions/runs/52081208909), commit c1fd8ad: compilación, 13 pruebas Python y 7 pruebas Zig correctas. Los tres arranques ReleaseSmall se detienen en InvalidKernelBounds antes de activar la MMU; Debug se omite. Se sospecha que el compilador pliega comparaciones de direcciones de símbolos extern distintos que el linker ha colocado en la misma dirección. Se sustituyen esas igualdades por ASSERT del linker y se usan solo fronteras únicas, mostrando sus direcciones por UART.
+
+### CI #16 — MMU verificada en QEMU
+
+- [Ejecución 52081443162](https://github.com/Dekeitt/nano-os/actions/runs/52081443162), 11a05c6: success, 13 Python y 7 Zig, 17/17 pasos en ReleaseSmall y Debug. Seis arranques: normal (32 MiB) y pruebas (32/64 MiB) en cada modo.
+- SCTLR_EL1=0x00cd183d (M/C/I/WXN activos), TCR_EL1=0xb5993519, MAIR_EL1=0xff00 y TTBR0 raíz de PMM. El alias VA=0x80000000 traduce, en ReleaseSmall, PA=0x4010b000; dos escrituras (alias y .rodata) producen ESR=0x9600004f, FAR objetivo, ELR exacto y retornan sin cambiar el valor. Tres IRQ reales después de activar la MMU.
+- Tablas: 6 marcos (24 KiB) en arranque normal, 8 (32 KiB) más un marco de prueba (4 KiB) en ELF de pruebas; 259/260 páginas L3 y 15/31 bloques L2 para 32/64 MiB en este perfil. 
+- ELF normal ReleaseSmall 25.120 B, PT_LOAD 39.060 B; ELF de pruebas 25.128 B / 41.016 B. Debug normal 1.232.152 B / 188.244 B; pruebas 1.240.848 B / 194.572 B. Son mediciones del commit anterior a los refuerzos de validación.
+- Se añade comprobación de reservas externas que colisionen con las tres páginas MMIO, verificación de fronteras y PT_LOAD por página en host, y exclusión de recuperación deliberada en el binario normal. Estas mejoras requieren otra CI para confirmar resultados definitivos.

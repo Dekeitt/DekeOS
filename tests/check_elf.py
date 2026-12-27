@@ -44,8 +44,10 @@ def check(raw: bytes) -> None:
     require(any(flags & 2 and memsz - filesz >= 16 * 1024
                 for flags, _, memsz, filesz in loads), "pila/BSS no reservadas en memoria")
     ordered = sorted((start, start + size) for _, start, size, _ in loads)
-    require(all(end <= next_start for (_, end), (next_start, _) in zip(ordered, ordered[1:])),
-            "segmentos de carga solapados")
+    require(all(start % 4096 == 0 for start, _ in ordered), "PT_LOAD no alineado a página")
+    require(all((end + 4095) // 4096 * 4096 <= next_start
+                for (_, end), (next_start, _) in zip(ordered, ordered[1:])),
+            "segmentos de carga comparten página")
 
     print(f"ELF OK: AArch64, entry=0x{entry:08x}, archivo={len(raw)} bytes, "
           f"memoria PT_LOAD={sum(size for _, _, size, _ in loads)} bytes")

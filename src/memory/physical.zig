@@ -6,6 +6,7 @@ const uart = @import("../drivers/pl011.zig");
 
 const dtb_base: u64 = 0x40000000;
 const kernel_base: u64 = 0x40100000;
+pub const mmio_pages = [_]u64{ 0x08000000, 0x08010000, 0x09000000 };
 extern var __kernel_start: u8;
 extern var __kernel_end: u8;
 pub var allocator: pmm.Allocator = undefined;
@@ -22,7 +23,13 @@ pub fn init() !void {
     // No remapear una reserva del firmware como código/datos del kernel.
     // El DTB y el resto de reservas quedan sin traducción en el hito 04.
     for (map.reservedRanges()) |r| {
-        if (r.start < end and (try r.end()) > start) return error.KernelOverlapsReservation;
+        const top = try r.end();
+        if (r.start < end and top > start) return error.KernelOverlapsReservation;
+        // Incluso una reserva fuera de RAM puede vetar una página de MMIO.
+        for (mmio_pages) |addr| {
+            if (r.start < addr + pmm.page_size and top > addr)
+                return error.MMIOOverlapsReservation;
+        }
     }
     try map.addReserved(boot);
     try allocator.init(map.ramRanges(), map.reservedRanges());

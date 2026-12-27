@@ -1,5 +1,6 @@
 //! Vectores EL1: BRK y Data Abort deliberados, IRQ de CNTP; otros son fatales.
 const cpu = @import("cpu.zig");
+const options = @import("boot_options");
 const uart = @import("../../drivers/pl011.zig");
 const gic = @import("../../drivers/gicv2.zig");
 const timer = @import("../../drivers/generic_timer.zig");
@@ -94,7 +95,7 @@ export fn nano_handle_exception(frame: *Frame) callconv(.c) void {
         sync_el1h => {
             const ec = (frame.esr >> 26) & 0x3f;
             const imm = frame.esr & 0xffff;
-            if (probeState().* == 1 and ec == brk_ec and imm == brk_imm and
+            if (options.probes and probeState().* == 1 and ec == brk_ec and imm == brk_imm and
                 frame.elr == @intFromPtr(&cpu.nano_test_brk))
             {
                 uart.write("EXC: BRK ");
@@ -108,7 +109,7 @@ export fn nano_handle_exception(frame: *Frame) callconv(.c) void {
             const target: *volatile u64 = &fault_target;
             // EC=0x25 (Data Abort EL1), DFSC=0x0f (permiso L3), WnR=1,
             // FnV=0, S1PTW=0, IL=1, FAR y PC exactos.
-            if (state.* == 1 and ec == 0x25 and frame.esr & 0x3f == 0x0f and
+            if (options.probes and state.* == 1 and ec == 0x25 and frame.esr & 0x3f == 0x0f and
                 frame.esr & (1 << 6) != 0 and frame.esr & ((1 << 10) | (1 << 7)) == 0 and
                 frame.esr & (1 << 25) != 0 and frame.spsr & 0xf == 5 and
                 frame.far == target.* and frame.elr == @intFromPtr(&cpu.nano_test_store))
