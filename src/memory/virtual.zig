@@ -5,6 +5,7 @@ const pmm = @import("pmm.zig");
 const cpu = @import("../arch/aarch64/cpu.zig");
 const exceptions = @import("../arch/aarch64/exceptions.zig");
 const uart = @import("../drivers/pl011.zig");
+const options = @import("boot_options");
 
 extern var __kernel_start: u8;
 extern var __rodata_start: u8;
@@ -135,6 +136,12 @@ pub fn init(comptime probes: bool) !void {
     for (physical.mmio_pages) |addr| {
         if (physical.allocator.state(addr) != .outside) return error.MMIOOverlapsRAM;
         try tables.map(&storage, addr, addr, .page, .device);
+    }
+    if (options.graphics) {
+        for (physical.graphics_mmio_pages) |addr| {
+            if (physical.allocator.state(addr) != .outside) return error.MMIOOverlapsRAM;
+            try tables.map(&storage, addr, addr, .page, .device);
+        }
     }
     if (probes) try tables.map(&storage, probe_alias, scratch, .page, .rodata);
     const cost = tables.table_count + @as(usize, if (probes) 1 else 0);

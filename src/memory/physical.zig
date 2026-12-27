@@ -3,10 +3,13 @@ const fdt = @import("fdt.zig");
 const region = @import("region.zig");
 const pmm = @import("pmm.zig");
 const uart = @import("../drivers/pl011.zig");
+const options = @import("boot_options");
 
 const dtb_base: u64 = 0x40000000;
 const kernel_base: u64 = 0x40100000;
 pub const mmio_pages = [_]u64{ 0x08000000, 0x08010000, 0x09000000 };
+// QEMU virt-8.2: 32 transportes MMIO de 0x200 B cada uno.
+pub const graphics_mmio_pages = [_]u64{ 0x0a000000, 0x0a001000, 0x0a002000, 0x0a003000 };
 extern var __kernel_start: u8;
 extern var __kernel_end: u8;
 pub var allocator: pmm.Allocator = undefined;
@@ -29,6 +32,11 @@ pub fn init() !void {
         for (mmio_pages) |addr| {
             if (r.start < addr + pmm.page_size and top > addr)
                 return error.MMIOOverlapsReservation;
+        }
+        if (options.graphics) {
+            for (graphics_mmio_pages) |addr| {
+                if (r.start < addr + pmm.page_size and top > addr) return error.MMIOOverlapsReservation;
+            }
         }
     }
     try map.addReserved(boot);

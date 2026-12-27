@@ -89,3 +89,7 @@ Además de los perfiles mínimo y de pruebas existe `nano-shell.elf`. La shell y
 
 ## Perfil IPC (hito 12, verificado)
 Dos ramas privadas desconectables, reanudación por frame completo/SP_EL0 y planificación round robin de dos contextos. Mensajes acotados, receive bloqueante con despertar por mensaje/cierre y grant fijo de una página (RW/NX para A, RO/NX para B). Reaper fuera de IRQ, revocación del grant al primer retiro. La shell sigue siendo secuencial. [Detalle](12-ipc.md). [CI #54](https://github.com/Dekeitt/nano-os/actions/runs/52130668242): IPC ReleaseSmall 57.912 B ELF / 80.220 B PT_LOAD, 13 marcos dinámicos (6 + 6 privados, 1 compartido); 7909/16101 libres antes y después, 7896/16088 durante. Debug 1.398.384 B / 289.420 B, 7858/16050 libres antes y después. Mailboxes 328 B, Slot 1936 B.
+
+
+## Perfil gráfico (hito 13, pendiente CI)
+Superficie XRGB8888 320×240 y primitivas puras, dirty rectangle, backend VirtIO GPU 2D MMIO moderno separado. EL1 posee los 75 marcos del framebuffer más uno de cola DMA; reset confirmado antes de scrub/reaper. Sin interfaz gráfica de usuario ni escritorio todavía; otros perfiles no mapean MMIO VirtIO. [Detalle](13-graficos.md).

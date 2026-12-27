@@ -32,6 +32,8 @@ Shell interactiva (hito 11, verificada): `zig build shell` inicia un perfil inde
 
 IPC experimental (hito 12, verificado): perfil independiente `nano-ipc.elf`, dos contextos EL0 privados, colas fijas, receive bloqueante, preempción por IRQ y grant de página compartida RW/R revocable. ReleaseSmall 57.912 B ELF / 80.220 B PT_LOAD; dos ramas privadas de 6 marcos cada una y grant de 1 marco (52 KiB en total), íntegramente recuperados. Mailboxes 328 B y dos slots de 1936 B cada uno, dentro de PT_LOAD. El perfil mínimo conserva tamaño exacto ReleaseSmall. [Hito 12](docs/12-ipc.md).
 
+Gráficos experimentales (hito 13, CI pendiente): perfil independiente `nano-gfx.elf`, rasterizador Zig XRGB8888, VirtIO GPU 2D MMIO, 320×240 y dirty rectangle. `zig build graphics` inicia la escena, n/q por serie actualizan/liberan; `zig build graphics-image` instala la imagen. [Hito 13](docs/13-graficos.md).
+
 Aún no hay asignaciones de heap multipágina, scheduler EL0 general con creación dinámica, integración IPC en la shell, ABI estable, sincronización general entre hilos, almacenamiento persistente ni escritorio. La RAM de la VM no representa la RAM mínima necesaria. El tiempo de arranque y la latencia todavía no se han medido.
 
 ## Objetivos de diseño
@@ -145,6 +147,7 @@ docs/                         Diseño, decisiones, hitos y bitácora
 - [Hito 10: VFS temporal](docs/10-vfs.md).
 - [Hito 11: shell EL0](docs/11-shell.md).
 - [Hito 12: IPC](docs/12-ipc.md).
+- [Hito 13: gráficos 2D](docs/13-graficos.md).
 - [Decisión ADR-010: RAM disk acotado](docs/adr/0010-vfs-ram.md).
 - [Hito 09: carga ELF64 y ciclo de vida de procesos](docs/09-procesos.md).
 - [Decisión ADR-009: proceso ELF único](docs/adr/0009-proceso-elf.md).

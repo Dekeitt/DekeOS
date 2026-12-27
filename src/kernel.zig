@@ -13,6 +13,7 @@ const sched_probe = @import("scheduler/probe.zig");
 const user_probe = @import("user/probe.zig");
 const process = @import("user/process.zig");
 const ipc = @import("ipc/runtime.zig");
+const graphics = @import("graphics/runtime.zig");
 
 var bss_probe: u64 = 0;
 
@@ -76,6 +77,8 @@ export fn kernel_main(exception_level: u64) callconv(.c) noreturn {
         uart.write("TIMER: IRQ count=");
         uart.writeDecimal(timer.ticks());
         uart.write("\nNANO_TIMER_OK\n");
+    } else if (options.graphics) {
+        graphics.run() catch |err| bootError(@errorName(err));
     } else if (options.ipc) {
         cpu.nano_mask_all();
         ipc.run() catch |err| bootError(@errorName(err));

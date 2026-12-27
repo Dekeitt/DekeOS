@@ -9,15 +9,15 @@ pub fn build(b: *std.Build) void {
     });
     const optimize = b.option(std.builtin.OptimizeMode, "optimize", "Modo de compilación (por defecto ReleaseSmall)") orelse .ReleaseSmall;
 
-    const kernel = makeKernel(b, target, optimize, false, false, false);
-    const probe_kernel = makeKernel(b, target, optimize, true, false, false);
+    const kernel = makeKernel(b, target, optimize, false, false, false, false);
+    const probe_kernel = makeKernel(b, target, optimize, true, false, false, false);
     // Compilar un ELF de usuario real, independiente del kernel.
     const app = makeApp(b, target);
     const embed = b.addSystemCommand(&.{ "python3", "tests/embed_elf.py" });
     embed.addArtifactArg(app);
     probe_kernel.root_module.addAssemblyFile(embed.addOutputFileArg("process_image.S"));
     b.installArtifact(kernel);
-    const shell_kernel = makeKernel(b, target, optimize, false, true, false);
+    const shell_kernel = makeKernel(b, target, optimize, false, true, false, false);
     for ([_]struct { name: []const u8, source: []const u8, symbol: []const u8 }{
         .{ .name = "shell", .source = "apps/shell/main.zig", .symbol = "nano_shell_image" },
         .{ .name = "demo", .source = "apps/demo/main.zig", .symbol = "nano_demo_image" },
@@ -29,7 +29,7 @@ pub fn build(b: *std.Build) void {
         embed_program.addArg(program.symbol);
         shell_kernel.root_module.addAssemblyFile(assembly);
     }
-    const ipc_kernel = makeKernel(b, target, optimize, false, false, true);
+    const ipc_kernel = makeKernel(b, target, optimize, false, false, true, false);
     const ipc_app = makeProgram(b, target, "ipc", "apps/ipc/main.zig", "apps/shell/linker.ld");
     const ipc_embed = b.addSystemCommand(&.{ "python3", "tests/embed_elf.py" });
     ipc_embed.addArtifactArg(ipc_app);
@@ -38,6 +38,18 @@ pub fn build(b: *std.Build) void {
     ipc_kernel.root_module.addAssemblyFile(ipc_assembly);
     const ipc_install = b.addInstallArtifact(ipc_kernel, .{});
     b.step("ipc-image", "Instalar el kernel de IPC experimental").dependOn(&ipc_install.step);
+    const gfx_kernel = makeKernel(b, target, optimize, false, false, false, true);
+    const gfx_install = b.addInstallArtifact(gfx_kernel, .{});
+    b.step("graphics-image", "Instalar el kernel gráfico de demostración").dependOn(&gfx_install.step);
+    const gfx_run = b.addSystemCommand(&.{
+        "qemu-system-aarch64", "-machine", "virt-8.2,virtualization=off,secure=off,gic-version=2",
+        "-cpu", "cortex-a53", "-smp", "1", "-m", "32M", "-nic", "none",
+        "-global", "virtio-mmio.force-legacy=false", "-device", "virtio-gpu-device",
+        "-monitor", "none", "-serial", "stdio", "-no-reboot", "-kernel",
+    });
+    gfx_run.addArtifactArg(gfx_kernel);
+    gfx_run.stdio = .inherit;
+    b.step("graphics", "Mostrar la escena original NanoOS con VirtIO GPU").dependOn(&gfx_run.step);
     const shell_install = b.addInstallArtifact(shell_kernel, .{});
     b.step("shell-image", "Instalar el kernel interactivo independiente").dependOn(&shell_install.step);
     const shell_run = b.addSystemCommand(&.{
@@ -70,7 +82,7 @@ pub fn build(b: *std.Build) void {
     b.step("check", "Validar el ELF AArch64 sin ejecutar QEMU").dependOn(&check.step);
 
     const unit = b.step("unit", "Pruebas nativas del DTB, PMM, MMU, heap, scheduler, protocolo EL0, syscalls, ELF y VFS");
-    for ([_][]const u8{ "src/memory/fdt.zig", "src/memory/pmm.zig", "src/memory/paging.zig", "src/memory/heap.zig", "src/scheduler/table.zig", "src/user/protocol.zig", "src/test_vfs.zig", "src/user/elf.zig", "apps/shell/line.zig", "src/ipc/mailbox.zig" }) |source| {
+    for ([_][]const u8{ "src/memory/fdt.zig", "src/memory/pmm.zig", "src/memory/paging.zig", "src/memory/heap.zig", "src/scheduler/table.zig", "src/user/protocol.zig", "src/test_vfs.zig", "src/user/elf.zig", "apps/shell/line.zig", "src/ipc/mailbox.zig", "src/graphics/raster.zig" }) |source| {
         const tests = b.addTest(.{ .root_module = b.createModule(.{
             .root_source_file = b.path(source),
             .target = b.graph.host,
@@ -93,7 +105,14 @@ pub fn build(b: *std.Build) void {
     shell_check.addArtifactArg(shell_kernel);
     const ipc_check = b.addSystemCommand(&.{ "python3", "tests/check_elf.py" });
     ipc_check.addArtifactArg(ipc_kernel);
+    const gfx_check = b.addSystemCommand(&.{ "python3", "tests/check_elf.py" });
+    gfx_check.addArtifactArg(gfx_kernel);
     for ([_][]const u8{ "32", "64" }) |memory| {
+        const gfx_smoke = b.addSystemCommand(&.{ "python3", "tests/gfx_smoke.py" });
+        gfx_smoke.addArtifactArg(gfx_kernel);
+        gfx_smoke.addArg(memory);
+        gfx_smoke.step.dependOn(&gfx_check.step);
+        test_step.dependOn(&gfx_smoke.step);
         const ipc_smoke = b.addSystemCommand(&.{ "python3", "tests/ipc_smoke.py" });
         ipc_smoke.addArtifactArg(ipc_kernel);
         ipc_smoke.addArg(memory);
@@ -112,7 +131,7 @@ pub fn build(b: *std.Build) void {
     }
 }
 
-fn makeKernel(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, probes: bool, shell: bool, ipc: bool) *std.Build.Step.Compile {
+fn makeKernel(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, probes: bool, shell: bool, ipc: bool, graphics: bool) *std.Build.Step.Compile {
     const module = b.createModule(.{
         .root_source_file = b.path("src/kernel.zig"),
         .target = target,
@@ -127,6 +146,7 @@ fn makeKernel(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
     options.addOption(bool, "probes", probes);
     options.addOption(bool, "shell", shell);
     options.addOption(bool, "ipc", ipc);
+    options.addOption(bool, "graphics", graphics);
     module.addOptions("boot_options", options);
     module.addAssemblyFile(b.path("src/arch/aarch64/boot.S"));
     module.addAssemblyFile(b.path("src/arch/aarch64/cpu.S"));
@@ -137,7 +157,7 @@ fn makeKernel(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
     if (probes or shell or ipc) module.addAssemblyFile(b.path("src/arch/aarch64/user_probe.S"));
 
     const kernel = b.addExecutable(.{
-        .name = if (probes) "nano-probe.elf" else if (shell) "nano-shell.elf" else if (ipc) "nano-ipc.elf" else "nano.elf",
+        .name = if (probes) "nano-probe.elf" else if (shell) "nano-shell.elf" else if (ipc) "nano-ipc.elf" else if (graphics) "nano-gfx.elf" else "nano.elf",
         .root_module = module,
         .linkage = .static,
     });
