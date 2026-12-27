@@ -2,7 +2,7 @@
 
 ## Objetivo y estado
 
-Primera interacción humana con NanoOS, sin aumentar las dependencias del kernel mínimo. Código implementado, pendiente de verificar con Zig 0.15.2 y QEMU en CI. Las imágenes de usuario son ELF estáticos y originales, construidos en ReleaseSmall incluso si el kernel se compila en Debug.
+Primera interacción humana con NanoOS, sin aumentar las dependencias del kernel mínimo. Verificado con Zig 0.15.2 y QEMU en [CI #49](https://github.com/Dekeitt/nano-os/actions/runs/52129172128), ReleaseSmall y Debug, 32/64 MiB. Las imágenes de usuario son ELF estáticos y originales, construidos en ReleaseSmall incluso si el kernel se compila en Debug.
 
 | Perfil | Comando | Contenido |
 |---|---|---|
@@ -70,7 +70,21 @@ El catálogo es distinto del VFS; `ls` no muestra demo. Sin carga de ejecutables
 
 ## Pruebas y coste
 
-`zig build test` añade tres tests nativos del editor/parser y dos del despacho con disco real/backend simulado; las nuevas pruebas seriales ejecutan help, ls con backspace, cat válido e inválido, argumentos erróneos, desconocido, overflow, sysinfo, run inválido, dos demos y exit. Comprueban cinco contextos secuenciales, status 7, contabilidad PMM exacta, un FD cerrado por demo, IRQ y cero handles restantes. ReleaseSmall y Debug, 32/64 MiB. Se conservan las pruebas anteriores. Las 32 pruebas Python previas pasan localmente; no hay Zig/QEMU instalados localmente. Resultados y tamaño por confirmar en Actions.
+`zig build test` añade tres tests nativos del editor/parser y dos del despacho con disco real/backend simulado; las nuevas pruebas seriales ejecutan help, ls con backspace, cat válido e inválido, argumentos erróneos, desconocido, overflow, sysinfo, run inválido, dos demos y exit. Comprueban cinco contextos secuenciales, status 7, contabilidad PMM exacta, un FD cerrado por demo, IRQ y cero handles restantes. ReleaseSmall y Debug, 32/64 MiB. Se conservan las pruebas anteriores. Las 32 pruebas Python previas pasan localmente; no hay Zig/QEMU instalados localmente. CI #49: 32 Python, 47/47 tests Zig y 40/40 pasos por modo, 10 arranques QEMU en conjunto (seis anteriores y cuatro interactivos).
+
+| Perfil | ELF ReleaseSmall | PT_LOAD ReleaseSmall | ELF Debug | PT_LOAD Debug |
+|---|---:|---:|---:|---:|
+| Mínimo | 25.120 B | 40.860 B | 1.242.720 B | 193.876 B |
+| Probe | 82.712 B | 102.468 B | 1.491.184 B | 335.436 B |
+| Shell | 66.120 B | 83.400 B | 1.387.328 B | 283.244 B |
+
+| Shell: marcos PMM libres | ReleaseSmall 32 MiB | ReleaseSmall 64 MiB | Debug 32 MiB | Debug 64 MiB |
+|---|---:|---:|---:|---:|
+| Antes/después | 7908 | 16100 | 7859 | 16051 |
+| Shell activa (7 marcos) | 7901 | 16093 | 7852 | 16044 |
+| Demo activa (6 marcos) | 7902 | 16094 | 7853 | 16045 |
+
+En cada sesión: tres shell y dos demo, cinco reapers, dos exit 7 y exit 0 final. Se recuperan 28 KiB de marcos por shell y 24 KiB por demo, sin coexistencia; los dos FD intencionalmente abiertos por demo se cierran y quedan cero handles. El perfil mínimo ReleaseSmall no crece respecto al hito 10; el perfil interactivo ocupa 42.540 B adicionales de PT_LOAD frente al mínimo, incluida la imagen embebida de ambos programas. No se ha medido latencia. La CI ejecuta QEMU directamente desde el ELF, no una sesión humana de terminal ni el paso de instalación shell-image.
 
 ## Límites
 Una CPU, un contexto EL0 activo, VFS temporal con cuatro nodos, sin ejecución desde disco, sin aislamiento multiusuario, sin SMP ni hardware real. No se ha medido latencia de medio físico ni consumo energético. Se propone abordar IPC y bloqueo/eventos en el próximo hito.

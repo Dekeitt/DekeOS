@@ -1,7 +1,7 @@
 # ADR-011 — Shell EL0 opcional y ejecución secuencial
 
 ## Estado
-Aceptada experimentalmente; verificación CI pendiente.
+Aceptada experimentalmente; verificada en [CI #49](https://github.com/Dekeitt/nano-os/actions/runs/52129172128).
 
 ## Decisión
 - Perfil operativo separado `nano-shell.elf`, no convertir los probes en servicios del sistema ni ampliar el perfil mínimo por defecto.

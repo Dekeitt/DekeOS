@@ -6,7 +6,7 @@ Inspirado en la filosofía educativa de Nand2Tetris y la sencillez de KolibriOS,
 
 ## Estado
 
-**Hitos 01–10 verificados.** [CI #45](https://github.com/Dekeitt/nano-os/actions/runs/52127796555) pasa 32 pruebas Python, 42 Zig y seis arranques QEMU. Kernel AArch64 Zig 0.15.2: PMM, MMU EL1, cachés, protección, heap, reloj con IRQ, multitarea preventiva EL1, EL0, SVC, ELF64 estático y VFS temporal. Los cuatro probes conservan hitos anteriores y ejecutan el ELF seis veces: dos exit 23, cuatro abortos, ocho rollback de reservas, dos ELF rechazados, recuperación de ocho marcos por ejecución y ocho descriptores cerrados en total; quedan cuatro archivos en RAM y cero handles. Consulta [Actions](../../actions) y [bitácora](docs/bitacora.md).
+**Hitos 01–11 verificados.** [CI #49](https://github.com/Dekeitt/nano-os/actions/runs/52129172128) pasa 32 pruebas Python, 47 Zig, 40/40 pasos en ambos modos y diez arranques QEMU. Kernel AArch64 Zig 0.15.2: PMM, MMU EL1, cachés, protección, heap, reloj con IRQ, multitarea preventiva EL1, EL0, SVC, ELF64 estático y VFS temporal. Los cuatro probes conservan hitos anteriores y ejecutan el ELF seis veces: dos exit 23, cuatro abortos, ocho rollback de reservas, dos ELF rechazados, recuperación de ocho marcos por ejecución y ocho descriptores cerrados en total; quedan cuatro archivos en RAM y cero handles. Consulta [Actions](../../actions) y [bitácora](docs/bitacora.md).
 
 | Medición (ReleaseSmall) | Hito 01 | Hito 02 | Hito 03 | Hito 04 normal | Hito 05 normal | Hito 06 normal | Hito 07 normal (CI #32) | Hito 08 normal (CI #36) | Hito 09 normal (CI #41) | Hito 10 normal (CI #45) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -28,7 +28,7 @@ Cargador ELF64 y ciclo de vida de un único proceso activo: se crea un ELF Zig i
 
 VFS temporal: raíz plana, 4 nodos × 512 B, 4 descriptores por proceso; open/close/read y write a FD archivo. Copia de usuario transaccional (RW en destino, validar todas las hojas antes de copiar), cierre automático al salir o abortar, datos conservados en RAM entre procesos. Almacén 2192 B y tabla 24 B por proceso; sin asignación PMM adicional para el almacén, sin disco persistente. Normal ReleaseSmall 25.120 B / 40.860 B sin cambios; probe 82.712 B / 102.276 B. Los ocho marcos dinámicos del ELF se recuperan. [Hito 10](docs/10-vfs.md).
 
-Shell interactiva (hito 11, verificación pendiente): `zig build shell` inicia un perfil independiente con shell EL0, editor de 96 bytes, help/ls/cat/sysinfo/run demo/exit, VFS persistente solo en RAM y reemplazo secuencial de procesos. La imagen se instala con `zig build shell-image`. El perfil normal conserva su función mínima. [Hito 11](docs/11-shell.md).
+Shell interactiva (hito 11, verificada): `zig build shell` inicia un perfil independiente con shell EL0, editor de 96 bytes, help/ls/cat/sysinfo/run demo/exit, VFS persistente solo en RAM y reemplazo secuencial de procesos. La imagen se instala con `zig build shell-image`. El perfil normal ReleaseSmall conserva 25.120 B ELF / 40.860 B PT_LOAD. El perfil shell tiene 66.120 B ELF / 83.400 B PT_LOAD; usa siete marcos para shell o seis para demo, recuperados exactamente en las cuatro sesiones QEMU. [Hito 11](docs/11-shell.md).
 
 Aún no hay asignaciones de heap multipágina, múltiples espacios de usuario simultáneos, ABI estable, scheduler EL0, sincronización entre hilos, almacenamiento persistente ni escritorio. La RAM de la VM no representa la RAM mínima necesaria. El tiempo de arranque y la latencia todavía no se han medido.
 
@@ -67,6 +67,8 @@ El ejecutable normal se instala en `zig-out/bin/nano.elf`; el build también ins
 ```sh
 zig build test --summary all
 ```
+
+Para interactuar por terminal serie, `zig build shell`; para instalar la imagen interactiva sin arrancar, `zig build shell-image`. La CI prueba directamente la imagen con una sesión serie automatizada, no la entrada de una terminal humana ni el paso de instalación.
 
 El build genera un ELF separado de pruebas, `nano-probe.elf`, con BRK/ERET, agotamiento y recuperación del PMM, prueba de alias, dos Data Abort esperados, pruebas de heap (incluido agotamiento), preempción de dos hilos mediante al menos seis IRQ reales y ejecución controlada en EL0 con siete abortos, una IRQ de usuario, prueba SVC pública con otra IRQ EL0, carga ELF64 (dos exec/exit y cuatro abortos de proceso) y una IRQ posterior al regreso y retirada. Véanse [Hito 04](docs/04-memoria-virtual.md), [Hito 05](docs/05-heap.md), [Hito 06](docs/06-multitarea.md) y [Hito 07](docs/07-modo-usuario.md) para salida y mediciones verificadas. En el arranque normal no se crean hilos de prueba ni ventana EL0.
 
