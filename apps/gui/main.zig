@@ -165,7 +165,7 @@ fn render(s:*State) void {
         p.text(r.x+8,r.y+5,titles[id],2,if(s.focus==id and s.alive[id]) 0x102032 else 0xf3f6fa,r.w-16);
         p.box(r.x+8,r.y+65,r.w-16,1,0x33465a);
         for(s.views[id].text,0..) |row,index| {
-            p.text(r.x+8,r.y+32+@as(i32,@intCast(index))* (if(index==2) @as(i32,20) else 18),&row,1,if(index==2) 0x9caec2 else 0xf3f6fa,r.w-16);
+            p.text(r.x+8,r.y+32+@as(i32,@intCast(index)) * (if(index==2) @as(i32,20) else 18),&row,1,if(index==2) 0x9caec2 else 0xf3f6fa,r.w-16);
         }
     }
     p.box(s.x,s.y,2,10,0xf3f6fa);

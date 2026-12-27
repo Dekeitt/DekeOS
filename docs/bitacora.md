@@ -232,3 +232,6 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
   Zig/QEMU pendientes en CI.
 - ADR 0015, no segundo framebuffer, sin grants, apps/desktop separados;
   sin Unicode, apps dinámicas, disco ni hardware real.
+- CI #67: 65/65 pruebas Zig nativas aprobadas y perfiles anteriores
+  ReleaseSmall arrancan; compilación del compositor falla por espacio
+  asimétrico alrededor de '*'. Corrección sintáctica, repetir CI.
