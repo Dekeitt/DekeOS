@@ -359,3 +359,8 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
 - CI #82: 75/75 tests Zig; regresiones de escritura 32 MiB en perfil persistente y almacenamiento sin IRQ. Se añade plazo físico de Block.request y diagnóstico; sin relajar oráculos ni eliminar fail-stop. Pendiente nueva CI.
 - CI #83: compilación, 39 Python, 75/75 Zig y 120/120 pasos Small/Debug; benchmark H17a y 8 MiB correctos. Benchmark H18 abortó al esperar marcador serie `INPUT: poll` con LF en vez de aceptar CRLF. Se corrige el oráculo, sin tocar el kernel.
 - CI #84 success: 39 Python, 75/75 Zig, 120/120 paso por modo, 68 smoke + 42 H17a + 10 A/B entrada. En 32 MiB Small QMP→frame teclado 64,435→3,254 ms, ratón 46,423→2,999 ms; 1531→1215 sondeos en las cinco combinaciones, 219 ticks sin sondeo. 104 páginas recuperadas en 8/32/64 MiB; 119.408 B ELF. [Muestras y límites](18-input-irq.md).
+
+## H19 — Daño gráfico acotado (en verificación)
+
+- Daño de glifos/cabeceras y dos regiones disjuntas, un flush, un framebuffer. A/B instrumentado, pruebas exactas y conteo de páginas.
+- 40/40 Python local. Zig/QEMU pendientes CI.

@@ -180,13 +180,23 @@ pub const Gpu = struct {
         try self.submit(Attach{ .h = self.header(0x106), .resource = resource, .entries = 1, .addr = backing, .length = length }, 0x1100, 24);
         try self.submit(Scanout{ .h = self.header(0x103), .r = .{ .x = 0, .y = 0, .width = width, .height = height }, .resource = resource }, 0x1100, 24);
     }
-    pub fn present(self: *Gpu, r: raster.Region) !void {
+    fn checkedRect(self: *const Gpu, r: raster.Region) !Rect {
         if (r.w == 0 or r.h == 0 or r.x >= self.width or r.y >= self.height or
             r.w > self.width - r.x or r.h > self.height - r.y) return error.GpuDirtyBounds;
-        const rectangle: Rect = .{ .x = r.x, .y = r.y, .width = r.w, .height = r.h };
+        return .{ .x = r.x, .y = r.y, .width = r.w, .height = r.h };
+    }
+    pub fn transfer(self: *Gpu, r: raster.Region) !void {
+        const rectangle = try self.checkedRect(r);
         const offset = (@as(u64, r.y) * self.width + r.x) * 4;
         try self.submit(Transfer{ .h = self.header(0x105), .r = rectangle, .offset = offset, .resource = resource }, 0x1100, 24);
+    }
+    pub fn flush(self: *Gpu, r: raster.Region) !void {
+        const rectangle = try self.checkedRect(r);
         try self.submit(Flush{ .h = self.header(0x104), .r = rectangle, .resource = resource }, 0x1100, 24);
+    }
+    pub fn present(self: *Gpu, r: raster.Region) !void {
+        try self.transfer(r);
+        try self.flush(r);
     }
     pub fn close(self: *Gpu) !void {
         try self.submit(Scanout{ .h = self.header(0x103), .r = .{ .x = 0, .y = 0, .width = 0, .height = 0 }, .resource = 0 }, 0x1100, 24);

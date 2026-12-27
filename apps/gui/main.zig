@@ -2,25 +2,13 @@
 const std = @import("std");
 const protocol = @import("protocol.zig");
 const font = @import("font.zig");
+const optimized = @import("gui_options").gpu_optimized;
+const damage = @import("damage");
 extern fn nano_call(u64,u64,u64,u64) i64;
 var marker: u64 = 0x4e414e4f;
 const W = 320;
 const H = 240;
-const Rect = struct {
-    x: i32,y: i32,w: i32,h: i32,
-    fn intersect(a: Rect,b: Rect) ?Rect {
-        const x = @max(a.x,b.x);
-        const y = @max(a.y,b.y);
-        const w = @min(a.x+a.w,b.x+b.w)-x;
-        const h = @min(a.y+a.h,b.y+b.h)-y;
-        return if (w>0 and h>0) .{.x=x,.y=y,.w=w,.h=h} else null;
-    }
-    fn unite(a: Rect,b: Rect) Rect {
-        const x = @min(a.x,b.x);
-        const y = @min(a.y,b.y);
-        return .{.x=x,.y=y,.w=@max(a.x+a.w,b.x+b.w)-x,.h=@max(a.y+a.h,b.y+b.h)-y};
-    }
-};
+const Rect = damage.Rect;
 const screen = Rect{.x=0,.y=0,.w=W,.h=H};
 const panels = [_]Rect{
     .{.x=8,.y=32,.w=180,.h=100},
@@ -42,19 +30,23 @@ const State = struct {
     alive: [3]bool = .{true,true,true},
     focus: usize = 0,
     x:i32=4,y:i32=26,dx:i64=0,dy:i64=0,
-    dirty:?Rect=screen,
+    dirty:damage.Damage=.{.rects=.{screen,undefined},.count=1},
     fn mark(s:*State,rect:Rect) void {
         const r = rect.intersect(screen) orelse return;
-        s.dirty = if(s.dirty) |old| old.unite(r) else r;
+        s.dirty.add(r,optimized);
     }
     fn cursor(s:*const State) Rect {
         return .{.x=s.x,.y=s.y,.w=8,.h=10};
     }
+    fn markTitle(s:*State,id:usize) void {
+        const r=panels[id];
+        s.mark(if(optimized) .{.x=r.x+1,.y=r.y+1,.w=r.w-2,.h=22} else r);
+    }
     fn focusTo(s:*State,id:usize) void {
         if(id==s.focus or !s.alive[id]) return;
-        s.mark(panels[s.focus]);
+        s.markTitle(s.focus);
         s.focus=id;
-        s.mark(panels[id]);
+        s.markTitle(id);
     }
     fn lost(s:*State,id:usize) void {
         s.alive[id]=false;
@@ -74,8 +66,14 @@ const State = struct {
             return;
         }
         if(!std.mem.eql(u8,std.mem.asBytes(&v),std.mem.asBytes(&s.views[id]))) {
+            if(optimized) {
+                const panel=panels[id];
+                for(s.views[id].text,v.text,0..) |old,new,row| {
+                    const y=panel.y+32+@as(i32,@intCast(row))*(if(row==2) @as(i32,20) else 18);
+                    if(damage.textDiff(&old,&new,panel.x+8,y,panel.w-16)) |r| s.mark(r);
+                }
+            } else s.mark(panels[id]);
             s.views[id]=v;
-            s.mark(panels[id]);
         }
     }
     fn sendKey(s:*State,key:u16) void {
@@ -95,10 +93,12 @@ const State = struct {
             if(code==0) s.dx=std.math.clamp(s.dx+value,-4096,4096);
             if(code==1) s.dy=std.math.clamp(s.dy+value,-4096,4096);
         } else if(kind==0 and code==0 and (s.dx!=0 or s.dy!=0)) {
-            s.mark(s.cursor());
-            s.x=@intCast(std.math.clamp(@as(i64,s.x)+s.dx,0,W-1));
-            s.y=@intCast(std.math.clamp(@as(i64,s.y)+s.dy,0,H-1));
+            const nx:i32=@intCast(std.math.clamp(@as(i64,s.x)+s.dx,0,W-1));
+            const ny:i32=@intCast(std.math.clamp(@as(i64,s.y)+s.dy,0,H-1));
             s.dx=0;s.dy=0;
+            if(optimized and nx==s.x and ny==s.y) return;
+            s.mark(s.cursor());
+            s.x=nx;s.y=ny;
             s.mark(s.cursor());
         } else if(kind==1 and value==1) {
             if(code==272) {
@@ -137,9 +137,14 @@ const Painter = struct {
         p.count+=1;p.area+=area;
     }
     fn text(p:*Painter,x:i32,y:i32,chars:[]const u8,scale:i32,color:u32,width:i32) void {
+        if(optimized and (y+7*scale<=p.dirty.y or y>=p.dirty.y+p.dirty.h)) return;
         for(chars,0..) |c,i| {
             const px=x+@as(i32,@intCast(i))*6*scale;
             if(px+5*scale>x+width) break;
+            if(optimized) {
+                if(px>=p.dirty.x+p.dirty.w) break;
+                if(px+5*scale<=p.dirty.x) continue;
+            }
             for(font.glyph(c),0..) |bits,row| {
                 var col:usize=0;
                 while(col<5) {
@@ -151,8 +156,7 @@ const Painter = struct {
         }
     }
 };
-fn render(s:*State) void {
-    const dirty=s.dirty orelse return;
+fn paint(s:*const State,dirty:Rect) void {
     var p=Painter{.dirty=dirty};
     p.box(0,0,W,H,0x0b1725);
     p.box(0,0,W,24,0x203248);
@@ -172,8 +176,12 @@ fn render(s:*State) void {
     p.box(s.x+2,s.y+2,2,6,0xf3f6fa);
     p.box(s.x+4,s.y+4,4,2,0xf3f6fa);
     p.flush();
+}
+fn render(s:*State) void {
+    if(s.dirty.count==0) return;
+    for(s.dirty.regions()) |r| paint(s,r);
     if(nano_call(11,0,0,0)<=0) exit(4);
-    s.dirty=null;
+    s.dirty.clear();
 }
 export fn _start() callconv(.c) noreturn {
     if(@as(*volatile u64,&marker).*!=0x4e414e4f) exit(1);

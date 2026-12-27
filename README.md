@@ -56,6 +56,8 @@ Aún no hay asignaciones de heap multipágina, scheduler EL0 general con creaci�
 
 Entrada IRQ (H18, verificado): `-Dinput-irq=false` conserva el sondeo de referencia del perfil persistente; `-Dinput-benchmark=true` activa marcas de latencia. Ver [hito 18](docs/18-input-irq.md): en 32 MiB Small, QMP→frame teclado 64,435→3,254 ms; ratón 46,423→2,999 ms.
 
+Daño gráfico preciso (H19, pendiente CI): `-Dgpu-optimized=false` conserva la unión de referencia y `-Dgpu-benchmark=true` registra raster y transferencias. [Diseño y prueba](docs/19-gpu-damage.md).
+
 ## Objetivos de diseño
 
 | Decisión | NanoOS |

@@ -136,7 +136,8 @@ def session(kernel,memory,image,mode):
                             match=until(rb"APPS: frame="+str(n).encode()+rb" rect=(\d+),(\d+),(\d+),(\d+) bytes=(\d+)\r?\n")
                             x,y,w,h,transferred=map(int,match.groups())
                             assert 0<=x<WIDTH and 0<=y<HEIGHT and 0<w<=WIDTH-x and 0<h<=HEIGHT-y
-                            assert transferred==4*w*h
+                            assert 0<transferred<=4*w*h and transferred%4==0
+                            if n==1: assert transferred==4*WIDTH*HEIGHT
                             path=str(Path(work)/f"frame{n}.ppm")
                             for _ in range(10):
                                 execute("screendump",{"filename":path})
@@ -164,6 +165,7 @@ def session(kernel,memory,image,mode):
                 restored=until(rb"APPS: restored=(\d+)")
                 summary=until(rb"APPS: private_restored=(\d+) messages=(\d+) blocked=(\d+) switches=(\d+) preemptions=(\d+) denied=(\d+) bad_ptr=(\d+) faults=(\d+) files=(\d+)")
                 assert int(gpu[1])+1==int(start[1]) and int(restored[1])==int(gpu[1])
+                assert int(private[1])==25
                 assert int(private[3])+int(private[1])+78==int(gpu[1])
                 assert int(summary[1])==int(private[3])+int(private[1])
                 # En IRQ el trabajo puede terminar antes del próximo tick; no
