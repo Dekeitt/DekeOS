@@ -113,3 +113,6 @@ NANO_TIMER_OK
 ~~~
 
 SPSR low bits=0x340 confirman EL0t con IRQ habilitada; 0x6 alto representa NZCV de la prueba. En las cuatro ejecuciones se comprueban los 7 abortos, SVC, IRQ EL0, retorno EL1, datos propios y retiro de tres hojas y cuatro marcos. Los seis cambios del scheduler EL1 y pruebas previas siguen verdes. No se afirma todavía aislamiento entre procesos, ABI de aplicaciones, seguridad de producción ni latencia medida/hardware físico. Véase [ADR-007](adr/0007-ventana-el0.md).
+
+
+**Continuación:** [Hito 08 — ABI experimental SVC](08-syscalls.md). Conserva esta prueba privada y añade un segundo programa público en la misma página.

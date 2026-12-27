@@ -6,13 +6,13 @@ Inspirado en la filosofía educativa de Nand2Tetris y la sencillez de KolibriOS,
 
 ## Estado
 
-**Hitos 01–07 verificados.** [CI #32](https://github.com/Dekeitt/nano-os/actions/runs/52090730614) pasa 25 pruebas Python, 23 Zig y seis arranques QEMU. El kernel arranca en QEMU virt-8.2 con Zig 0.15.2; tiene PMM, MMU de EL1, cachés habilitadas, permisos de páginas, heap del kernel, reloj con IRQ, multitarea preventiva EL1 y ejecución controlada en EL0. Las pruebas incluyen traducción no identidad y dos Data Abort de protección recuperables, agotamiento del heap, dos hilos CPU-bound sometidos a preempción real, siete abortos esperados de protección EL0, una IRQ real desde usuario y recuperación exacta de páginas. Consulta [Actions](../../actions) y [bitácora](docs/bitacora.md).
+**Hitos 01–08 verificados.** [CI #36](https://github.com/Dekeitt/nano-os/actions/runs/52093087795) pasa 28 pruebas Python, 29 Zig y seis arranques QEMU. El kernel arranca en QEMU virt-8.2 con Zig 0.15.2; tiene PMM, MMU de EL1, cachés habilitadas, permisos de páginas, heap del kernel, reloj con IRQ, multitarea preventiva EL1, ejecución controlada en EL0 y ABI experimental SVC. En cada probe se verifican siete abortos esperados de protección EL0, dos IRQ de usuario, 29 SVC públicas (8 retornos correctos, 20 errores esperados, exit 42), 55 bytes exactos y recuperación de cuatro marcos. Consulta [Actions](../../actions) y [bitácora](docs/bitacora.md).
 
-| Medición (ReleaseSmall) | Hito 01 | Hito 02 | Hito 03 | Hito 04 normal | Hito 05 normal | Hito 06 normal | Hito 07 normal (CI #32) |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Archivo ELF | 8.744 B | 16.888 B | 25.096 B | 25.104 B | 25.104 B | 25.120 B | 25.120 B |
-| Suma memoria PT_LOAD, incluida pila | 16.897 B | 23.587 B | 36.164 B | 38.832 B | 39.024 B | 40.416 B | 40.692 B |
-| RAM configurada en la VM | 32 MiB | 32 MiB | 32/64 MiB | 32/64 MiB en pruebas; 32 MiB normal | 32/64 MiB en pruebas; 32 MiB normal | 32/64 MiB en pruebas; 32 MiB normal | 32/64 MiB en pruebas; 32 MiB normal |
+| Medición (ReleaseSmall) | Hito 01 | Hito 02 | Hito 03 | Hito 04 normal | Hito 05 normal | Hito 06 normal | Hito 07 normal (CI #32) | Hito 08 normal (CI #36) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Archivo ELF | 8.744 B | 16.888 B | 25.096 B | 25.104 B | 25.104 B | 25.120 B | 25.120 B | 25.120 B |
+| Suma memoria PT_LOAD, incluida pila | 16.897 B | 23.587 B | 36.164 B | 38.832 B | 39.024 B | 40.416 B | 40.692 B | 40.692 B |
+| RAM configurada en la VM | 32 MiB | 32 MiB | 32/64 MiB | 32/64 MiB en pruebas; 32 MiB normal | 32/64 MiB en pruebas; 32 MiB normal | 32/64 MiB en pruebas; 32 MiB normal | 32/64 MiB en pruebas; 32 MiB normal | 32/64 MiB en pruebas; 32 MiB normal |
 
 El arranque normal usa seis páginas PMM de tablas (24 KiB); el ELF de pruebas usa ocho (32 KiB) y un marco de prueba adicional (4 KiB). El DTB de 1 MiB continúa reservado pero sin traducción. Los bitmaps ocupan 4096 bytes estáticos de BSS. La tabla de vectores ocupa 2048 bytes y cada excepción reserva un frame de 816 bytes. El temporizador funciona a 10 Hz nominales.
 
@@ -20,9 +20,11 @@ El heap reserva páginas de forma perezosa: 0 marcos iniciales, cabecera de 80 B
 
 Scheduler round robin uniprocesador: tabla fija de tres entradas, un hilo boot y hasta dos trabajadores de EL1, pila contigua de dos marcos (8 KiB) por trabajador. Se restauran frames por dirección tras finalizar EOI del GIC, sin asignar memoria en IRQ. Normal: un único hilo boot, 0 páginas dinámicas de pila. Probe: dos hilos, seis cambios, dos quanta por trabajador, contabilidad de las cuatro páginas restaurada; después se ejecuta la prueba EL0.
 
-EL0: rama temporal L1[3] con código RO/X, datos y pila RW/NX; tres hojas, huecos inválidos, cuatro marcos dinámicos (2 tablas + 2 datos), todos recuperados después de TLBI. Siete abortos reales desde EL0, IRQ del reloj en EL0, regreso controlado a EL1 y otra IRQ posterior. Solo el probe contiene el programa original y el protocolo SVC privado; el normal no asigna la ventana.
+EL0: rama temporal L1[3] con código RO/X, datos y pila RW/NX; tres hojas, huecos inválidos, cuatro marcos dinámicos (2 tablas + 2 datos), todos recuperados después de TLBI. Siete abortos reales desde EL0, IRQ del reloj en EL0, regreso controlado a EL1 y otra IRQ posterior. Solo el probe contiene ambos programas originales, el protocolo SVC privado y la ruta SVC experimental probada; el normal no asigna la ventana.
 
-Aún no hay asignaciones de heap multipágina, múltiples espacios de usuario, ABI pública, procesos, sincronización entre hilos, almacenamiento persistente ni escritorio. La RAM de la VM no representa la RAM mínima necesaria. El tiempo de arranque y la latencia todavía no se han medido.
+ABI experimental v1: SVC #0, info/write/exit, validación de rangos completos y traducciones EL0, copia acotada a 256 B, UART cruda con progreso parcial/EAGAIN y salida controlada. Segundo programa EL0 en el probe y plataforma uniprocesador; no cambia el protocolo privado anterior. Probe ReleaseSmall: 54.024 B ELF, 67.028 B PT_LOAD; 7909/16101 páginas libres con 32/64 MiB, antes y después del contexto. Normal: 25.120 B ELF / 40.692 B PT_LOAD, sin crecimiento frente al hito 07 (no incluye las rutas sin referencias). Resultados: [hito 08](docs/08-syscalls.md).
+
+Aún no hay asignaciones de heap multipágina, múltiples espacios de usuario, ABI estable, procesos, sincronización entre hilos, almacenamiento persistente ni escritorio. La RAM de la VM no representa la RAM mínima necesaria. El tiempo de arranque y la latencia todavía no se han medido.
 
 ## Objetivos de diseño
 
@@ -60,7 +62,7 @@ El ejecutable normal se instala en `zig-out/bin/nano.elf`. Activa la MMU y el re
 zig build test --summary all
 ```
 
-El build genera un ELF separado de pruebas, `nano-probe.elf`, con BRK/ERET, agotamiento y recuperación del PMM, prueba de alias, dos Data Abort esperados, pruebas de heap (incluido agotamiento), preempción de dos hilos mediante al menos seis IRQ reales y ejecución controlada en EL0 con siete abortos, una IRQ de usuario y una posterior al regreso y retirada. Véanse [Hito 04](docs/04-memoria-virtual.md), [Hito 05](docs/05-heap.md), [Hito 06](docs/06-multitarea.md) y [Hito 07](docs/07-modo-usuario.md) para salida y mediciones verificadas. En el arranque normal no se crean hilos de prueba ni ventana EL0.
+El build genera un ELF separado de pruebas, `nano-probe.elf`, con BRK/ERET, agotamiento y recuperación del PMM, prueba de alias, dos Data Abort esperados, pruebas de heap (incluido agotamiento), preempción de dos hilos mediante al menos seis IRQ reales y ejecución controlada en EL0 con siete abortos, una IRQ de usuario, prueba SVC pública con otra IRQ EL0 y una posterior al regreso y retirada. Véanse [Hito 04](docs/04-memoria-virtual.md), [Hito 05](docs/05-heap.md), [Hito 06](docs/06-multitarea.md) y [Hito 07](docs/07-modo-usuario.md) para salida y mediciones verificadas. En el arranque normal no se crean hilos de prueba ni ventana EL0.
 
 QEMU sigue ejecutándose en espera; utiliza Ctrl+C para terminar. Si quieres comparar con una compilación de depuración:
 
@@ -69,7 +71,7 @@ zig build -Doptimize=Debug
 zig build test -Doptimize=Debug
 ```
 
-`zig build test` ejecuta pruebas nativas DTB/PMM/paging/heap/scheduler/protocolo EL0, valida ambos ELF, arranca el normal con 32 MiB y el de pruebas con 32 y 64 MiB. GitHub Actions repite en ReleaseSmall y Debug. Para probar únicamente los módulos Zig nativos, usa `zig build unit`.
+`zig build test` ejecuta pruebas nativas DTB/PMM/paging/heap/scheduler/protocolo EL0/ABI/plan de buffers, valida ambos ELF, arranca el normal con 32 MiB y el de pruebas con 32 y 64 MiB. GitHub Actions repite en ReleaseSmall y Debug. Para probar únicamente los módulos Zig nativos, usa `zig build unit`.
 
 ## Estructura inicial
 
@@ -99,6 +101,9 @@ src/
   scheduler/probe.zig        Prueba de preempción y recuperación
   user/protocol.zig          Validador puro de abortos/SVC privado
   user/probe.zig             Mapeo, ejecución EL0, IRQ y recuperación
+  syscall/abi.zig           Dispatcher puro y errores experimentales
+  syscall/range.zig         Plan acotado de hojas usuario
+  syscall/kernel.zig        Validación MMU y backend de syscalls
   drivers/pl011.zig           Consola serie MMIO
   drivers/gicv2.zig           Controlador de IRQ
   drivers/generic_timer.zig    Reloj de EL1
@@ -120,6 +125,8 @@ docs/                         Diseño, decisiones, hitos y bitácora
 - [Hito 05: heap del kernel](docs/05-heap.md).
 - [Hito 06: multitarea preventiva EL1](docs/06-multitarea.md).
 - [Hito 07: primer programa aislado en EL0](docs/07-modo-usuario.md).
+- [Hito 08: syscalls y copia segura de buffers](docs/08-syscalls.md).
+- [Decisión ADR-008: ABI experimental SVC](docs/adr/0008-abi-svc.md).
 - [Decisión ADR-007: rama EL0 temporal](docs/adr/0007-ventana-el0.md).
 - [Decisión ADR-006: scheduler mediante intercambio de frame](docs/adr/0006-scheduler-el1.md).
 - [Decisión ADR-005: heap por páginas](docs/adr/0005-heap-por-paginas.md).

@@ -87,6 +87,37 @@ El primer programa original de hito 07 sigue verificando siete abortos, IRQ EL0 
 - GPR (x1..x5/x8/x9/x26 y SP), NZCV, FPCR/FPSR, q0/q31 en bytes extremos tras SVC. PC correcto demostrado por el orden de las instrucciones y por el retorno de todas las llamadas; no es una prueba exhaustiva de cada patrón de cada registro.
 - Contabilidad: 8 éxitos de retorno, 20 errores, una salida; recuperar la rama del primer programa y del segundo, sin otras reservas; conservar kernel y código, memoria anterior restaurada. IRQ posterior de EL1 confirma reloj; siguen seis cambios del scheduler y pruebas de hitos previos.
 
-Pruebas nativas del dispatcher con backend falso (info/IDs/exit, validación previa a copy, copia fallida sin escritura, UART parcial/EAGAIN) y range plan (bordes, huecos, VA/overflow, PA dispersas), validador Python de resultados/stdout exactos y QEMU 32/64 MiB ReleaseSmall/Debug. No exponer syscalls a código externo aún. Resultados de CI pendientes.
+Pruebas nativas del dispatcher con backend falso (info/IDs/exit, validación previa a copy, copia fallida sin escritura, UART parcial/EAGAIN) y range plan (bordes, huecos, VA/overflow, PA dispersas), validador Python de resultados/stdout exactos y QEMU 32/64 MiB ReleaseSmall/Debug. No exponer syscalls a código externo aún. Verificado en [CI #36](https://github.com/Dekeitt/nano-os/actions/runs/52093087795): 28 Python, 29 Zig, 25/25 pasos en ambos modos y seis arranques QEMU.
 
 [ADR-008](adr/0008-abi-svc.md)
+
+## Resultados reproducibles
+
+[CI #36](https://github.com/Dekeitt/nano-os/actions/runs/52093087795) – commit `ff63dfe`, 27 de diciembre de 2026.
+
+| Compilación | ELF (B) | PT_LOAD (B) | Marcos libres 32 MiB | Marcos libres 64 MiB |
+|---|---:|---:|---:|---:|
+| ReleaseSmall normal | 25.120 | 40.692 | 7919 | No medido |
+| ReleaseSmall probe | 54.024 | 67.028 | 7909 | 16101 |
+| Debug normal | 1.241.992 | 193.500 | 7881 | No medido |
+| Debug probe | 1.368.352 | 263.156 | 7862 | 16054 |
+
+PT_LOAD es suma de memoria de segmentos, incluye pila/BSS, no toda RAM consumida. ReleaseSmall normal conserva exactamente los tamaños del hito 07. El probe crece 4.120 B de archivo y 3.124 B de PT_LOAD; cuesta un marco residente adicional frente al probe anterior (Debug dos). Durante ambas entradas EL0 se usan los mismos cuatro marcos dinámicos: 7905/16097 en ReleaseSmall y 7858/16050 en Debug. Todos se recuperan, las tres traducciones desaparecen tras TLBI. No hay otra reserva para syscalls. El normal carece de programa EL0 y no enlaza toda la ruta de pruebas; no extrapolar su tamaño al kernel con procesos.
+
+Salida real ReleaseSmall 32 MiB (extracto de CI):
+
+~~~text
+SYSCALL: begin abi=1 max_write=256
+USER stdout: code
+USER stdout: data
+USER stdout: stack
+SYSCALL: result calls=29 ok=8 errors=20 bytes=55 exit=42 irq=1 free=7905
+USER: return el=1 faults=7 irq=1 data=28225 restored=7909 unmapped=3
+NANO_USER_OK
+NANO_SYSCALL_OK
+TIMER: IRQ count=9
+~~~
+
+El oráculo verifica el orden de marcadores y los bytes exactos de stdout. Los cuatro probes producen los mismos resultados de SVC e IRQ; nueve IRQ totales (6 preempción EL1, 1 EL0 privado, 1 EL0 público, 1 después). Se conservan las pruebas anteriores y la ruta normal no emite ningún marcador de syscall.
+
+No se ha medido latencia de SVC/UART, uso máximo de pila ni hardware físico. Aunque el sondeo es acotado y las páginas están autorizadas y serializadas, no es una ABI estable ni un mecanismo de aislamiento general multiproceso.

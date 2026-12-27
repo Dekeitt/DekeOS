@@ -11,8 +11,8 @@ Cada fase deberá pasar su prueba antes de marcarse como terminada. «Implementa
 | 05 Heap | Asignación/liberación, alineación, agotamiento y recuperación probados | Verificado en [CI #22](https://github.com/Dekeitt/nano-os/actions/runs/52082970348), 32/64 MiB, ReleaseSmall y Debug |
 | 06 Multitarea | Dos hilos EL1 progresan por interrupciones de temporizador, con contexto y pilas independientes | Verificado en [CI #27](https://github.com/Dekeitt/nano-os/actions/runs/52087653043), 32/64 MiB, ReleaseSmall y Debug |
 | 07 EL0 | Programa de prueba aislado; permisos reales, abortos, IRQ y retirada | Verificado en [CI #32](https://github.com/Dekeitt/nano-os/actions/runs/52090730614), 32/64 MiB, ReleaseSmall y Debug |
-| 08 Syscalls | SVC/ERET, argumentos validados y errores | Siguiente |
-| 09 Procesos | Cargar ELF64 estático y liberar sus recursos | Pendiente |
+| 08 Syscalls | SVC/ERET, info/write/exit, argumentos y rangos validados, errores y recuperación | Verificado en [CI #36](https://github.com/Dekeitt/nano-os/actions/runs/52093087795), 32/64 MiB, ReleaseSmall y Debug |
+| 09 Procesos | Cargar ELF64 estático AArch64, validar segmentos W^X, iniciar EL0, exit y rollback de recursos | Siguiente |
 | 10 Archivos | RAM disk + VFS, lectura y escritura temporal | Pendiente |
 | 11 Shell | Comandos help, ls, cat, sysinfo y ejecución de programas | Pendiente |
 | 12 IPC | Mensajes y memoria compartida con controles de permisos | Pendiente |
