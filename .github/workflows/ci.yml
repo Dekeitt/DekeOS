@@ -33,5 +33,9 @@ jobs:
         run: |
           zig version
           zig build
-      - name: Validar el ejecutable y arrancarlo
+      - name: Probar el validador de consola en el host
+        run: python3 -m unittest discover -s tests -p 'test_*.py'
+      - name: Validar el ejecutable y arrancarlo (ReleaseSmall)
         run: zig build test
+      - name: Comprobar también el modo Debug
+        run: zig build test -Doptimize=Debug

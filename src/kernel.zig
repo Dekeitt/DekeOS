@@ -1,31 +1,59 @@
-//! NanoOS: primer hito. No hay todavía asignador, MMU ni multitarea.
+//! NanoOS: arranque, vectores de excepción y reloj. Sin MMU ni multitarea aún.
 const uart = @import("drivers/pl011.zig");
+const cpu = @import("arch/aarch64/cpu.zig");
+const exceptions = @import("arch/aarch64/exceptions.zig");
+const gic = @import("drivers/gicv2.zig");
+const timer = @import("drivers/generic_timer.zig");
 
-// Comprobar que la región BSS queda a cero antes de usar variables globales.
 var bss_probe: u64 = 0;
 
 export fn kernel_main(exception_level: u64) callconv(.c) noreturn {
     uart.init();
     uart.write("NanoOS 0.1 | AArch64 / Zig\n");
 
-    if (exception_level != 1) {
-        uart.write("BOOT ERROR: expected EL1\n");
-        idle();
-    }
-
+    // No ejecutar instrucciones propias de EL1 antes de comprobar el estado.
+    if (exception_level != 1) bootError("expected EL1");
     const probe: *volatile u64 = &bss_probe;
-    if (probe.* != 0) {
-        uart.write("BOOT ERROR: BSS not zero\n");
-        idle();
-    }
+    if (probe.* != 0) bootError("BSS not zero");
     probe.* = 0x4e41_4e4f;
 
     uart.write("CPU: EL1; BSS: OK\n");
     uart.write("NANO_BOOT_OK\n");
-    idle();
+
+    const vbar = exceptions.install();
+    if (vbar == 0 or vbar & 0x7ff != 0) bootError("VBAR alignment");
+    uart.write("VECTORS: VBAR=");
+    uart.writeHex(vbar);
+    uart.write("\n");
+
+    if (!exceptions.probe()) bootError("BRK/context/ERET probe");
+    uart.write("NANO_EXCEPTION_OK\n");
+
+    const frequency = timer.prepare() orelse bootError("invalid CNTFRQ");
+    gic.init();
+    uart.write("GICv2: timer INTID=");
+    uart.writeDecimal(gic.timer_intid);
+    uart.write("\nTIMER: frequency=");
+    uart.writeDecimal(frequency);
+    uart.write(" Hz, rate=");
+    uart.writeDecimal(timer.tick_hz);
+    uart.write(" Hz\n");
+
+    timer.start();
+    cpu.nano_enable_irq();
+    while (timer.ticks() < 3) cpu.nano_wait_irq();
+
+    // Solo el hilo principal puede emitir este marcador después de ERET.
+    uart.write("TIMER: IRQ count=");
+    uart.writeDecimal(timer.ticks());
+    uart.write("\nNANO_TIMER_OK\n");
+    while (true) cpu.nano_wait_irq();
 }
 
-fn idle() noreturn {
-    // IRQ enmascaradas en este hito: no hay aún IDT equivalente (VBAR_EL1).
-    while (true) asm volatile ("wfe");
+fn bootError(message: []const u8) noreturn {
+    cpu.nano_mask_all();
+    uart.write("BOOT ERROR: ");
+    uart.write(message);
+    uart.write("\n");
+    while (true) cpu.nano_wait_event();
 }

@@ -44,3 +44,30 @@ pub fn write(bytes: []const u8) void {
         rawByte(byte);
     }
 }
+
+/// Representación hexadecimal fija para registros de 64 bits.
+pub fn writeHex(value: u64) void {
+    const digits = "0123456789abcdef";
+    rawByte('0');
+    rawByte('x');
+    var i: usize = 0;
+    while (i < 16) : (i += 1) {
+        const shift: u6 = @intCast((15 - i) * 4);
+        const nibble: usize = @intCast((value >> shift) & 0xf);
+        rawByte(digits[nibble]);
+    }
+}
+
+/// Decimal sin std.fmt, heap ni dependencias de SO.
+pub fn writeDecimal(value: u64) void {
+    var digits: [20]u8 = undefined;
+    var n = value;
+    var i: usize = digits.len;
+    while (true) {
+        i -= 1;
+        digits[i] = '0' + @as(u8, @intCast(n % 10));
+        n /= 10;
+        if (n == 0) break;
+    }
+    write(digits[i..]);
+}

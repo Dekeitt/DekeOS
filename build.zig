@@ -20,6 +20,8 @@ pub fn build(b: *std.Build) void {
         .unwind_tables = .none,
     });
     module.addAssemblyFile(b.path("src/arch/aarch64/boot.S"));
+    module.addAssemblyFile(b.path("src/arch/aarch64/cpu.S"));
+    module.addAssemblyFile(b.path("src/arch/aarch64/vectors.S"));
 
     const kernel = b.addExecutable(.{
         .name = "nano.elf",
@@ -56,5 +58,5 @@ pub fn build(b: *std.Build) void {
     const smoke = b.addSystemCommand(&.{ "python3", "tests/boot_smoke.py" });
     smoke.addArtifactArg(kernel);
     smoke.step.dependOn(&check.step);
-    b.step("test", "Validar el ELF y comprobar el arranque en QEMU").dependOn(&smoke.step);
+    b.step("test", "Validar ELF, arranque, excepciones e IRQ del temporizador").dependOn(&smoke.step);
 }

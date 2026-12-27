@@ -2,7 +2,11 @@
 
 NanoOS distingue mecanismo (kernel) de política y presentación (programas). El objetivo es que un usuario pueda seguir el flujo completo desde el primer byte ejecutado hasta una aplicación gráfica, sin sacrificar la protección básica.
 
-## Arquitectura futura (no implementada aún)
+## Estado del kernel
+
+El hito 01 está verificado. Se incorpora el hito 02: VBAR_EL1, 16 vectores, salvado de contexto de 816 bytes, despacho de BRK e IRQ, GICv2 y reloj CNTP a 10 Hz nominales. Aún no se ha verificado esta fase. Véase [Hito 02](02-excepciones.md).
+
+## Arquitectura futura (no implementada aún en su totalidad)
 
 ```mermaid
 flowchart TD

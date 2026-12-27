@@ -29,3 +29,11 @@ Próximo paso: verificar la CI y, una vez superado el primer hito, implementar v
 - [Issue #1](https://github.com/Dekeitt/nano-os/issues/1): siguientes tareas de vectores de excepción, GICv2 y temporizador.
 
 Hito 01 cerrado como verificado para QEMU. No hay prueba en hardware físico.
+
+## 2026-12-27 — Hito 02: excepciones y reloj
+
+- Implementados los 16 vectores AArch64 y contrato explícito de contexto de 816 bytes entre ensamblador y Zig.
+- Prueba BRK controlada: verificar síndrome, ELR, retorno ERET y registros de prueba; diagnóstico fatal para vectores no soportados.
+- GICv2: habilitar PPI 30 en QEMU virt-8.2; reloj físico CNTP a 10 Hz nominales, contador incrementado solo por IRQ reales y estado de espera WFI.
+- Se amplía la CI a ReleaseSmall y Debug, y se añaden siete pruebas del validador del host. Las siete pruebas Python pasan localmente; no hay Zig/QEMU instalados localmente. La prueba real queda pendiente de CI de la rama del hito.
+- Documentación [Hito 02](02-excepciones.md) y [ADR-002](adr/0002-excepciones-y-timer.md).

@@ -15,6 +15,7 @@ SECTIONS {
 
     .text ALIGN(4096) : {
         KEEP(*(.text.boot))
+        KEEP(*(.text.vectors))
         *(.text .text.*)
     } :text
 
@@ -42,6 +43,8 @@ SECTIONS {
     } :data
 
     __kernel_end = .;
+    ASSERT((nano_exception_vectors & 0x7ff) == 0, "VBAR no alineada a 2048")
+    ASSERT((nano_exception_vectors_end - nano_exception_vectors) == 2048, "tabla de vectores incorrecta")
     ASSERT(__kernel_end <= 0x42000000, "kernel fuera de RAM de 32 MiB")
     /DISCARD/ : { *(.comment .note.GNU-stack .eh_frame .eh_frame_hdr) }
 }
