@@ -202,6 +202,257 @@ nano_user_after_svc:
     b 9b
 .global nano_user_program_end
 nano_user_program_end:
+
+/* ABI experimental de syscalls. x8=id, x0..x5=argumentos, x0=resultado.
+ * El segundo programa EL0 reutiliza la misma pagina y marcos: conserva
+ * la autoprueba original y el SVC privado de arriba.
+ */
+.macro sys_call immediate=0
+    add x28,x28,#1
+    svc #\immediate
+.endm
+.macro write_ok length
+    mov x0,#1
+    mov x2,#\length
+    mov x8,#1
+    sys_call
+    cmp x0,#\length
+    b.ne nano_syscall_fail
+.endm
+.macro write_error fd,length,errno
+    mov x0,#\fd
+    mov x2,#\length
+    mov x8,#1
+    sys_call
+    cmn x0,#\errno
+    b.ne nano_syscall_fail
+.endm
+.balign 4
+.global nano_syscall_entry
+nano_syscall_entry:
+    mov x19,x0 // datos
+    mov x20,x1 // dato kernel
+    mov x21,x2 // MMIO
+    mov x22,x3 // codigo
+    mov x23,x4 // hueco
+    mov x24,x5 // alias fisico
+    mov x25,sp
+    mov x26,#0x5678
+    mov x28,xzr
+
+    // 1. info(version), contexto completo: flags, PC, SP, GPR, FP/SIMD.
+    mov x0,#0
+    mov x1,#0x111
+    mov x2,#0x222
+    mov x3,#0x333
+    mov x4,#0x444
+    mov x5,#0x555
+    mov x8,#0
+    mov x9,#0x1234
+    mov x11,#0x400000
+    msr fpcr,x11
+    mov x10,#1
+    msr fpsr,x10
+    movi v0.16b,#0xa5
+    movi v31.16b,#0x5a
+    cmp xzr,xzr
+    sys_call
+    b.ne nano_syscall_fail
+    cmp x0,#1
+    b.ne nano_syscall_fail
+    cmp x1,#0x111
+    b.ne nano_syscall_fail
+    cmp x2,#0x222
+    b.ne nano_syscall_fail
+    cmp x3,#0x333
+    b.ne nano_syscall_fail
+    cmp x4,#0x444
+    b.ne nano_syscall_fail
+    cmp x5,#0x555
+    b.ne nano_syscall_fail
+    cbnz x8,nano_syscall_fail
+    mov x10,#0x1234
+    cmp x9,x10
+    b.ne nano_syscall_fail
+    mov x10,#0x5678
+    cmp x26,x10
+    b.ne nano_syscall_fail
+    mov x10,sp
+    cmp x10,x25
+    b.ne nano_syscall_fail
+    mrs x10,fpcr
+    cmp x10,x11
+    b.ne nano_syscall_fail
+    mrs x10,fpsr
+    cmp x10,#1
+    b.ne nano_syscall_fail
+    umov w10,v0.b[0]
+    cmp w10,#0xa5
+    b.ne nano_syscall_fail
+    umov w10,v0.b[15]
+    cmp w10,#0xa5
+    b.ne nano_syscall_fail
+    umov w10,v31.b[0]
+    cmp w10,#0x5a
+    b.ne nano_syscall_fail
+    umov w10,v31.b[15]
+    cmp w10,#0x5a
+    b.ne nano_syscall_fail
+
+    // 2. info(ticks) antes de esperar IRQ; 3. info(max_write).
+    mov x0,#1
+    mov x8,#0
+    sys_call
+    cmp x0,#1
+    b.lt nano_syscall_fail
+    mov x27,x0
+    mov x0,#2
+    mov x8,#0
+    sys_call
+    cmp x0,#256
+    b.ne nano_syscall_fail
+
+    // 4..8. Selectores/IDs no soportados e inmediatos ajenos a SVC #0.
+    mov x0,#99
+    mov x8,#0
+    sys_call
+    cmn x0,#22
+    b.ne nano_syscall_fail
+    mov x8,#99
+    sys_call
+    cmn x0,#38
+    b.ne nano_syscall_fail
+    movz x8,#1,lsl #32
+    orr x8,x8,#1
+    sys_call
+    cmn x0,#38
+    b.ne nano_syscall_fail
+    mov x8,#0
+    mov x0,#0
+    sys_call 1
+    cmn x0,#38
+    b.ne nano_syscall_fail
+    mov x8,#2
+    mov x0,#0
+    sys_call 0x4e42 // no debe activar el retorno privado anterior
+    cmn x0,#38
+    b.ne nano_syscall_fail
+
+    // 9. Leer un buffer en codigo RO.
+    adr x1,nano_syscall_msg_code
+    write_ok 18
+    // 10. Copiar bytes originales al area RW de datos, escribir via SVC.
+    adr x10,nano_syscall_msg_data
+    add x11,x19,#32
+    mov x12,#18
+1:
+    ldrb w7,[x10],#1
+    strb w7,[x11],#1
+    subs x12,x12,#1
+    b.ne 1b
+    add x1,x19,#32
+    write_ok 18
+    // 11. Buffer en pila, sin modificar marcador de la primera prueba.
+    sub sp,sp,#64
+    adr x10,nano_syscall_msg_stack
+    mov x11,sp
+    mov x12,#19
+2:
+    ldrb w7,[x10],#1
+    strb w7,[x11],#1
+    subs x12,x12,#1
+    b.ne 2b
+    mov x1,sp
+    write_ok 19
+    add sp,sp,#64
+    mov x10,sp
+    cmp x10,x25
+    b.ne nano_syscall_fail
+
+    // 12. Cero bytes: NULL permitido, ninguna lectura.
+    mov x1,#0
+    write_ok 0
+    // 13..16. FD y longitud completos, sin truncar ni acceder a memoria.
+    mov x1,x19
+    write_error 2,1,9
+    movz x0,#1,lsl #32
+    orr x0,x0,#1
+    mov x1,x19
+    mov x2,#1
+    mov x8,#1
+    sys_call
+    cmn x0,#9
+    b.ne nano_syscall_fail
+    mov x1,#0
+    write_error 1,257,90
+    mov x0,#1
+    mov x1,#0
+    mov x2,#-1
+    mov x8,#1
+    sys_call
+    cmn x0,#90
+    b.ne nano_syscall_fail
+
+    // 17..26. Punteros invalidos, cruces de paginas y overflow.
+    mov x1,#0
+    write_error 1,1,14
+    mov x1,x23
+    write_error 1,1,14
+    add x1,x22,#4096
+    sub x1,x1,#2
+    write_error 1,4,14
+    add x1,x19,#4096
+    sub x1,x1,#1
+    write_error 1,2,14
+    mov x1,x25
+    write_error 1,1,14
+    mov x1,x20
+    write_error 1,8,14
+    mov x1,x21
+    write_error 1,4,14
+    mov x1,x24
+    write_error 1,8,14
+    mov x1,#-2
+    write_error 1,4,14
+    mov x1,#1
+    lsl x1,x1,#39
+    write_error 1,1,14
+
+    // 27. Exit con estado invalido debe retornar a EL0.
+    mov x0,#256
+    mov x8,#2
+    sys_call
+    cmn x0,#22
+    b.ne nano_syscall_fail
+
+    // 28. Esperar una IRQ real en EL0 y comparar ticks: info(ticks).
+.global nano_syscall_wait
+nano_syscall_wait:
+    ldr x7,[x19,#16]
+    cbz x7,nano_syscall_wait
+    cmp x7,#1
+    b.ne nano_syscall_fail
+    mov x0,#1
+    mov x8,#0
+    sys_call
+    cmp x0,x27
+    b.le nano_syscall_fail
+    // 29. Exit valido: ERET a continuacion EL1 fija; nunca vuelve aqui.
+    mov x0,#42
+    mov x8,#2
+    sys_call
+nano_syscall_fail:
+    brk #0x4e45
+    b nano_syscall_fail
+.global nano_syscall_program_end
+nano_syscall_program_end:
+nano_syscall_msg_code:
+    .ascii "USER stdout: code\n"
+nano_syscall_msg_data:
+    .ascii "USER stdout: data\n"
+nano_syscall_msg_stack:
+    .ascii "USER stdout: stack\n"
+
 .balign 4096
 .global nano_user_page_end
 nano_user_page_end:

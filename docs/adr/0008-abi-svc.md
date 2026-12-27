@@ -1,0 +1,23 @@
+# ADR-008 — ABI experimental de syscalls y copia acotada
+
+## Contexto
+
+Hito 07: un contexto EL0 de prueba con ventana temporal de tres hojas, permisos reales, SP_EL0 privado e IRQ lower EL. El SVC #0x4e42 era un protocolo privado para validar regreso EL1; no era una interfaz pública. No hay procesos, VFS, descriptores generales ni scheduler EL0.
+
+## Decisión
+
+- Primera revisión experimental de ABI, versión 1: AArch64 `SVC #0`, número completo de 64 bits en x8, argumentos x0–x5, resultado firmado i64 en x0. Los demás GPR, FP/SIMD, SP_EL0 y PSTATE de retorno conservados por el frame existente. ELR de SVC apunta a la siguiente instrucción; no sumar 4 de nuevo. Solo despachar con vector 8, EC=0x15, IL=1, SPSR EL0t válido y PC dentro de código del contexto; inmediato distinto de cero devuelve ENOSYS en este contexto. No truncar IDs ni argumentos.
+- Tres IDs inicialmente: 0 info(selector), 1 write(fd, ptr, len), 2 exit(status). Selectores info 0=versión ABI 1, 1=ticks CNTP, 2=límite write 256. FD 1 único (stdout serie), estado de salida 0..255. Errores negativos: -9 EBADF, -11 EAGAIN, -14 EFAULT, -22 EINVAL, -38 ENOSYS, -75 EOVERFLOW, -90 EMSGSIZE (valores intencionalmente familiares, no compatibilidad POSIX completa). No congelar IDs futuros ni ABI irreversible. Sus argumentos sobrantes se ignoran.
+- Dispatcher puro genérico en Zig, sin heap ni CPU. Backend del kernel separado; reply valor o acción exit. Solo el dueño del contexto actual consume exit y redirige el frame a continuación EL1 constante, con SPSR EL1h enmascarado. El bridge restaura la pila y estado boot, no desde puntero de usuario. Ningún PC privilegiado viene de EL0. El primer programa mantiene por separado su SVC privado exacto; el segundo no puede activarlo y lo prueba.
+- Write valida FD primero, luego longitud (máximo 256 B; no truncar); longitud cero devuelve 0 sin acceder al puntero (incluso NULL). No copiar si FD/longitud inválidos. Construir plan de hasta dos hojas completamente antes de cualquier lectura: sin overflow, VA dentro de 39 bits, hojas autorizadas del contexto (código RX, datos/pila RW), descartar huecos, alias físicos, MMIO y kernel. Validar descriptor exacto vivo y AT S1E0R para cada hoja; verificar alias identidad privilegiado y estado PMM reservado RO de código o asignado RW/NX de datos/pila. No derivar PA de puntero proporcionado por EL0. Solo entonces copiar a buffer fijo local de 256 B por alias físico comprobado; ningún byte a UART si algún chequeo falla. No compartir punteros con servicios.
+- Un solo CPU y contexto, IRQ enmascaradas en SVC, rama inmutable durante copia: sin TOCTOU por hilos concurrentes ni necesidad de pinning en este perfil. Futuro SMP/procesos requiere bloqueo/pinning o diseño equivalente.
+- UART writeBounded emite bytes crudos, LF sin conversión; 4096 sondeos TXFF por byte. Resultado cuenta bytes aceptados, progreso parcial permitido, EAGAIN si 0 de longitud no cero. No promete tiempo real; los mensajes internos del kernel conservan el driver anterior por sondeo. No uso de heap ni operaciones de UART en IRQ. Un servicio futuro de consola manejará bloqueo, rate limit, buffering y terminal.
+- ELF probe conserva la prueba de siete abortos y retorno privado del hito 07. Luego segundo ERET independiente reutiliza ventana, ejecuta 29 SVC (8 éxitos, 20 errores esperados, 1 exit), 55 bytes de tres buffers, comprueba preservación de registros y recibe una IRQ real en EL0 durante espera antes de consultar ticks otra vez. Tras exit, se retira la rama y se recuperan cuatro marcos. ELF normal sin programa ni recursos EL0 de prueba.
+
+## Alternativas
+
+Exponer UART directamente incumple aislamiento. Desreferenciar VA de usuario desde EL1 puede leer kernel o fallar en medio de transmisión; validar/copy completo primero evita ambas cosas en este modelo. Un dispatcher table-driven muy grande, un VFS o POSIX completo exigirían infraestructura no necesaria. Los IDs y tipos elegidos son una interfaz inicial experimental, no promesa de compatibilidad a largo plazo. No incluir yield/sleep/map/open/read/spawn hasta tener sus mecanismos reales.
+
+## Consecuencias
+
+Se puede solicitar información, emitir bytes por consola y terminar un contexto de prueba. Aún no hay loader ELF, proceso aislado distinto, scheduling de usuario, señales, FD general, manejo de fallos de procesos, sincronización entre hilos, terminal segura para texto arbitrario ni política anti-DoS; el programa de prueba es conocido, y los logs de prueba no son autenticación frente a texto arbitrario de un usuario. Fallos inesperados detienen el kernel. No se mide aún latencia ni hardware físico.

@@ -1,4 +1,4 @@
-"""Prueba del invitado: arranque, PMM, MMU, heap, scheduler, EL0, excepciones e IRQ."""
+"""Prueba del invitado: arranque, PMM, MMU, heap, scheduler, EL0, syscalls, excepciones e IRQ."""
 import re
 import subprocess
 import sys
@@ -34,12 +34,15 @@ def validate(output: bytes, memory_mib: int = 32, probes: bool = True) -> int:
         markers += [b"SCHED: switches=", b"NANO_SCHED_OK", b"USER: map ", b"USER: targets ",
                     b"NANO_USER_READY"]
         markers += [f"USER: fault step={step} ".encode() for step in range(1, 8)]
-        markers += [b"USER: SVC ", b"USER: return ", b"NANO_USER_OK", b"TIMER: IRQ count=", b"NANO_TIMER_OK"]
+        markers += [b"USER: SVC ", b"SYSCALL: begin ", b"USER stdout: code", b"USER stdout: data",
+                    b"USER stdout: stack", b"SYSCALL: result ", b"USER: return ", b"NANO_USER_OK",
+                    b"NANO_SYSCALL_OK", b"TIMER: IRQ count=", b"NANO_TIMER_OK"]
     else:
         markers += [b"NANO_IDLE_READY"]
         if any(m in output for m in (b"EXC: BRK ", b"EXC: DATA_ABORT ", b"PMM: probe_pages=",
                                     b"MMU: alias=", b"HEAP: packed=", b"NANO_HEAP_OK", b"SCHED: stack_a=", b"SCHED: switches=",
-                                    b"NANO_SCHED_OK", b"USER: ", b"NANO_USER_READY", b"NANO_USER_OK", b"NANO_TIMER_OK")):
+                                    b"NANO_SCHED_OK", b"USER: ", b"USER stdout:", b"SYSCALL: ", b"NANO_USER_READY", b"NANO_USER_OK",
+                                    b"NANO_SYSCALL_OK", b"NANO_TIMER_OK")):
             raise ValueError("autopruebas presentes en el arranque normal")
     position = 0
     for marker in markers:
@@ -207,6 +210,17 @@ def validate(output: bytes, memory_mib: int = 32, probes: bool = True) -> int:
         esr, elr, spsr = (int(v, 16) for v in svc.groups())
         if esr != 0x56004e42 or elr != pcs[6]+24 or spsr & 0x3cf != 0x340:
             raise ValueError("SVC privado inválido")
+        syscall_begin = re.search(rb"SYSCALL: begin abi=([0-9]+) max_write=([0-9]+)\r?\n", output)
+        syscall_result = re.search(rb"SYSCALL: result calls=([0-9]+) ok=([0-9]+) errors=([0-9]+) bytes=([0-9]+) exit=([0-9]+) irq=([0-9]+) free=([0-9]+)\r?\n", output)
+        if not syscall_begin or tuple(map(int, syscall_begin.groups())) != (1, 256) or not syscall_result:
+            raise ValueError("falta ABI o resultado de syscalls")
+        calls, ok, errors, byte_count, exit_code, syscall_irq, syscall_free = map(int, syscall_result.groups())
+        if (calls, ok, errors, byte_count, exit_code) != (29, 8, 20, 55, 42) or syscall_irq < 1 or syscall_free != remaining - 4:
+            raise ValueError("resultado de syscalls, IRQ, memoria o exit incorrecto")
+        begin_line = syscall_begin.end()
+        result_line = syscall_result.start()
+        if output[begin_line:result_line] != b"USER stdout: code\nUSER stdout: data\nUSER stdout: stack\n" and output[begin_line:result_line] != b"USER stdout: code\r\nUSER stdout: data\r\nUSER stdout: stack\r\n":
+            raise ValueError("salida de write no coincide exactamente: copia parcial o salida en error")
         user_return = re.search(rb"USER: return el=1 faults=([0-9]+) irq=([0-9]+) data=([0-9]+) restored=([0-9]+) unmapped=([0-9]+)\r?\n", output)
         if not user_return:
             raise ValueError("falta retorno comprobado a EL1")
@@ -219,7 +233,7 @@ def validate(output: bytes, memory_mib: int = 32, probes: bool = True) -> int:
     if not probes:
         return 0
     count = re.search(rb"TIMER: IRQ count=([0-9]+)\r?\n", output)
-    if not count or int(count[1]) <= switches + user_irq:
+    if not count or int(count[1]) <= switches + user_irq + syscall_irq:
         raise ValueError("no se confirma una IRQ posterior a retirar los trabajadores y EL0")
     return int(count[1])
 
@@ -254,7 +268,7 @@ def main() -> None:
         ticks = validate(output, memory_mib, probes)
     except ValueError as error:
         raise SystemExit(f"Fallo de prueba: {error}") from error
-    print(f"SMOKE OK: {memory_mib} MiB, MMU, heap, scheduler y EL0; " + (f"BRK/Data Abort/PMM/preempción/EL0/IRQ ({ticks} ticks)." if probes else "arranque normal sin autopruebas."))
+    print(f"SMOKE OK: {memory_mib} MiB, MMU, heap, scheduler, EL0 y syscalls; " + (f"BRK/Data Abort/PMM/preempción/EL0/SVC/IRQ ({ticks} ticks)." if probes else "arranque normal sin autopruebas."))
 
 
 if __name__ == "__main__":

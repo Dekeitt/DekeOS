@@ -45,16 +45,22 @@ USER: fault step=5 slot=8 ESR=0x000000008200000f ELR=0x00000000c0002000 FAR=0x00
 USER: fault step=6 slot=8 ESR=0x0000000092000007 ELR=0x00000000c0000054 FAR=0x00000000c0001000 SPSR=0x0000000000000340
 USER: fault step=7 slot=8 ESR=0x000000009200000f ELR=0x00000000c0000058 FAR=0x0000000040118000 SPSR=0x0000000000000340
 USER: SVC slot=8 ESR=0x0000000056004e42 ELR=0x00000000c0000070 FAR=0x0000000040118000 SPSR=0x0000000000000340
+SYSCALL: begin abi=1 max_write=256
+USER stdout: code
+USER stdout: data
+USER stdout: stack
+SYSCALL: result calls=29 ok=8 errors=20 bytes=55 exit=42 irq=1 free=7909
 USER: return el=1 faults=7 irq=1 data=28225 restored=7913 unmapped=3
 NANO_USER_OK
-TIMER: IRQ count=8
+NANO_SYSCALL_OK
+TIMER: IRQ count=9
 NANO_TIMER_OK
 """
 
 
 class TestValidator(unittest.TestCase):
     def test_valid(self):
-        self.assertEqual(validate(VALID.replace(b"\n", b"\r\n")), 8)
+        self.assertEqual(validate(VALID.replace(b"\n", b"\r\n")), 9)
 
     def test_missing_marker(self):
         with self.assertRaises(ValueError):
@@ -70,7 +76,7 @@ class TestValidator(unittest.TestCase):
 
     def test_not_enough_irqs(self):
         with self.assertRaises(ValueError):
-            validate(VALID.replace(b"count=8", b"count=7"))
+            validate(VALID.replace(b"count=9", b"count=8"))
 
     def test_fatal_after_success(self):
         with self.assertRaises(ValueError):
@@ -103,7 +109,7 @@ class TestValidator(unittest.TestCase):
     def test_normal(self):
         normal = b"\n".join(line for line in VALID.splitlines() if not line.startswith((
             b"EXC: ", b"NANO_EXCEPTION_OK", b"PMM: probe_pages=", b"NANO_PMM_OK",
-            b"MMU: alias=", b"MMU: rodata=", b"NANO_MMU_OK", b"HEAP: packed=", b"NANO_HEAP_OK", b"SCHED: stack_a=", b"SCHED: switches=", b"NANO_SCHED_OK", b"USER: ", b"NANO_USER_READY", b"NANO_USER_OK", b"TIMER: IRQ count=", b"NANO_TIMER_OK",
+            b"MMU: alias=", b"MMU: rodata=", b"NANO_MMU_OK", b"HEAP: packed=", b"NANO_HEAP_OK", b"SCHED: stack_a=", b"SCHED: switches=", b"NANO_SCHED_OK", b"USER: ", b"USER stdout:", b"SYSCALL: ", b"NANO_USER_READY", b"NANO_USER_OK", b"NANO_SYSCALL_OK", b"TIMER: IRQ count=", b"NANO_TIMER_OK",
         ))) + b"\nNANO_IDLE_READY\n"
         normal = normal.replace(b"tables=8 pages=260 blocks=15 scratch=1 free=7913",
                                 b"tables=6 pages=259 blocks=15 scratch=0 free=7916")
@@ -174,6 +180,28 @@ class TestValidator(unittest.TestCase):
                          (b"56004e42", b"56004e43")):
             with self.subTest(old=old), self.assertRaises(ValueError):
                 validate(VALID.replace(old, new))
+
+    def test_syscall_missing(self):
+        for marker in (b"NANO_SYSCALL_OK\n", b"SYSCALL: begin abi=1 max_write=256\n"):
+            with self.subTest(marker=marker), self.assertRaises(ValueError):
+                validate(VALID.replace(marker, b""))
+
+    def test_syscall_results(self):
+        for old, new in ((b"calls=29 ok=8", b"calls=28 ok=8"),
+                         (b"errors=20 bytes=55", b"errors=19 bytes=55"),
+                         (b"exit=42 irq=1", b"exit=0 irq=1"),
+                         (b"exit=42 irq=1", b"exit=42 irq=0"),
+                         (b"irq=1 free=7909", b"irq=1 free=7908"),
+                         (b"max_write=256", b"max_write=512")):
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                validate(VALID.replace(old, new))
+
+    def test_syscall_output(self):
+        for changed in (VALID.replace(b"USER stdout: stack\n", b"USER stdout: xxx\n"),
+                        VALID.replace(b"USER stdout: data\n", b"USER stdout: data\nleak\n"),
+                        VALID.replace(b"USER stdout: code\n", b"USER stdout: code\nUSER stdout: code\n")):
+            with self.assertRaises(ValueError):
+                validate(changed)
 
     def test_wrong_origin(self):
         with self.assertRaises(ValueError):

@@ -128,3 +128,9 @@ Hito 01 cerrado como verificado para QEMU. No hay prueba en hardware físico.
 - ReleaseSmall (32/64 MiB) 7910/16102 marcos libres antes y después; durante EL0 7906/16098. Debug 7864/16056 libres antes y después, durante 7860/16052. Recuperación exacta de cuatro marcos, tres VAs sin traducción tras TLBI. Datos 0x6e41, pila privada y kernel sin cambios.
 - Los cuatro probes: siete abortos precisos lower EL (seis Data Abort y un Instruction Abort NX), SPSR=0x60000340, SVC privado ESR=0x56004e42, IRQ real vector 9, retorno controlado EL1; 8 IRQ totales (6 de preempción EL1, 1 EL0, 1 posterior). Todos los hitos anteriores pasan.
 - Siguiente: hito 08, definir ABI pequeña SVC #0 y errores, validar números y punteros/longitudes según permisos de la ventana, acotar copia de buffers, pruebas de argumentos inválidos y salida controlada. Sin privilegios excesivos, procesos completos, SMP ni seguridad de producción. No se mide aún latencia ni hardware físico.
+
+## 2026-12-27 — Hito 08: syscalls experimentales
+
+- SVC #0, x8 id completo y x0–x5 args, x0 resultado i64. info(versión/ticks/límite), write FD1 máximo 256 B con plan de todas las hojas, descriptor/AT y alias comprobado antes de copiar; UART crudo de sondeo acotado, parcial/EAGAIN. Exit 0..255 como acción del dueño del contexto. No congelar ABI futura.
+- Segundo programa EL0 en misma página y rama después de verificar regreso privado del hito 07, 29 SVC esperados, 8 éxitos, 20 errores y exit(42), 55 bytes válidos y IRQ en EL0. Comprueba contexto, recuperación de páginas y mantiene pruebas anteriores.
+- 28 pruebas Python pasan localmente; Zig/QEMU no disponibles aquí, se verifican en CI.

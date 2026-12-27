@@ -1,4 +1,4 @@
-//! EL0 controlado: no scheduler de procesos ni ABI de aplicaciones todavía.
+//! EL0 controlado: prueba de aislamiento y ABI experimental, sin procesos.
 const paging = @import("../memory/paging.zig");
 const virtual = @import("../memory/virtual.zig");
 const physical = @import("../memory/physical.zig");
@@ -8,6 +8,8 @@ const uart = @import("../drivers/pl011.zig");
 const timer = @import("../drivers/generic_timer.zig");
 const scheduler = @import("../scheduler/kernel.zig");
 const protocol = @import("protocol.zig");
+const abi = @import("../syscall/abi.zig");
+const sys = @import("../syscall/kernel.zig");
 
 extern const nano_user_page: u8;
 extern const nano_user_page_end: u8;
@@ -21,6 +23,9 @@ extern const nano_user_guard_read: u8;
 extern const nano_user_alias_read: u8;
 extern const nano_user_wait: u8;
 extern const nano_user_after_svc: u8;
+extern const nano_syscall_entry: u8;
+extern const nano_syscall_wait: u8;
+extern const nano_syscall_program_end: u8;
 extern fn nano_enter_user(u64, u64, u64, u64, u64, u64, u64, u64) u64;
 extern fn nano_user_return() void;
 extern var __kernel_start: u8;
@@ -44,6 +49,19 @@ var data_pa: u64 = 0;
 var stack_pa: u64 = 0;
 var alias_status: u64 = 0;
 const fault_count = 7;
+const RunMode = enum(u8) { isolation, syscalls };
+var mode: RunMode = .isolation;
+var syscall_window: ?sys.Window = null;
+var syscall_calls: u64 = 0;
+var syscall_ok: u64 = 0;
+var syscall_errors: u64 = 0;
+var syscall_bytes: u64 = 0;
+var syscall_irqs: u64 = 0;
+var syscall_exit: ?u8 = null;
+
+fn currentMode() *volatile RunMode {
+    return &mode;
+}
 
 fn flag() *volatile bool {
     return &armed;
@@ -104,6 +122,7 @@ fn validOrigin(frame: *const Frame) bool {
 /// Ningún otro fallo se reanuda ni se cambia de privilegio por dirección del usuario.
 pub fn onSync(frame: *Frame) !void {
     if (frame.slot != 8 or !validOrigin(frame)) return error.InvalidEL0Origin;
+    if (currentMode().* == .syscalls) return onPublicSync(frame);
     if (phase < fault_count) {
         const expected = expectedFault(phase);
         if (!expected.matches(frame.esr, frame.elr, frame.far, frame.spsr)) return error.UnexpectedEL0Fault;
@@ -126,11 +145,55 @@ pub fn onSync(frame: *Frame) !void {
     frame.spsr = 0x3c5;
 }
 
+/// SVC público solo en el segundo contexto de prueba. El privado no se
+/// reconoce en esta fase: inmediatos distintos de 0 retornan ENOSYS.
+/// La política de exit pertenece al dueño del contexto, no al usuario.
+fn onPublicSync(frame: *Frame) !void {
+    if (frame.esr & ~@as(u64, 0xffff) != 0x56000000 or
+        frame.elr < userPC(&nano_syscall_entry) + 4 or frame.elr >= userPC(&nano_syscall_program_end)) {
+        uart.write("SYSCALL: unexpected step=");
+        uart.writeDecimal(frame.gpr[28]);
+        uart.write(" result=");
+        uart.writeHex(frame.gpr[0]);
+        uart.write("\n");
+        return error.UnexpectedPublicEL0Fault;
+    }
+    const number = frame.gpr[8];
+    const immediate = frame.esr & 0xffff;
+    const window = if (syscall_window) |*w| w else return error.MissingSyscallWindow;
+    const reply = try sys.handle(frame, window);
+    syscall_calls += 1;
+    switch (reply) {
+        .value => |value_read| {
+            if (value_read < 0) {
+                syscall_errors += 1;
+            } else {
+                syscall_ok += 1;
+                if (immediate == 0 and number == abi.write) syscall_bytes += @intCast(value_read);
+            }
+        },
+        .exit_code => |status| {
+            syscall_exit = status;
+            finished = true;
+            frame.elr = @intFromPtr(&nano_user_return);
+            frame.spsr = 0x3c5;
+        },
+    }
+}
+
 /// V9: IRQ real de CNTP completada por GIC antes de llamar aquí. Mismo frame,
 /// no scheduler de EL0; los otros hilos EL1 ya fueron retirados.
 pub fn onIrq(frame: *const Frame) !void {
-    if (frame.slot != 9 or !validOrigin(frame) or frame.elr < code_va or
-        frame.elr >= userPC(&nano_user_program_end)) return error.InvalidEL0Irq;
+    if (frame.slot != 9 or !validOrigin(frame)) return error.InvalidEL0Irq;
+    if (currentMode().* == .syscalls) {
+        if (frame.elr < userPC(&nano_syscall_entry) or frame.elr >= userPC(&nano_syscall_program_end))
+            return error.InvalidSyscallIrq;
+        syscall_irqs += 1;
+        const wait = userPC(&nano_syscall_wait);
+        if (frame.elr == wait or frame.elr == wait + 4) dataCells()[2] = 1;
+        return;
+    }
+    if (frame.elr < code_va or frame.elr >= userPC(&nano_user_program_end)) return error.InvalidEL0Irq;
     irq_count += 1;
     const wait = userPC(&nano_user_wait);
     if (phase == fault_count and (frame.elr == wait or frame.elr == wait + 4)) {
@@ -165,13 +228,64 @@ fn checkMaps(code_pa: u64) !void {
         try expectDenied(va);
 }
 
+/// Segundo ERET independiente después de haber verificado el regreso
+/// privado del hito 07. Reutiliza la rama: no asigna marcos adicionales.
+fn runSyscalls(code_pa: u64, branch: *const paging.UserBranch, free_before: usize) !void {
+    if (!cpu.irqsMasked() or cpu.nano_read_current_el() != 1 or flag().*) return error.InvalidSyscallEntry;
+    const original_sp = cpu.nano_read_sp_el0();
+    const before = timer.ticks();
+    syscall_window = sys.Window.fromBranch(code_pa, branch);
+    syscall_calls = 0;
+    syscall_ok = 0;
+    syscall_errors = 0;
+    syscall_bytes = 0;
+    syscall_irqs = 0;
+    syscall_exit = null;
+    finished = false;
+    dataCells()[2] = 0;
+    uart.write("SYSCALL: begin abi=");
+    uart.writeDecimal(abi.version);
+    uart.write(" max_write=");
+    uart.writeDecimal(abi.max_write);
+    uart.write("\n");
+    currentMode().* = .syscalls;
+    flag().* = true;
+    const returned = nano_enter_user(userPC(&nano_syscall_entry), stack_top, data_va, @intFromPtr(kernelCell()), mmio, code_va, guard_va, data_pa);
+    flag().* = false;
+    currentMode().* = .isolation;
+    syscall_window = null;
+    if (returned != 1 or !finished or syscall_exit != 42 or syscall_calls != 29 or
+        syscall_ok != 8 or syscall_errors != 20 or syscall_bytes != 55 or syscall_irqs == 0 or
+        dataCells()[2] != 1 or timer.ticks() -% before != syscall_irqs or
+        cpu.nano_read_current_el() != 1 or !cpu.irqsMasked() or cpu.nano_read_sp_el0() != original_sp or
+        physical.allocator.free_pages != free_before or kernelCell().* != sentinel or
+        dataCells()[0] != value or stackCells()[510] != value)
+        return error.SyscallReturnFailed;
+    uart.write("SYSCALL: result calls=");
+    uart.writeDecimal(syscall_calls);
+    uart.write(" ok=");
+    uart.writeDecimal(syscall_ok);
+    uart.write(" errors=");
+    uart.writeDecimal(syscall_errors);
+    uart.write(" bytes=");
+    uart.writeDecimal(syscall_bytes);
+    uart.write(" exit=");
+    uart.writeDecimal(syscall_exit.?);
+    uart.write(" irq=");
+    uart.writeDecimal(syscall_irqs);
+    uart.write(" free=");
+    uart.writeDecimal(physical.allocator.free_pages);
+    uart.write("\n");
+}
+
 pub fn run() !void {
     if (!cpu.irqsMasked() or cpu.nano_read_current_el() != 1 or scheduler.current() != 0 or
         scheduler.thread(1).state != .empty or scheduler.thread(2).state != .empty)
         return error.InvalidEL0Entry;
     const code_pa = @intFromPtr(&nano_user_page);
     if (code_pa % paging.page_size != 0 or @intFromPtr(&nano_user_page_end) - code_pa != paging.page_size or
-        userPC(&nano_user_program_end) > code_va + paging.page_size)
+        userPC(&nano_user_program_end) > code_va + paging.page_size or
+        userPC(&nano_syscall_program_end) > code_va + paging.page_size)
         return error.UserCodePage;
     const first_word: *const volatile u64 = @ptrFromInt(code_pa);
     const original = first_word.*;
@@ -214,6 +328,7 @@ pub fn run() !void {
     uart.writeHex(guard_va);
     uart.write("\nNANO_USER_READY\n");
 
+    currentMode().* = .isolation;
     phase = 0;
     irq_count = 0;
     finished = false;
@@ -228,6 +343,8 @@ pub fn run() !void {
         dataCells()[0] != value or stackCells()[510] != value)
         return error.EL0ReturnFailed;
 
+    try runSyscalls(code_pa, &branch, initial - paging.user_frame_count);
+    if (first_word.* != original) return error.UserCodeModified;
     try virtual.detachUser(&branch);
     attached = false;
     if (physical.allocator.free_pages != initial or virtual.matchesUserPage(code_va, code_pa, .user_code))
@@ -244,7 +361,7 @@ pub fn run() !void {
     uart.writeDecimal(value);
     uart.write(" restored=");
     uart.writeDecimal(physical.allocator.free_pages);
-    uart.write(" unmapped=3\nNANO_USER_OK\n");
+    uart.write(" unmapped=3\nNANO_USER_OK\nNANO_SYSCALL_OK\n");
     data_pa = 0;
     stack_pa = 0;
 }

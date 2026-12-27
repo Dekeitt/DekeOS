@@ -1,0 +1,129 @@
+//! ABI experimental v1. El despacho puro no conoce CPU, MMU ni UART.
+const std = @import("std");
+
+pub const version: u64 = 1;
+pub const max_write: usize = 256;
+pub const info: u64 = 0;
+pub const write: u64 = 1;
+pub const exit: u64 = 2;
+pub const stdout: u64 = 1;
+
+pub const errno = struct {
+    pub const bad_fd: i64 = -9;
+    pub const again: i64 = -11;
+    pub const fault: i64 = -14;
+    pub const invalid: i64 = -22;
+    pub const no_sys: i64 = -38;
+    pub const overflow: i64 = -75;
+    pub const too_large: i64 = -90;
+};
+
+pub const Reply = union(enum) {
+    value: i64,
+    exit_code: u8,
+};
+
+/// Contrato backend: ticks() u64; copyFromUser(u64, []u8) !void;
+/// writeConsole([]const u8) usize (cantidad aceptada, <= bytes.len).
+/// No se escribe nada hasta que se ha validado y copiado el buffer completo.
+pub fn dispatch(number: u64, args: [6]u64, backend: anytype) Reply {
+    switch (number) {
+        info => switch (args[0]) {
+            0 => return .{ .value = version },
+            1 => {
+                const ticks = backend.ticks();
+                return .{ .value = if (ticks > std.math.maxInt(i64)) errno.overflow else @intCast(ticks) };
+            },
+            2 => return .{ .value = max_write },
+            else => return .{ .value = errno.invalid },
+        },
+        write => {
+            if (args[0] != stdout) return .{ .value = errno.bad_fd };
+            if (args[2] > max_write) return .{ .value = errno.too_large };
+            if (args[2] == 0) return .{ .value = 0 }; // sin tocar el puntero
+            var buffer: [max_write]u8 = undefined;
+            const bytes = buffer[0..@intCast(args[2])];
+            backend.copyFromUser(args[1], bytes) catch return .{ .value = errno.fault };
+            const accepted = backend.writeConsole(bytes);
+            // Si el driver agota su presupuesto de sondeo, devolver progreso
+            // parcial; si no escribió nada, EAGAIN. No reintentar en EL1.
+            if (accepted == 0) return .{ .value = errno.again };
+            if (accepted > bytes.len) unreachable;
+            return .{ .value = @intCast(accepted) };
+        },
+        exit => return if (args[0] <= 255)
+            .{ .exit_code = @intCast(args[0]) }
+        else
+            .{ .value = errno.invalid },
+        else => return .{ .value = errno.no_sys },
+    }
+}
+
+const Fake = struct {
+    tick_value: u64 = 42,
+    fail_copy: bool = false,
+    copies: usize = 0,
+    writes: usize = 0,
+    accepted: usize = max_write,
+    written: [max_write]u8 = undefined,
+
+    fn ticks(self: *Fake) u64 {
+        return self.tick_value;
+    }
+    fn copyFromUser(self: *Fake, address: u64, bytes: []u8) !void {
+        self.copies += 1;
+        if (self.fail_copy or address != 0xc0002000) return error.Fault;
+        @memset(bytes, 0x41);
+    }
+    fn writeConsole(self: *Fake, bytes: []const u8) usize {
+        self.writes += 1;
+        const count = @min(bytes.len, self.accepted);
+        @memcpy(self.written[0..count], bytes[0..count]);
+        return count;
+    }
+};
+
+test "info y numeros completos de 64 bits, exit acotado" {
+    const t = std.testing;
+    var fake: Fake = .{};
+    try t.expectEqual(@as(i64, 1), dispatch(info, .{ 0, 0, 0, 0, 0, 0 }, &fake).value);
+    try t.expectEqual(@as(i64, 42), dispatch(info, .{ 1, 0, 0, 0, 0, 0 }, &fake).value);
+    try t.expectEqual(@as(i64, max_write), dispatch(info, .{ 2, 0, 0, 0, 0, 0 }, &fake).value);
+    try t.expectEqual(errno.invalid, dispatch(info, .{ 1 << 32, 0, 0, 0, 0, 0 }, &fake).value);
+    fake.tick_value = std.math.maxInt(u64);
+    try t.expectEqual(errno.overflow, dispatch(info, .{ 1, 0, 0, 0, 0, 0 }, &fake).value);
+    try t.expectEqual(errno.no_sys, dispatch((1 << 32) + write, [_]u64{0} ** 6, &fake).value);
+    try t.expectEqual(errno.invalid, dispatch(exit, .{ 256, 0, 0, 0, 0, 0 }, &fake).value);
+    try t.expectEqual(@as(u8, 255), dispatch(exit, .{ 255, 0, 0, 0, 0, 0 }, &fake).exit_code);
+    try t.expectEqual(@as(usize, 0), fake.copies);
+    try t.expectEqual(@as(usize, 0), fake.writes);
+}
+
+test "write valida fd y longitud antes de copiar; cero bytes no toca puntero" {
+    const t = std.testing;
+    var fake: Fake = .{};
+    try t.expectEqual(errno.bad_fd, dispatch(write, .{ 2, 0, 0, 0, 0, 0 }, &fake).value);
+    try t.expectEqual(errno.bad_fd, dispatch(write, .{ (1 << 32) + 1, 0, 1, 0, 0, 0 }, &fake).value);
+    try t.expectEqual(errno.too_large, dispatch(write, .{ 1, 0, max_write + 1, 0, 0, 0 }, &fake).value);
+    try t.expectEqual(errno.too_large, dispatch(write, .{ 1, 0, std.math.maxInt(u64), 0, 0, 0 }, &fake).value);
+    try t.expectEqual(@as(i64, 0), dispatch(write, .{ 1, std.math.maxInt(u64), 0, 0, 0, 0 }, &fake).value);
+    try t.expectEqual(@as(usize, 0), fake.copies);
+    try t.expectEqual(@as(usize, 0), fake.writes);
+}
+
+test "copia toda o nada y UART parcial/acotada" {
+    const t = std.testing;
+    var fake: Fake = .{ .fail_copy = true };
+    const args = [6]u64{ 1, 0xc0002000, 4, 0, 0, 0 };
+    try t.expectEqual(errno.fault, dispatch(write, args, &fake).value);
+    try t.expectEqual(@as(usize, 0), fake.writes);
+    fake.fail_copy = false;
+    try t.expectEqual(@as(i64, 4), dispatch(write, args, &fake).value);
+    try t.expectEqualSlices(u8, "AAAA", fake.written[0..4]);
+    fake.accepted = 2;
+    try t.expectEqual(@as(i64, 2), dispatch(write, args, &fake).value);
+    fake.accepted = 0;
+    try t.expectEqual(errno.again, dispatch(write, args, &fake).value);
+    try t.expectEqual(@as(usize, 4), fake.copies);
+    try t.expectEqual(@as(usize, 3), fake.writes);
+}

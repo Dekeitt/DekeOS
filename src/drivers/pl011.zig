@@ -71,3 +71,18 @@ pub fn writeDecimal(value: u64) void {
     }
     write(digits[i..]);
 }
+
+/// Bytes de usuario sin normalizar CR/LF. Presupuesto por byte, no una
+/// garantia temporal de hardware. Devuelve progreso parcial si FIFO no cede.
+pub fn writeBounded(bytes: []const u8) usize {
+    const polls_per_byte = 4096;
+    for (bytes, 0..) |byte, i| {
+        var polls: usize = 0;
+        while (reg(fr).* & (1 << 5) != 0) {
+            polls += 1;
+            if (polls == polls_per_byte) return i;
+        }
+        reg(dr).* = byte;
+    }
+    return bytes.len;
+}
