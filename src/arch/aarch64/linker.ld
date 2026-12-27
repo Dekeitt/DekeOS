@@ -10,7 +10,7 @@ PHDRS {
 }
 
 SECTIONS {
-    . = 0x40080000;
+    . = 0x40100000;
     __kernel_start = .;
 
     .text ALIGN(4096) : {

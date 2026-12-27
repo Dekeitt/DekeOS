@@ -35,7 +35,7 @@ def validate(output: bytes, memory_mib: int = 32) -> int:
     if not vector:
         raise ValueError("no hay una VBAR de 64 bits")
     vbar = int(vector[1], 16)
-    if not 0x40080000 <= vbar < 0x42000000 or vbar % 2048:
+    if not 0x40100000 <= vbar < 0x42000000 or vbar % 2048:
         raise ValueError("VBAR fuera del kernel o mal alineada")
 
     brk = re.search(
@@ -47,19 +47,19 @@ def validate(output: bytes, memory_mib: int = 32) -> int:
     esr, elr, spsr = (int(value, 16) for value in brk.groups())
     if ((esr >> 26) & 0x3f) != 0x3c or (esr & 0xffff) != 0x4e41:
         raise ValueError("síndrome de BRK inesperado")
-    if not 0x40080000 <= elr < 0x42000000 or elr % 4:
+    if not 0x40100000 <= elr < 0x42000000 or elr % 4:
         raise ValueError("ELR fuera del kernel o mal alineado")
     if spsr & 0xf != 5:  # M[3:0] = 0101, AArch64 EL1h.
         raise ValueError("el BRK no procede de EL1h")
 
     dtb = re.search(rb"DTB: size=([0-9]+) ram_regions=([0-9]+) reserved_regions=([0-9]+)\r?\n", output)
-    if not dtb or not 40 <= int(dtb[1]) <= 0x80000 or int(dtb[2]) < 1 or int(dtb[3]) < 1:
+    if not dtb or not 40 <= int(dtb[1]) <= 0x100000 or int(dtb[2]) < 1 or int(dtb[3]) < 1:
         raise ValueError("DTB inválido o sin reservas")
     pmm = re.search(rb"PMM: total=([0-9]+) reserved=([0-9]+) free=([0-9]+) bitmap=([0-9]+) capacity=([0-9]+)\r?\n", output)
     if not pmm:
         raise ValueError("faltan contadores del PMM")
     total, reserved, free, bitmap, capacity = (int(value) for value in pmm.groups())
-    if total != memory_mib * 256 or reserved + free != total or reserved < 128 or free < 2:
+    if total != memory_mib * 256 or reserved + free != total or reserved < 256 or free < 2:
         raise ValueError("contadores de memoria inconsistentes")
     if bitmap != ((total + 63) // 64) * 16 or capacity != 4096:
         raise ValueError("tamaño de bitmap inesperado")

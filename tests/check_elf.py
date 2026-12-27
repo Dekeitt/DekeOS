@@ -5,7 +5,7 @@ import sys
 
 RAM_START = 0x40000000
 RAM_END = 0x42000000
-KERNEL_START = 0x40080000
+KERNEL_START = 0x40100000
 
 def check(raw: bytes) -> None:
     def require(condition: bool, message: str) -> None:

@@ -5,7 +5,7 @@ const pmm = @import("pmm.zig");
 const uart = @import("../drivers/pl011.zig");
 
 const dtb_base: u64 = 0x40000000;
-const kernel_base: u64 = 0x40080000;
+const kernel_base: u64 = 0x40100000;
 extern var __kernel_start: u8;
 extern var __kernel_end: u8;
 pub var allocator: pmm.Allocator = undefined;

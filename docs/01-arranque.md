@@ -21,7 +21,7 @@ En el arranque bare-metal de un ELF con `-kernel`, QEMU coloca el DTB al comienz
 | Pila del kernel | 16 KiB, tras .bss, crece hacia abajo |
 | Límite exclusivo RAM | 0x42000000 |
 
-Es un mapa físico inicial; aún no configuramos traducción virtual. El espacio de 512 KiB entre base de RAM y kernel queda reservado en este diseño para el DTB y el hueco de arranque, no para el asignador. El linker limita el kernel al final de RAM.
+**Nota histórica:** el hito 03 amplía el hueco DTB a 1 MiB y mueve la entrada a 0x40100000. Los valores siguientes describen el hito 01 original. Es un mapa físico inicial; aún no configuramos traducción virtual. El espacio de 512 KiB entre base de RAM y kernel queda reservado en este diseño para el DTB y el hueco de arranque, no para el asignador. El linker limita el kernel al final de RAM.
 
 ```mermaid
 flowchart TD

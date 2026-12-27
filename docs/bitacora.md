@@ -46,3 +46,9 @@ Hito 01 cerrado como verificado para QEMU. No hay prueba en hardware físico.
 - GICv2 recibe INTID 30; CNTFRQ informa de 62.500.000 Hz; tasa configurada de 10 Hz. Se observaron tres IRQ, con NANO_TIMER_OK después de ERET.
 - ReleaseSmall: archivo ELF 16.888 bytes y PT_LOAD 23.587 bytes. Debug: archivo ELF 1.162.048 bytes y PT_LOAD 147.644 bytes. No se mide aún RAM mínima ni latencias.
 - El siguiente hito es administración de memoria física (páginas de 4 KiB, mapa de reservas y pruebas del asignador). El hardware sigue siendo exclusivamente QEMU.
+
+## 2026-12-27 — Hito 03: memoria física
+
+- Lector DTB v17 acotado y dos bitmaps con pista por palabra; pruebas unitarias, del oráculo Python y de QEMU con 32/64 MiB.
+- [CI #9](https://github.com/Dekeitt/nano-os/actions/runs/52078379758), commit e19348e: compila, 9 tests Python y 4 tests Zig pasan. Los dos arranques ReleaseSmall fallan con InvalidHeader tras BRK. Debug no se ejecuta.
+- El hueco de 512 KiB no permite instalar el DTB generado por QEMU (capacidad 1 MiB). La corrección mueve el ELF a 0x40100000, amplía el slice y adapta el contrato de carga y las pruebas. No se reducirá el tamaño declarado del DTB sin una comprobación real.

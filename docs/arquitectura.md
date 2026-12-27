@@ -52,10 +52,10 @@ flowchart TD
 
 Los registros y mecanismos de la tabla son conceptos de diseño, no declaraciones de funcionalidad presente.
 
-## Memoria futura
+## Memoria física y virtual
 
-- Asignador físico con una página de 4096 bytes y bitmap.
-- Reservar DTB, código, datos, pilas, MMIO y todas las zonas no utilizables antes de liberar páginas.
+- Asignador físico implementado: páginas de 4096 bytes, bitmap doble, regiones de RAM desde el DTB; véase [hito 03](03-memoria-fisica.md).
+- Reservar DTB, código, datos, BSS, pila y reservas estáticas; MMIO queda fuera de los intervalos RAM gestionados.
 - Espacios virtuales separados mediante tablas de traducción; marcar datos NX y código de solo lectura.
 - Validar todo puntero de usuario y longitud antes de copiar o compartir datos.
 - Cambiar de contexto preservando registros de acuerdo con AAPCS64 y la ABI propia; gestionar estado FP/SIMD cuando exista multitarea.
