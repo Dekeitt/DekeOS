@@ -88,3 +88,12 @@ Hito 01 cerrado como verificado para QEMU. No hay prueba en hardware físico.
 
 - Heap de marcos independientes con quanta de 16 B y cabecera intrusiva de 80 B. Se comprueba cada marco real contra los descriptores RW/NX y AT/PAR; se devuelve cada página que queda vacía. API propia, fuera de IRQ.
 - [CI #21](https://github.com/Dekeitt/nano-os/actions/runs/52082786725), commit 1ae84e2: Zig detecta dos colisiones de nombres (base y leaf) antes de compilar. Se renombran los símbolos sin cambiar semántica. Las 17 pruebas del validador Python sí pasaron localmente; CI no llegó a QEMU.
+
+
+### CI #22 — heap verificado en QEMU
+
+- [Ejecución 52082970348](https://github.com/Dekeitt/nano-os/actions/runs/52082970348), 8fc5b90: success; 17 Python, 14 Zig, 19/19 pasos en ReleaseSmall y Debug, seis arranques verdes. La corrección de nombres resuelve la compilación.
+- Normal ReleaseSmall ELF 25.104 B (sin cambio), PT_LOAD 39.024 B (+192 B); pruebas 29.224 B / 44.932 B. Debug normal 1.232.760 B / 188.300 B; pruebas 1.267.080 B / 209.364 B.
+- HEAP_READY con 0 marcos, 7919 libres en normal ReleaseSmall; 7882 en Debug. No se llama alloc/free en normal, así que las rutinas sin referencias pueden eliminarse.
+- En las cuatro pruebas de heap se empaquetan tres objetos en una página, se alcanza un pico de tres páginas en dos instancias y se agota todo el PMM restante. Se restauran 7915/16107 marcos libres (ReleaseSmall 32/64 MiB) y 7875/16067 (Debug); pages=0, live=0, bytes=0. Conservados los patrones, contadores y permisos. BRK, fallos de protección, alias e IRQ siguen verificándose.
+- Siguiente: multitarea preventiva EL1, pilas independientes, cambio de contexto completo y sin reservar memoria en IRQ. La política de pilas debe considerar el frame de excepción de 816 B y evitar asumir contigüidad de marcos PMM. Sin pruebas de hardware ni medición de latencias todavía.

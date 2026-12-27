@@ -67,7 +67,34 @@ La búsqueda es lineal en el número de marcos del heap, con examen acotado de 2
 - QEMU (ELF de pruebas): tres tamaños en un marco; reutilización de hueco y patrones conservados; otro marco completo y un tercer marco en un heap diferente, rechazos de punteros. Agotar físicamente el resto del PMM usando una lista temporal en los propios marcos (sin heap auxiliar), comprobar OutOfMemory del heap y no mutación de contadores, devolver todos los marcos y verificar datos. Finalmente liberar todo y comprobar que el PMM vuelve al contador anterior al heap y ambas instancias están vacías.
 - Arranque normal: HEAP_READY con 0 páginas; prueba de integración excluida. El validador del host exige contadores y orden de hitos, con 32/64 MiB en pruebas, ReleaseSmall/Debug; las pruebas previas de MMU, excepciones e IRQ siguen presentes.
 
-Los resultados medidos se añadirán tras CI. No se afirma todavía mejora de velocidad, consumo mínimo de un sistema completo ni rendimiento físico.
+## Resultados verificados
+
+[CI #22, commit 8fc5b90](https://github.com/Dekeitt/nano-os/actions/runs/52082970348): success. 17 pruebas Python, 14 pruebas Zig (19/19 pasos del build test en cada modo), seis arranques QEMU. Zig 0.15.2, QEMU virt-8.2.
+
+| Modo | ELF normal | PT_LOAD normal | ELF pruebas | PT_LOAD pruebas |
+|---|---:|---:|---:|---:|
+| ReleaseSmall | 25.104 B | 39.024 B | 29.224 B | 44.932 B |
+| Debug | 1.232.760 B | 188.300 B | 1.267.080 B | 209.364 B |
+
+Frente al hito 04 normal (ReleaseSmall), mismo tamaño de archivo y +192 B de PT_LOAD. Aún no hay clientes de alloc/free en ese binario. 6 marcos MMU en normal y 8 más uno de prueba en el ELF de pruebas.
+
+| Modo / RAM | Marcos libres antes del heap (pruebas) | Marcos agotados adicionalmente | Marcos libres al terminar |
+|---|---:|---:|---:|
+| ReleaseSmall / 32 MiB | 7915 | 7912 | 7915 |
+| ReleaseSmall / 64 MiB | 16107 | 16104 | 16107 |
+| Debug / 32 MiB | 7875 | 7872 | 7875 |
+| Debug / 64 MiB | 16067 | 16064 | 16067 |
+
+Las tres páginas de heap completan el agotamiento; tras devolver todo, en cada caso pages=0, live=0 y bytes=0. Ejemplo real, ReleaseSmall 32 MiB:
+
+~~~text
+HEAP: header=80 quantum=16 max_request=4016 pages=0 free=7915
+NANO_HEAP_READY
+HEAP: packed=3 peak_pages=3 exhausted=7912 restored=7915 pages=0 live=0 bytes=0
+NANO_HEAP_OK
+~~~
+
+El arranque normal de 32 MiB conserva 7919 marcos libres (ReleaseSmall) o 7882 (Debug) y no ejecuta la prueba. No se afirma todavía mejora de velocidad, consumo mínimo de un sistema completo ni rendimiento físico.
 
 ## Decisión
 

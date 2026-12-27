@@ -8,8 +8,8 @@ Cada fase deberá pasar su prueba antes de marcarse como terminada. «Implementa
 | 02 CPU | Tabla VBAR_EL1, excepción deliberada diagnosticada, GIC y temporizador controlados | Verificado en [CI #5](https://github.com/Dekeitt/nano-os/actions/runs/52076818941), ReleaseSmall y Debug |
 | 03 Memoria física | Bitmap, reservas correctas, asignar/liberar y detectar agotamiento | Verificado en [CI #11](https://github.com/Dekeitt/nano-os/actions/runs/52078807550), 32/64 MiB, ReleaseSmall y Debug |
 | 04 Memoria virtual | Tablas 4 KiB, MMU activa, protección y fallos de página | Verificado en [CI #17](https://github.com/Dekeitt/nano-os/actions/runs/52081719421), 32/64 MiB, ReleaseSmall y Debug |
-| 05 Heap | Asignación/liberación, alineación y recuperación probadas | Pendiente |
-| 06 Multitarea | Dos hilos progresan por interrupciones de temporizador | Pendiente |
+| 05 Heap | Asignación/liberación, alineación, agotamiento y recuperación probados | Verificado en [CI #22](https://github.com/Dekeitt/nano-os/actions/runs/52082970348), 32/64 MiB, ReleaseSmall y Debug |
+| 06 Multitarea | Dos hilos EL1 progresan por interrupciones de temporizador, con contexto completo y pilas independientes | Siguiente |
 | 07 EL0 | Código de usuario aislado; acceso no permitido provoca excepción | Pendiente |
 | 08 Syscalls | SVC/ERET, argumentos validados y errores | Pendiente |
 | 09 Procesos | Cargar ELF64 estático y liberar sus recursos | Pendiente |
