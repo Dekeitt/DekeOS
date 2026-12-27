@@ -73,6 +73,26 @@ Los tests nativos verifican entradas DTB sintéticas, reservas, regiones disjunt
 
 Dos optimizaciones de arranque a evaluar: recuperar el DTB/hueco de 1 MiB cuando ya no se necesite el árbol original (o compactarlo conservando toda información necesaria) y excluir la prueba exhaustiva y el BRK deliberado de una compilación de producción. La prueba exhaustiva es instrumentación temporal de desarrollo: más adelante separar los diagnósticos del arranque normal y medir ciclos de asignación, tiempos de arranque y bytes cargados. No eliminar validaciones ni contexto de excepciones solo para ahorrar bytes. No hay pruebas de hardware real, SMP, memoria virtual, ni tiempo de latencia.
 
+## Resultados verificados
+
+[CI #11](https://github.com/Dekeitt/nano-os/actions/runs/52078807550), commit 39d44b8, Zig 0.15.2 y QEMU 8.2.2: 9 pruebas Python, 4 pruebas nativas Zig y las cuatro ejecuciones QEMU completadas correctamente. DTB real: 1.048.576 bytes, un intervalo de RAM y una reserva incorporada para el arranque.
+
+| Modo | RAM | Páginas totales | Reservadas | Libres, agotadas y restauradas |
+|---|---:|---:|---:|---:|
+| ReleaseSmall | 32 MiB | 8192 | 267 | 7925 |
+| ReleaseSmall | 64 MiB | 16384 | 267 | 16117 |
+| Debug | 32 MiB | 8192 | 302 | 7890 |
+| Debug | 64 MiB | 16384 | 302 | 16082 |
+
+| Modo | ELF | Memoria PT_LOAD |
+|---|---:|---:|
+| ReleaseSmall | 25.096 B | 36.164 B |
+| Debug | 1.214.184 B | 179.276 B |
+
+Estos son tamaños de archivo y suma de segmentos cargables, no la RAM total de una VM. 267 páginas reservadas equivalen a 1068 KiB; 1024 KiB son DTB, 44 KiB corresponden al resto del prefijo, incluidos alineamientos. El ELF previo de Hito 02 medía 16.888 B y sus PT_LOAD 23.587 B (ReleaseSmall).
+
+Se observaron NANO_BOOT_OK, NANO_EXCEPTION_OK, NANO_PMM_OK y NANO_TIMER_OK, en orden, con tres IRQ reales. Véase bitácora para los dos primeros intentos fallidos y sus correcciones.
+
 ## Referencias
 
 - [Devicetree Specification: flattened format](https://devicetree-specification.readthedocs.io/en/stable/flattened-format.html).

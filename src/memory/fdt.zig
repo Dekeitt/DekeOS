@@ -274,6 +274,11 @@ test "DTB v17: RAM y dos clases de reserva" {
     try t.expectEqual(region.Range{ .start = 0x40000000, .size = 32 * 1024 * 1024 }, map.ram[0]);
     try t.expectEqual(region.Range{ .start = 0x40002000, .size = 0x1000 }, map.reserved[0]);
     try t.expectEqual(region.Range{ .start = 0x40100000, .size = 0x2000 }, map.reserved[1]);
+    // Los bytes de relleno no forman parte del nombre.
+    var padded = fixture.valid;
+    padded[77] = 0xab;
+    try parse(&padded, &map);
+    try t.expectEqual(@as(usize, 1), map.ram_count);
 }
 
 test "DTB truncado, cabecera o token inválido y reserva dinámica" {

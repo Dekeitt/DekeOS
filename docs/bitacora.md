@@ -54,3 +54,12 @@ Hito 01 cerrado como verificado para QEMU. No hay prueba en hardware físico.
 - El hueco de 512 KiB no permite instalar el DTB generado por QEMU (capacidad 1 MiB). La corrección mueve el ELF a 0x40100000, amplía el slice y adapta el contrato de carga y las pruebas. No se reducirá el tamaño declarado del DTB sin una comprobación real.
 
 - [CI #10](https://github.com/Dekeitt/nano-os/actions/runs/52078672123), commit 798e75f: ahora se alcanza el lector del DTB, pero ambos arranques rechazan bytes de relleno no nulos (InvalidPadding). Se conserva la validación del límite y la alineación, ignorando el contenido de ese relleno no semántico para compatibilidad con el blob de QEMU/libfdt. Compilación, 9 tests Python y 4 tests Zig pasaron.
+
+### CI #11: memoria física verificada
+
+- [Ejecución 52078807550](https://github.com/Dekeitt/nano-os/actions/runs/52078807550), commit 39d44b8: **success**. Zig 0.15.2, QEMU 8.2.2, cuatro arranques, 9 tests Python y 4 tests Zig.
+- DTB leído en 0x40000000: 1.048.576 bytes, una región de RAM y una reserva de arranque añadida por el kernel. VBAR=0x40100800, BRK/ERET correctos, INTID 30, tres IRQ.
+- ReleaseSmall (32/64 MiB): 8192/16384 páginas, 267 reservadas, 7925/16117 libres; la prueba agota y restaura exactamente todos los marcos libres. ELF 25.096 B, PT_LOAD 36.164 B.
+- Debug (32/64 MiB): 302 reservadas, 7890/16082 libres restauradas. ELF 1.214.184 B, PT_LOAD 179.276 B.
+- Próximas optimizaciones a evaluar: recuperar padding del DTB cuando su propiedad esté clara, separar autopruebas y diagnóstico del camino de arranque normal, medir ciclos y huella real antes de ajustar contexto de excepciones.
+- La capacidad fija de 64 MiB y el parser parcial se limitan a QEMU; no hay MMU, aislamiento, SMP, soporte de hardware físico ni garantías de tiempo constante. Hito 04: traducción AArch64 de 4 KiB, MAIR/TCR/TTBR/SCTLR, protección y prueba de fallo de escritura.

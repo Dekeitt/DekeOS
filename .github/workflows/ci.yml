@@ -36,6 +36,6 @@ jobs:
       - name: Probar el validador de consola en el host
         run: python3 -m unittest discover -s tests -p 'test_*.py'
       - name: Validar el ejecutable y arrancarlo (ReleaseSmall)
-        run: zig build test
+        run: zig build test --summary all
       - name: Comprobar también el modo Debug
-        run: zig build test -Doptimize=Debug
+        run: zig build test -Doptimize=Debug --summary all

@@ -4,7 +4,7 @@ NanoOS distingue mecanismo (kernel) de política y presentación (programas). El
 
 ## Estado del kernel
 
-El hito 01 está verificado. Se incorpora el hito 02: VBAR_EL1, 16 vectores, salvado de contexto de 816 bytes, despacho de BRK e IRQ, GICv2 y reloj CNTP a 10 Hz nominales. La [CI #5](https://github.com/Dekeitt/nano-os/actions/runs/52076818941) verifica esta fase en ReleaseSmall y Debug. Véase [Hito 02](02-excepciones.md).
+El hito 01 está verificado. Se incorpora el hito 02: VBAR_EL1, 16 vectores, salvado de contexto de 816 bytes, despacho de BRK e IRQ, GICv2 y reloj CNTP a 10 Hz nominales. La [CI #5](https://github.com/Dekeitt/nano-os/actions/runs/52076818941) verifica esta fase en ReleaseSmall y Debug. Véase [Hito 02](02-excepciones.md). El hito 03 incorpora el PMM y el lector de DTB con memoria RAM y reservas dinámicamente detectadas (reservas estáticas descritas por DTB, no asignaciones dinámicas). [CI #11](https://github.com/Dekeitt/nano-os/actions/runs/52078807550) verifica agotamiento y recuperación de páginas con 32 y 64 MiB en ambos modos. La nueva entrada ELF está en 0x40100000 para dejar 1 MiB al DTB.
 
 ## Arquitectura futura (no implementada aún en su totalidad)
 
@@ -66,4 +66,4 @@ Los registros y mecanismos de la tabla son conceptos de diseño, no declaracione
 
 ## Rendimiento
 
-Las primeras mediciones distinguirán tamaño ELF, suma de `p_filesz`, suma de `p_memsz`, páginas físicas usadas y latencia. El arranque del kernel no incluye el tiempo del host, firmware o emulador. La [CI del hito 01](https://github.com/Dekeitt/nano-os/actions/runs/52020694456) verificó un ELF de 8.744 bytes y PT_LOAD de 16.897 bytes, con 32 MiB de RAM configurada; la CI #5 del hito 02 verifica un ELF de 16.888 bytes y PT_LOAD de 23.587 bytes en ReleaseSmall. No se ha medido aún el consumo global ni la latencia.
+Las primeras mediciones distinguirán tamaño ELF, suma de `p_filesz`, suma de `p_memsz`, páginas físicas usadas y latencia. El arranque del kernel no incluye el tiempo del host, firmware o emulador. La [CI del hito 01](https://github.com/Dekeitt/nano-os/actions/runs/52020694456) verificó un ELF de 8.744 bytes y PT_LOAD de 16.897 bytes, con 32 MiB de RAM configurada; la CI #5 del hito 02 verifica un ELF de 16.888 bytes y PT_LOAD de 23.587 bytes en ReleaseSmall. El hito 03 verifica 25.096 bytes de ELF y 36.164 bytes PT_LOAD en ReleaseSmall; 267 páginas reservadas (incluye 256 de DTB) y 7925/16117 libres con 32/64 MiB. El consumo global mínimo y la latencia siguen sin medirse.
