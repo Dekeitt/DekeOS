@@ -121,3 +121,6 @@ TIMER: IRQ count=9
 El oráculo verifica el orden de marcadores y los bytes exactos de stdout. Los cuatro probes producen los mismos resultados de SVC e IRQ; nueve IRQ totales (6 preempción EL1, 1 EL0 privado, 1 EL0 público, 1 después). Se conservan las pruebas anteriores y la ruta normal no emite ningún marcador de syscall.
 
 No se ha medido latencia de SVC/UART, uso máximo de pila ni hardware físico. Aunque el sondeo es acotado y las páginas están autorizadas y serializadas, no es una ABI estable ni un mecanismo de aislamiento general multiproceso.
+
+
+**Continuación:** [Hito 09 — ELF64 y proceso activo](09-procesos.md) reutiliza esta ABI y valida las páginas del nuevo dueño, incluidas constantes RO.

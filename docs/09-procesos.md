@@ -38,7 +38,7 @@ Las tablas se crean fuera de la raíz activa. Para cerrar alias de código, el l
 
 ## Ciclo de vida y pruebas
 
-Estado ready → running → stopped. Solo un dueño activo uniprocesador. La excepción inferior recibe el frame desde el vector EL0; SVC modifica x0 o emite acción de salida, IRQ retorna al mismo frame; una excepción síncrona no SVC termina el contexto y vuelve a una continuación EL1 fija. El reaper se ejecuta en EL1 **fuera del manejador**, no reutiliza memoria antes de TLBI.
+Estado ready → running → stopped. Solo un dueño activo uniprocesador. Metadatos de proceso en un slot estático del probe, construcción in situ para limitar la presión de pila; el canario y margen inferior se comprueban en el ciclo de carga y retirada. La excepción inferior recibe el frame desde el vector EL0; SVC modifica x0 o emite acción de salida, IRQ retorna al mismo frame; una excepción síncrona no SVC termina el contexto y vuelve a una continuación EL1 fija. El reaper se ejecuta en EL1 **fuera del manejador**, no reutiliza memoria antes de TLBI.
 
 - Parser nativo: entrada válida/BSS, cabecera truncada, clase/máquina/tipo, overflow, W^X, PT_INTERP/PT_DYNAMIC, páginas solapadas, guardia y punto de entrada inválido.
 - Constructor nativo: permisos RX/RO/RW, guardias, huecos y rollback por agotamiento/colisión.
@@ -46,6 +46,37 @@ Estado ready → running → stopped. Solo un dueño activo uniprocesador. La ex
 - Inyección de error de reserva para cada una de las páginas de tablas/imagen/pila, rechazo de cabecera y truncado. Al terminar cada programa: mapas retirados, contabilidad original, marcos limpios y alias RW/NX restaurados; el reloj se comprueba después. El ELF normal no incluye imagen/cargador de prueba.
 
 ## Límites
-No hay múltiples procesos residentes, VFS, argv/envp, señales, preempción EL0, relocaciones, ni carga desde programas externos. No se mide aún latencia ni hardware físico. Resultados de Zig/QEMU pendientes; el validador Python pasa 30 pruebas locales.
+No hay múltiples procesos residentes, VFS, argv/envp, señales, preempción EL0, relocaciones, ni carga desde programas externos. No se mide aún latencia ni hardware físico. Verificado en [CI #41](https://github.com/Dekeitt/nano-os/actions/runs/52121878431): 30 Python, 34 Zig, 29/29 pasos en ambos modos y seis arranques QEMU.
 
 [ADR-009](adr/0009-proceso-elf.md)
+
+## Resultados reproducibles
+
+[CI #41](https://github.com/Dekeitt/nano-os/actions/runs/52121878431), commit `b4a041a`, 27 de diciembre de 2026.
+
+| Compilación | ELF (B) | PT_LOAD (B) | Libres 32 MiB | Libres 64 MiB |
+|---|---:|---:|---:|---:|
+| ReleaseSmall normal | 25.120 | 40.860 | 7919 | No medido |
+| ReleaseSmall probe | 78.616 | 95.168 | 7903 | 16095 |
+| Debug normal | 1.242.632 | 193.868 | 7881 | No medido |
+| Debug probe | 1.451.624 | 314.572 | 7849 | 16041 |
+
+Cada instancia ocupa exactamente seis hojas de imagen/pila y dos tablas: 8 marcos (32 KiB). En ejecución, quedan 7895/16087 en ReleaseSmall y 7841/16033 en Debug. Todos vuelven al estado libre, limpios y sin traducciones de usuario; se verifican dos exit(23), cuatro abortos de proceso, ocho fallos inyectados de reserva y dos rechazos de encabezado por probe. 11 IRQ totales (6 scheduler, 2 probes EL0 anteriores, 2 ELF, 1 posterior). La aplicación está compilada ReleaseSmall en ambos modos del kernel.
+
+Salida real ReleaseSmall 32 MiB (extracto):
+~~~text
+PROC: rollback attempts=8 invalid=2 restored=7903
+PROC: run mode=0 entry=0x00000000c000001c pages=6 frames=8 free=7895
+ELF stdout: hello
+ELF cross: OK
+PROC: exit mode=0 status=23 irq=1 restored=7903 unmapped=6
+PROC: run mode=1 entry=0x00000000c000001c pages=6 frames=8 free=7895
+PROC: fault mode=1 esr=0x0000000092000007 pc=0x00000000c0000120 far=0x00000000c01fd000 irq=0 restored=7903 unmapped=6
+...
+NANO_PROCESS_OK
+TIMER: IRQ count=11
+~~~
+
+El ELF normal conserva 25.120 B de archivo (+168 B de PT_LOAD) y no contiene la aplicación ni el cargador sin referencias. El probe crece 24.592 B de archivo y 28.140 B de PT_LOAD frente al hito 08; incluye el archivo ELF independiente. No extrapolar al futuro kernel normal con ejecutables activos.
+
+La [CI #40](https://github.com/Dekeitt/nano-os/actions/runs/52121520788) pasó ReleaseSmall pero falló en Debug con ProcessBusy después de las syscalls. Se eliminan copias de estructuras grandes en pila mediante un slot estático y construcción in situ; se añaden comprobaciones de canario y margen inferior de pila. CI #41 pasa ambos modos con la pila de boot original de 16 KiB, sin ampliar su reserva. No es una medición exhaustiva del máximo de pila.
