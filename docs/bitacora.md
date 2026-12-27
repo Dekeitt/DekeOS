@@ -76,3 +76,10 @@ Hito 01 cerrado como verificado para QEMU. No hay prueba en hardware físico.
 - Tablas: 6 marcos (24 KiB) en arranque normal, 8 (32 KiB) más un marco de prueba (4 KiB) en ELF de pruebas; 259/260 páginas L3 y 15/31 bloques L2 para 32/64 MiB en este perfil. 
 - ELF normal ReleaseSmall 25.120 B, PT_LOAD 39.060 B; ELF de pruebas 25.128 B / 41.016 B. Debug normal 1.232.152 B / 188.244 B; pruebas 1.240.848 B / 194.572 B. Son mediciones del commit anterior a los refuerzos de validación.
 - Se añade comprobación de reservas externas que colisionen con las tres páginas MMIO, verificación de fronteras y PT_LOAD por página en host, y exclusión de recuperación deliberada en el binario normal. Estas mejoras requieren otra CI para confirmar resultados definitivos.
+
+### CI #17 — verificación definitiva del código
+
+- [Ejecución 52081719421](https://github.com/Dekeitt/nano-os/actions/runs/52081719421), commit 0c4f18e: success. 14 Python, 7 Zig, 17/17 pasos en ambos modos; seis arranques verdes. Permisos, registros, alias y dos Data Abort de escritura verificados; tres IRQ después de ERET. Normal sin BRK, agotamiento, alias ni fallos deliberados.
+- ReleaseSmall normal ELF 25.104 B y PT_LOAD 38.832 B (8 B y 2668 B más que hito 03). Pruebas ELF 25.128 B y PT_LOAD 41.112 B. Debug normal 1.227.336 B / 187.580 B; pruebas 1.241.104 B / 194.860 B.
+- Normal 32 MiB: 267 páginas reservadas (256 DTB), 6 tablas, 7919 libres. Pruebas 32/64 MiB: 8 tablas más un marco, 7916/16108 libres. 15/31 bloques L2. Debug normal 7883 libres; pruebas 7878/16070. No se ha medido tiempo de arranque ni latencia.
+- Siguiente: heap en kernel sobre PMM; se mantiene un espacio EL1 único sin EL0, SMP ni mapeo dinámico. No recuperar DTB hasta acordar su ciclo de vida.

@@ -6,17 +6,17 @@ Inspirado en la filosofía educativa de Nand2Tetris y la sencillez de KolibriOS,
 
 ## Estado
 
-**Hitos 01, 02 y 03 verificados.** El kernel se compila y arranca en QEMU virt-8.2 con Zig 0.15.2. La [CI #11](https://github.com/Dekeitt/nano-os/actions/runs/52078807550) del commit 39d44b8 valida ELF, BRK/ERET, lectura del DTB, agotamiento y recuperación del PMM, y tres IRQ reales de CNTP vía GICv2 en ReleaseSmall y Debug, con 32 y 64 MiB configurados. Consulta [Actions](../../actions) y la [bitácora](docs/bitacora.md).
+**Hitos 01, 02, 03 y 04 verificados.** [CI #17](https://github.com/Dekeitt/nano-os/actions/runs/52081719421) pasa 14 pruebas Python, 7 Zig y seis arranques QEMU. El kernel arranca en QEMU virt-8.2 con Zig 0.15.2; tiene PMM, MMU de EL1, cachés habilitadas, permisos de páginas y reloj con IRQ. Las pruebas incluyen traducción no identidad y dos Data Abort de protección recuperables. Consulta [Actions](../../actions) y [bitácora](docs/bitacora.md).
 
-| Medición (ReleaseSmall) | Hito 01 | Hito 02 | Hito 03 |
-|---|---:|---:|---:|
-| Archivo ELF | 8.744 B | 16.888 B | 25.096 B |
-| Suma memoria PT_LOAD, incluida pila | 16.897 B | 23.587 B | 36.164 B |
-| RAM configurada en la VM | 32 MiB | 32 MiB | 32 y 64 MiB |
+| Medición (ReleaseSmall) | Hito 01 | Hito 02 | Hito 03 | Hito 04 normal (CI #17) |
+|---|---:|---:|---:|---:|
+| Archivo ELF | 8.744 B | 16.888 B | 25.096 B | 25.104 B |
+| Suma memoria PT_LOAD, incluida pila | 16.897 B | 23.587 B | 36.164 B | 38.832 B |
+| RAM configurada en la VM | 32 MiB | 32 MiB | 32/64 MiB | 32/64 MiB en pruebas; 32 MiB normal |
 
-En ReleaseSmall el PMM detecta 8192 o 16384 páginas, reserva 267 (incluido 1 MiB para DTB) y recupera respectivamente 7925 o 16117 páginas libres. Los dos bitmaps ocupan 4096 bytes estáticos de BSS. La tabla de vectores ocupa 2048 bytes y cada excepción reserva un frame de 816 bytes en la pila existente. El temporizador funciona a 10 Hz nominales.
+El arranque normal usa seis páginas PMM de tablas (24 KiB); el ELF de pruebas usa ocho (32 KiB) y un marco de prueba adicional (4 KiB). El DTB de 1 MiB continúa reservado pero sin traducción. Los bitmaps ocupan 4096 bytes estáticos de BSS. La tabla de vectores ocupa 2048 bytes y cada excepción reserva un frame de 816 bytes. El temporizador funciona a 10 Hz nominales.
 
-Aún no hay MMU, multitarea, modo usuario, almacenamiento persistente ni escritorio. La RAM de la VM no representa la RAM mínima necesaria. El tiempo de arranque y la latencia todavía no se han medido.
+Aún no hay heap general, multitarea, aislamiento EL0, almacenamiento persistente ni escritorio. La RAM de la VM no representa la RAM mínima necesaria. El tiempo de arranque y la latencia todavía no se han medido.
 
 ## Objetivos de diseño
 
@@ -26,7 +26,7 @@ Aún no hay MMU, multitarea, modo usuario, almacenamiento persistente ni escrito
 | Lenguaje | Zig 0.15.2, ensamblador ARM solo donde sea imprescindible |
 | Kernel | Monolítico mínimo y modular |
 | Modo usuario | EL0 aislado; kernel en EL1 (previsto) |
-| Memoria | PMM de páginas de 4 KiB implementado; MMU y espacios separados previstos |
+| Memoria | PMM de 4 KiB, MMU EL1 y páginas protegidas implementados; espacios separados previstos |
 | Scheduler | Round Robin preventivo, un núcleo primero (previsto) |
 | Ejecutables | ELF64 estático (previsto para aplicaciones) |
 | GUI | Gestor de escritorio separado en EL0 (previsto) |
@@ -48,24 +48,13 @@ zig build check
 zig build run
 ```
 
-El ejecutable se instala en `zig-out/bin/nano.elf`. Salida verificada por CI #11 (ReleaseSmall, 32 MiB, consola serie):
+El ejecutable normal se instala en `zig-out/bin/nano.elf`. Activa la MMU y el reloj, pero no agota el PMM ni provoca excepciones deliberadas. La consola muestra `NANO_BOOT_OK`, `NANO_PMM_READY`, `NANO_MMU_READY` y `NANO_IDLE_READY`. Para ejecutar las autopruebas completas:
 
-```text
-NanoOS 0.1 | AArch64 / Zig
-CPU: EL1; BSS: OK
-NANO_BOOT_OK
-VECTORS: VBAR=0x0000000040100800
-EXC: BRK slot=4 ESR=0x00000000f2004e41 ELR=0x0000000040101090 FAR=0x0000000000000000 SPSR=0x00000000600003c5
-NANO_EXCEPTION_OK
-DTB: size=1048576 ram_regions=1 reserved_regions=1
-PMM: total=8192 reserved=267 free=7925 bitmap=2048 capacity=4096
-PMM: probe_pages=7925 restored=7925
-NANO_PMM_OK
-GICv2: timer INTID=30
-TIMER: frequency=62500000 Hz, rate=10 Hz
-TIMER: IRQ count=3
-NANO_TIMER_OK
+```sh
+zig build test --summary all
 ```
+
+El build genera un ELF separado de pruebas, `nano-probe.elf`, con BRK/ERET, agotamiento y recuperación del PMM, prueba de alias, dos Data Abort esperados y tres IRQ reales. Véase [Hito 04](docs/04-memoria-virtual.md) para salida y mediciones verificadas.
 
 QEMU sigue ejecutándose en espera; utiliza Ctrl+C para terminar. Si quieres comparar con una compilación de depuración:
 
@@ -74,7 +63,7 @@ zig build -Doptimize=Debug
 zig build test -Doptimize=Debug
 ```
 
-`zig build test` ejecuta tests nativos de DTB/PMM, valida el ELF y arranca QEMU con 32 y 64 MiB. Requiere BRK/ERET, agotamiento y recuperación de todas las páginas libres y al menos tres IRQ de reloj. GitHub Actions ejecuta estas comprobaciones también en Debug. Para probar únicamente los módulos Zig nativos, usa `zig build unit`.
+`zig build test` ejecuta pruebas nativas DTB/PMM/paging, valida ambos ELF, arranca el normal con 32 MiB y el de pruebas con 32 y 64 MiB. GitHub Actions repite en ReleaseSmall y Debug. Para probar únicamente los módulos Zig nativos, usa `zig build unit`.
 
 ## Estructura inicial
 
@@ -87,17 +76,19 @@ src/
   arch/aarch64/cpu.S          Operaciones privilegiadas
   arch/aarch64/cpu.zig        Interfaz Zig con CPU
   arch/aarch64/vectors.S      Tabla y contexto de excepción
-  arch/aarch64/exceptions.zig Despacho y prueba BRK
+  arch/aarch64/exceptions.zig Despacho, BRK y Data Abort
   memory/region.zig          Intervalos físicos y mapa de reservas
   memory/fdt.zig             Lector DTB v17 acotado
   memory/pmm.zig             Asignador de páginas físicas por bitmap
   memory/physical.zig        Integración y prueba del PMM en QEMU
+  memory/paging.zig          Constructor offline de tablas AArch64
+  memory/virtual.zig         Mapeo, activación y verificación de MMU
   drivers/pl011.zig           Consola serie MMIO
   drivers/gicv2.zig           Controlador de IRQ
   drivers/generic_timer.zig    Reloj de EL1
 tests/
   check_elf.py                Contrato de carga del ELF
-  boot_smoke.py               Prueba de arranque, BRK, PMM e IRQ en QEMU
+  boot_smoke.py               Pruebas de arranque, MMU, excepciones, PMM e IRQ
   test_smoke_validator.py     Pruebas del oráculo del host
 docs/                         Diseño, decisiones, hitos y bitácora
 .github/workflows/ci.yml       Compilación y pruebas de CI
@@ -109,6 +100,8 @@ docs/                         Diseño, decisiones, hitos y bitácora
 - [Hito 01: arranque AArch64 explicado paso a paso](docs/01-arranque.md).
 - [Hito 02: excepciones, GICv2 y temporizador](docs/02-excepciones.md).
 - [Hito 03: memoria física, DTB y PMM](docs/03-memoria-fisica.md).
+- [Hito 04: memoria virtual y MMU](docs/04-memoria-virtual.md).
+- [Decisión ADR-004: traducción AArch64 y permisos](docs/adr/0004-mmu-y-proteccion.md).
 - [Decisión ADR-003: bitmap de memoria física](docs/adr/0003-pmm-bitmap.md).
 - [Decisión ADR-002: contexto de excepción y reloj](docs/adr/0002-excepciones-y-timer.md).
 - [Hoja de ruta](docs/roadmap.md).

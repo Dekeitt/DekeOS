@@ -1,5 +1,7 @@
 # Hito 03 — Memoria física: del DTB al asignador
 
+> Documento del estado anterior a activar la MMU. Véase [Hito 04](04-memoria-virtual.md) para el estado actual y el nuevo ELF de pruebas.
+
 ## Qué problema resuelve
 
 Una dirección física identifica un byte de RAM o un registro de periférico. El kernel necesita saber qué RAM existe, qué parte ocupa él mismo y qué páginas puede entregar a otros subsistemas sin corromper datos.

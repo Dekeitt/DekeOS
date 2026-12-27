@@ -71,6 +71,44 @@ El manejador acepta únicamente Data Abort desde EL1h (EC=0x25), fallo de permis
 
 Se mantiene comprobación de límites, atributos y registros en el arranque normal. La separación evita el coste de autopruebas sin perder cobertura; no se afirma una reducción de tiempo medida. Los resultados de CI se registran en la bitácora. La liberación del DTB se pospone hasta disponer de una política de vida de los datos de hardware, pues todavía se necesitará en etapas de drivers y posible portabilidad.
 
+## Resultados verificados
+
+[CI #17](https://github.com/Dekeitt/nano-os/actions/runs/52081719421), commit 0c4f18e, Zig 0.15.2 y QEMU 8.2.2: 14 pruebas Python, 7 Zig y 17/17 pasos en ReleaseSmall y Debug. Se validan ambos ELF y seis arranques (normal 32 MiB y pruebas 32/64 MiB en cada modo).
+
+| Modo | ELF | Memoria PT_LOAD | Tablas PMM | Marco de prueba |
+|---|---:|---:|---:|---:|
+| ReleaseSmall normal | 25.104 B | 38.832 B | 6 (24 KiB) | 0 |
+| ReleaseSmall pruebas | 25.128 B | 41.112 B | 8 (32 KiB) | 1 (4 KiB) |
+| Debug normal | 1.227.336 B | 187.580 B | 6 (24 KiB) | 0 |
+| Debug pruebas | 1.241.104 B | 194.860 B | 8 (32 KiB) | 1 (4 KiB) |
+
+| Modo | RAM | Páginas libres antes de MMU | Bloques L2 | Hojas L3 | Libres después de MMU |
+|---|---:|---:|---:|---:|---:|
+| ReleaseSmall normal | 32 MiB | 7925 | 15 | 259 | 7919 |
+| ReleaseSmall pruebas | 32 MiB | 7925 | 15 | 260 | 7916 |
+| ReleaseSmall pruebas | 64 MiB | 16117 | 31 | 260 | 16108 |
+| Debug normal | 32 MiB | 7889 | 15 | 259 | 7883 |
+| Debug pruebas | 32 MiB | 7887 | 15 | 260 | 7878 |
+| Debug pruebas | 64 MiB | 16079 | 31 | 260 | 16070 |
+
+ReleaseSmall normal: 267 marcos reservados por el PMM, de los que 256 corresponden al DTB (1 MiB) y 11 (44 KiB) al prefijo del kernel; 6 marcos de tablas adicionales (24 KiB). El kernel y las tablas, descontando el DTB, ocupan 68 KiB en páginas físicas contabilizadas, no una medición de RAM mínima del sistema. El ELF normal aumenta solo 8 B respecto al hito 03; PT_LOAD crece 2668 B y las tablas se asignan por PMM fuera de PT_LOAD.
+
+Salida real del ELF de pruebas ReleaseSmall, 32 MiB (extracto de CI #17):
+
+~~~text
+MMU: layout text=0x0000000040100000 rodata=0x0000000040104000 data=0x0000000040105000 end=0x000000004010b000
+MMU: root=0x000000004010c000 tables=8 pages=260 blocks=15 scratch=1 free=7916
+MMU: SCTLR=0x0000000000cd183d TCR=0x00000000b5993519 MAIR=0x000000000000ff00 TTBR0=0x000000004010c000
+NANO_MMU_READY
+MMU: alias=0x0000000080000000 physical=0x000000004010b000 PAR=0xff0000004010bb80
+EXC: DATA_ABORT slot=4 ESR=0x000000009600004f ELR=0x000000004010116c FAR=0x0000000080000000 SPSR=0x00000000600003c5
+EXC: DATA_ABORT slot=4 ESR=0x000000009600004f ELR=0x000000004010116c FAR=0x0000000040104000 SPSR=0x00000000800003c5
+MMU: rodata=0x0000000040104000 unchanged
+NANO_MMU_OK
+~~~
+
+El oráculo comprueba TTBR0, TCR, MAIR, bits M/C/I/WXN, cuenta de marcos, cobertura, PAR y ambos síndromes FAR/ELR. Tras esto se observan 3 IRQ de CNTP y NANO_TIMER_OK. El resultado normal es NANO_IDLE_READY sin autopruebas.
+
 ## Referencias
 
 - [Arm: Learn the architecture — Memory management](https://developer.arm.com/-/media/Arm%20Developer%20Community/PDF/Learn%20the%20Architecture/LearnTheArchitecture-MemoryManagement-101811_0100_00_en.pdf).

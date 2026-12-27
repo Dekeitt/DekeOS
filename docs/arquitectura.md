@@ -4,7 +4,7 @@ NanoOS distingue mecanismo (kernel) de política y presentación (programas). El
 
 ## Estado del kernel
 
-El hito 01 está verificado. Se incorpora el hito 02: VBAR_EL1, 16 vectores, salvado de contexto de 816 bytes, despacho de BRK e IRQ, GICv2 y reloj CNTP a 10 Hz nominales. La [CI #5](https://github.com/Dekeitt/nano-os/actions/runs/52076818941) verifica esta fase en ReleaseSmall y Debug. Véase [Hito 02](02-excepciones.md). El hito 03 incorpora el PMM y el lector de DTB con memoria RAM y reservas dinámicamente detectadas (reservas estáticas descritas por DTB, no asignaciones dinámicas). [CI #11](https://github.com/Dekeitt/nano-os/actions/runs/52078807550) verifica agotamiento y recuperación de páginas con 32 y 64 MiB en ambos modos. La nueva entrada ELF está en 0x40100000 para dejar 1 MiB al DTB.
+El hito 01 está verificado. Se incorpora el hito 02: VBAR_EL1, 16 vectores, salvado de contexto de 816 bytes, despacho de BRK e IRQ, GICv2 y reloj CNTP a 10 Hz nominales. La [CI #5](https://github.com/Dekeitt/nano-os/actions/runs/52076818941) verifica esta fase en ReleaseSmall y Debug. Véase [Hito 02](02-excepciones.md). El hito 03 incorpora el PMM y el lector de DTB con memoria RAM y reservas dinámicamente detectadas (reservas estáticas descritas por DTB, no asignaciones dinámicas). [CI #11](https://github.com/Dekeitt/nano-os/actions/runs/52078807550) verifica agotamiento y recuperación de páginas con 32 y 64 MiB en ambos modos. La entrada ELF está en 0x40100000 para dejar 1 MiB al DTB. El [hito 04](04-memoria-virtual.md) activa la MMU de EL1 y cachés: VA 39 bits, PA 32 bits, mapas de 4 KiB y bloques L2 de 2 MiB. W^X y atributos Device/Normal; excluye las reservas. Se separa el ELF normal del ELF de pruebas.
 
 ## Arquitectura futura (no implementada aún en su totalidad)
 
@@ -56,7 +56,7 @@ Los registros y mecanismos de la tabla son conceptos de diseño, no declaracione
 
 - Asignador físico implementado: páginas de 4096 bytes, bitmap doble, regiones de RAM desde el DTB; véase [hito 03](03-memoria-fisica.md).
 - Reservar DTB, código, datos, BSS, pila y reservas estáticas; MMIO queda fuera de los intervalos RAM gestionados.
-- Espacios virtuales separados mediante tablas de traducción; marcar datos NX y código de solo lectura.
+- MMU activa: espacio EL1 único, datos NX y código de solo lectura. Los espacios virtuales separados y EL0 son trabajo futuro.
 - Validar todo puntero de usuario y longitud antes de copiar o compartir datos.
 - Cambiar de contexto preservando registros de acuerdo con AAPCS64 y la ABI propia; gestionar estado FP/SIMD cuando exista multitarea.
 
@@ -66,4 +66,4 @@ Los registros y mecanismos de la tabla son conceptos de diseño, no declaracione
 
 ## Rendimiento
 
-Las primeras mediciones distinguirán tamaño ELF, suma de `p_filesz`, suma de `p_memsz`, páginas físicas usadas y latencia. El arranque del kernel no incluye el tiempo del host, firmware o emulador. La [CI del hito 01](https://github.com/Dekeitt/nano-os/actions/runs/52020694456) verificó un ELF de 8.744 bytes y PT_LOAD de 16.897 bytes, con 32 MiB de RAM configurada; la CI #5 del hito 02 verifica un ELF de 16.888 bytes y PT_LOAD de 23.587 bytes en ReleaseSmall. El hito 03 verifica 25.096 bytes de ELF y 36.164 bytes PT_LOAD en ReleaseSmall; 267 páginas reservadas (incluye 256 de DTB) y 7925/16117 libres con 32/64 MiB. El consumo global mínimo y la latencia siguen sin medirse.
+Las primeras mediciones distinguirán tamaño ELF, suma de `p_filesz`, suma de `p_memsz`, páginas físicas usadas y latencia. El arranque del kernel no incluye el tiempo del host, firmware o emulador. La [CI del hito 01](https://github.com/Dekeitt/nano-os/actions/runs/52020694456) verificó un ELF de 8.744 bytes y PT_LOAD de 16.897 bytes, con 32 MiB de RAM configurada; la CI #5 del hito 02 verifica un ELF de 16.888 bytes y PT_LOAD de 23.587 bytes en ReleaseSmall. El hito 03 verifica 25.096 bytes de ELF y 36.164 bytes PT_LOAD en ReleaseSmall; 267 páginas reservadas (incluye 256 de DTB) y 7925/16117 libres con 32/64 MiB. El [hito 04, CI #17](https://github.com/Dekeitt/nano-os/actions/runs/52081719421) activa cachés y traducción: ELF normal 25.104 B, PT_LOAD 38.832 B en ReleaseSmall, 6 marcos de tablas en ejecución normal y 8 en pruebas (más un marco de alias). El consumo global mínimo y la latencia siguen sin medirse.
