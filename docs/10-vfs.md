@@ -63,6 +63,41 @@ En write/open se copia primero todo el buffer de entrada a memoria privada del k
 - Invitado: ELF Zig original lee bienvenida, prueba punteros RO/RX/kernel/MMIO/guardia/overflow, transferencia cruzando dos páginas RW, EOF y cola sin modificar. Crea y reabre nota; comprueba que write y read inválidos no alteran cursor, prueba truncado, agota FD y cuatro slots, llena 512 B y rechaza crecimiento sin prefijo.
 - Se realizan dos ejecuciones normales y cuatro abortos de proceso. Cada salida normal deja 2 FD abiertos y cada aborto deja 1; EL1 cierra todos. La segunda ejecución ve archivos de la primera pero no sus FD. Al final se validan cuatro archivos, 0 descriptores y mismas páginas PMM libres. Se conservan las pruebas de memoria, scheduler, SVC y loader anteriores.
 
-Resultados de Zig/QEMU pendientes; 32 pruebas Python locales superadas.
+Verificado en [CI #45](https://github.com/Dekeitt/nano-os/actions/runs/52127796555): 32 Python, 42 Zig, 29/29 pasos en ambos modos y seis arranques QEMU.
 
 [ADR-010](adr/0010-vfs-ram.md)
+
+## Resultados reproducibles
+
+[CI #45](https://github.com/Dekeitt/nano-os/actions/runs/52127796555), commit `9c004d0`, 27 de diciembre de 2026.
+
+| Compilación | ELF (B) | PT_LOAD (B) | Libres 32 MiB | Libres 64 MiB |
+|---|---:|---:|---:|---:|
+| ReleaseSmall normal | 25.120 | 40.860 | 7919 | No medido |
+| ReleaseSmall probe | 82.712 | 102.276 | 7901 | 16093 |
+| Debug normal | 1.242.632 | 193.868 | 7881 | No medido |
+| Debug probe | 1.490.808 | 334.996 | 7843 | 16035 |
+
+Store=2192 B (2048 datos + 144 metadatos/acolchado), Table=24 B por dueño, medidos en AArch64. Normal sin crecimiento. Probe aumenta 4096 B de archivo y 7108 B PT_LOAD, dos marcos residentes más ReleaseSmall (seis Debug) frente a 09; incluye código y aplicación de prueba ampliados. Durante cada proceso 8 marcos dinámicos (32 KiB), quedan 7893/16085 ReleaseSmall, 7835/16027 Debug; se recuperan todos. No hay asignaciones PMM del disco ni la tabla.
+
+Extracto real ReleaseSmall 32 MiB:
+
+~~~text
+VFS: ready files=1 slots=4 fds=4 capacity=512 store=2192 table=24
+PROC: rollback attempts=8 invalid=2 restored=7901
+VFS user: OK
+PROC: exit mode=0 status=23 irq=1 restored=7901 unmapped=6
+VFS: reaped mode=0 closed=2 remaining=0
+VFS: reaped mode=1 closed=1 remaining=0
+VFS: reaped mode=2 closed=1 remaining=0
+VFS: reaped mode=3 closed=1 remaining=0
+VFS: reaped mode=4 closed=1 remaining=0
+VFS user: OK
+PROC: exit mode=0 status=23 irq=1 restored=7901 unmapped=6
+VFS: reaped mode=0 closed=2 remaining=0
+VFS: final files=4 handles=0 restored=7901
+NANO_VFS_OK
+TIMER: IRQ count=11
+~~~
+
+Cuatro probes verdes; se cierran 8 descriptores por probe, archivos perduran solo en RAM. La imagen normal aún no ejecuta aplicaciones ni incluye VFS. Sin hardware físico, medición de latencia, ejecución desde VFS ni persistencia.

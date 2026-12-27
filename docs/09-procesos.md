@@ -80,3 +80,6 @@ TIMER: IRQ count=11
 El ELF normal conserva 25.120 B de archivo (+168 B de PT_LOAD) y no contiene la aplicación ni el cargador sin referencias. El probe crece 24.592 B de archivo y 28.140 B de PT_LOAD frente al hito 08; incluye el archivo ELF independiente. No extrapolar al futuro kernel normal con ejecutables activos.
 
 La [CI #40](https://github.com/Dekeitt/nano-os/actions/runs/52121520788) pasó ReleaseSmall pero falló en Debug con ProcessBusy después de las syscalls. Se eliminan copias de estructuras grandes en pila mediante un slot estático y construcción in situ; se añaden comprobaciones de canario y margen inferior de pila. CI #41 pasa ambos modos con la pila de boot original de 16 KiB, sin ampliar su reserva. No es una medición exhaustiva del máximo de pila.
+
+
+**Continuación:** [Hito 10 — VFS](10-vfs.md) incorpora la tabla de FD propia del contexto y el cierre en el reaper.

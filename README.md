@@ -6,13 +6,13 @@ Inspirado en la filosofía educativa de Nand2Tetris y la sencillez de KolibriOS,
 
 ## Estado
 
-**Hitos 01–09 verificados.** [CI #41](https://github.com/Dekeitt/nano-os/actions/runs/52121878431) pasa 30 pruebas Python, 34 Zig y seis arranques QEMU. Kernel AArch64 Zig 0.15.2: PMM, MMU EL1, cachés, protección, heap, reloj con IRQ, multitarea preventiva EL1, ejecución EL0, ABI experimental SVC y cargador ELF64 estático (un contexto activo en probe). Los cuatro probes conservan las pruebas anteriores y ejecutan un programa Zig independiente seis veces: dos exit 23, cuatro abortos, ocho rollback de reservas, dos rechazos de ELF y recuperación exacta de ocho marcos por ejecución. Consulta [Actions](../../actions) y [bitácora](docs/bitacora.md).
+**Hitos 01–10 verificados.** [CI #45](https://github.com/Dekeitt/nano-os/actions/runs/52127796555) pasa 32 pruebas Python, 42 Zig y seis arranques QEMU. Kernel AArch64 Zig 0.15.2: PMM, MMU EL1, cachés, protección, heap, reloj con IRQ, multitarea preventiva EL1, EL0, SVC, ELF64 estático y VFS temporal. Los cuatro probes conservan hitos anteriores y ejecutan el ELF seis veces: dos exit 23, cuatro abortos, ocho rollback de reservas, dos ELF rechazados, recuperación de ocho marcos por ejecución y ocho descriptores cerrados en total; quedan cuatro archivos en RAM y cero handles. Consulta [Actions](../../actions) y [bitácora](docs/bitacora.md).
 
-| Medición (ReleaseSmall) | Hito 01 | Hito 02 | Hito 03 | Hito 04 normal | Hito 05 normal | Hito 06 normal | Hito 07 normal (CI #32) | Hito 08 normal (CI #36) | Hito 09 normal (CI #41) |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Archivo ELF | 8.744 B | 16.888 B | 25.096 B | 25.104 B | 25.104 B | 25.120 B | 25.120 B | 25.120 B | 25.120 B |
-| Suma memoria PT_LOAD, incluida pila | 16.897 B | 23.587 B | 36.164 B | 38.832 B | 39.024 B | 40.416 B | 40.692 B | 40.692 B | 40.860 B |
-| RAM configurada en la VM | 32 MiB | 32 MiB | 32/64 MiB | 32/64 MiB en pruebas; 32 MiB normal | 32/64 MiB en pruebas; 32 MiB normal | 32/64 MiB en pruebas; 32 MiB normal | 32/64 MiB en pruebas; 32 MiB normal | 32/64 MiB en pruebas; 32 MiB normal | 32/64 MiB en pruebas; 32 MiB normal |
+| Medición (ReleaseSmall) | Hito 01 | Hito 02 | Hito 03 | Hito 04 normal | Hito 05 normal | Hito 06 normal | Hito 07 normal (CI #32) | Hito 08 normal (CI #36) | Hito 09 normal (CI #41) | Hito 10 normal (CI #45) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Archivo ELF | 8.744 B | 16.888 B | 25.096 B | 25.104 B | 25.104 B | 25.120 B | 25.120 B | 25.120 B | 25.120 B | 25.120 B |
+| Suma memoria PT_LOAD, incluida pila | 16.897 B | 23.587 B | 36.164 B | 38.832 B | 39.024 B | 40.416 B | 40.692 B | 40.692 B | 40.860 B | 40.860 B |
+| RAM configurada en la VM | 32 MiB | 32 MiB | 32/64 MiB | 32/64 MiB en pruebas; 32 MiB normal | 32/64 MiB en pruebas; 32 MiB normal | 32/64 MiB en pruebas; 32 MiB normal | 32/64 MiB en pruebas; 32 MiB normal | 32/64 MiB en pruebas; 32 MiB normal | 32/64 MiB en pruebas; 32 MiB normal | 32/64 MiB en pruebas; 32 MiB normal |
 
 El arranque normal usa seis páginas PMM de tablas (24 KiB); el ELF de pruebas usa ocho (32 KiB) y un marco de prueba adicional (4 KiB). El DTB de 1 MiB continúa reservado pero sin traducción. Los bitmaps ocupan 4096 bytes estáticos de BSS. La tabla de vectores ocupa 2048 bytes y cada excepción reserva un frame de 816 bytes. El temporizador funciona a 10 Hz nominales.
 
@@ -25,6 +25,8 @@ EL0: rama temporal L1[3] con código RO/X, datos y pila RW/NX; tres hojas, hueco
 ABI experimental v1: SVC #0, info/write/exit, validación de rangos completos y traducciones EL0, copia acotada a 256 B, UART cruda con progreso parcial/EAGAIN y salida controlada. Segundo programa EL0 en el probe y plataforma uniprocesador; no cambia el protocolo privado anterior. Probe ReleaseSmall: 54.024 B ELF, 67.028 B PT_LOAD; 7909/16101 páginas libres con 32/64 MiB, antes y después del contexto. Normal: 25.120 B ELF / 40.692 B PT_LOAD, sin crecimiento frente al hito 07 (no incluye las rutas sin referencias). Resultados: [hito 08](docs/08-syscalls.md).
 
 Cargador ELF64 y ciclo de vida de un único proceso activo: se crea un ELF Zig independiente (`hello.elf`), se carga desde bytes embebidos en el probe, se verifican segmentos RX/R/RW-NX, BSS cero, pila y validación de syscalls; exit y aborto terminan el proceso y el reaper limpia la rama y recupera las páginas. El ELF normal sigue sin procesos ejecutados al arrancar: 25.120 B ELF / 40.860 B PT_LOAD (+168 B), 7919 páginas libres con 32 MiB. Probe ReleaseSmall 78.616 B / 95.168 B; aplicación utiliza 8 marcos (32 KiB: 6 hojas, 2 tablas), todos recuperados. [Hito 09](docs/09-procesos.md).
+
+VFS temporal: raíz plana, 4 nodos × 512 B, 4 descriptores por proceso; open/close/read y write a FD archivo. Copia de usuario transaccional (RW en destino, validar todas las hojas antes de copiar), cierre automático al salir o abortar, datos conservados en RAM entre procesos. Almacén 2192 B y tabla 24 B por proceso; sin asignación PMM adicional para el almacén, sin disco persistente. Normal ReleaseSmall 25.120 B / 40.860 B sin cambios; probe 82.712 B / 102.276 B. Los ocho marcos dinámicos del ELF se recuperan. [Hito 10](docs/10-vfs.md).
 
 Aún no hay asignaciones de heap multipágina, múltiples espacios de usuario simultáneos, ABI estable, scheduler EL0, sincronización entre hilos, almacenamiento persistente ni escritorio. La RAM de la VM no representa la RAM mínima necesaria. El tiempo de arranque y la latencia todavía no se han medido.
 
@@ -73,7 +75,7 @@ zig build -Doptimize=Debug
 zig build test -Doptimize=Debug
 ```
 
-`zig build test` ejecuta pruebas nativas DTB/PMM/paging/heap/scheduler/protocolo EL0/ABI/plan de buffers/parser ELF, valida ambos ELF, arranca el normal con 32 MiB y el de pruebas con 32 y 64 MiB. GitHub Actions repite en ReleaseSmall y Debug. Para probar únicamente los módulos Zig nativos, usa `zig build unit`.
+`zig build test` ejecuta pruebas nativas DTB/PMM/paging/heap/scheduler/protocolo EL0/ABI/plan de buffers/parser ELF/VFS, valida ambos ELF, arranca el normal con 32 MiB y el de pruebas con 32 y 64 MiB. GitHub Actions repite en ReleaseSmall y Debug. Para probar únicamente los módulos Zig nativos, usa `zig build unit`.
 
 ## Estructura inicial
 
@@ -108,6 +110,8 @@ src/
   syscall/abi.zig           Dispatcher puro y errores experimentales
   syscall/range.zig         Plan acotado de hojas usuario
   syscall/kernel.zig        Validación MMU y backend de syscalls
+  fs/vfs.zig                RAM disk fijo y tabla de handles
+  test_vfs.zig              Pruebas host de ABI + VFS
   drivers/pl011.zig           Consola serie MMIO
   drivers/gicv2.zig           Controlador de IRQ
   drivers/generic_timer.zig    Reloj de EL1
@@ -132,6 +136,8 @@ docs/                         Diseño, decisiones, hitos y bitácora
 - [Hito 06: multitarea preventiva EL1](docs/06-multitarea.md).
 - [Hito 07: primer programa aislado en EL0](docs/07-modo-usuario.md).
 - [Hito 08: syscalls y copia segura de buffers](docs/08-syscalls.md).
+- [Hito 10: VFS temporal](docs/10-vfs.md).
+- [Decisión ADR-010: RAM disk acotado](docs/adr/0010-vfs-ram.md).
 - [Hito 09: carga ELF64 y ciclo de vida de procesos](docs/09-procesos.md).
 - [Decisión ADR-009: proceso ELF único](docs/adr/0009-proceso-elf.md).
 - [Decisión ADR-008: ABI experimental SVC](docs/adr/0008-abi-svc.md).

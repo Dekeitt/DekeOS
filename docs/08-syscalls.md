@@ -124,3 +124,6 @@ No se ha medido latencia de SVC/UART, uso máximo de pila ni hardware físico. A
 
 
 **Continuación:** [Hito 09 — ELF64 y proceso activo](09-procesos.md) reutiliza esta ABI y valida las páginas del nuevo dueño, incluidas constantes RO.
+
+
+[Hito 10](10-vfs.md) amplía el despacho v1 únicamente para el dueño ELF con open/close/read y write a FD de archivo; conserva el despacho antiguo del probe estático.
