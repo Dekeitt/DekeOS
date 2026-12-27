@@ -84,6 +84,11 @@ jobs:
             python3 tests/gpu_performance.py --union "$RUNNER_TEMP/nano-gpu-$mode-false/bin/nano-persistent.elf" --precise "$RUNNER_TEMP/nano-gpu-$mode-true/bin/nano-persistent.elf" --label "$mode" --memory $memory | tee -a "$RUNNER_TEMP/nanobench.log"
           done
 
+      - name: Bare metal ARM64 compute reference
+        shell: bash
+        run: |
+          zig cc -target aarch64-freestanding-none -O2 -ffreestanding -fno-stack-protector -nostdlib -Wl,-T,benchmarks/baremetal/link.ld benchmarks/baremetal/start.S benchmarks/baremetal/main.c -o "$RUNNER_TEMP/baremetal.elf"
+          python3 benchmarks/baremetal/run.py "$RUNNER_TEMP/baremetal.elf" | tee "$RUNNER_TEMP/baremetal.json"
       - name: Find previous successful main baseline
         env:
           GH_TOKEN: ${{ github.token }}
@@ -105,4 +110,5 @@ jobs:
           path: |
             ${{ runner.temp }}/nanobench.log
             ${{ runner.temp }}/nanobench.json
+            ${{ runner.temp }}/baremetal.json
           retention-days: 90

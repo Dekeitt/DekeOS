@@ -22,3 +22,7 @@ Próximos adaptadores: contador monotónico, copia de memoria con checksum, camb
 ## Referencia automática
 
 CI busca el último informe disponible de un push exitoso anterior en main (hasta 30 ejecuciones). Comprueba identidad del commit y esquema. Si no existe, registra un arranque de referencia. Si cambia la plataforma, solo compara contadores deterministas; no compara tiempos. Los errores de descarga no se silencian. Las referencias caducan a los 90 días. Bash explícito activa pipefail para no ocultar fallos tras tee.
+
+## Referencia bare metal ARM64 (experimental)
+
+CI compila un ELF independiente con zig cc -O2, sin libc ni NanoOS. QEMU virt-8.2, Cortex-A53, TCG, 32 MiB, un núcleo. Once lotes de 100000 iteraciones de una recurrencia entera de 64 bits, primer lote calentamiento, checksum validado por Python. Se guardan ticks originales y microsegundos del contador arquitectónico, no ciclos de CPU. UART fuera del intervalo medido. El perfil no configura MMU ni scheduler. Pendiente ejecutar la misma carga en EL0 de NanoOS con configuración de caché equivalente; todavía no permite calcular sobrecarga del SO. El informe baremetal.json se conserva separado hasta validar el adaptador.
