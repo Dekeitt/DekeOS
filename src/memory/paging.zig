@@ -1,5 +1,5 @@
 //! Traducción etapa 1 EL1, TTBR0, VA de 39 bits, PA de 32 bits, gránulo de 4 KiB.
-//! Constructor offline: nunca modificar tablas activas con esta API.
+//! Constructor offline y rama de usuario desmontable. Publicación activa en virtual.zig.
 pub const page_size: u64 = 4096;
 pub const block_size: u64 = 2 * 1024 * 1024;
 pub const va_limit: u64 = 1 << 39;
@@ -14,6 +14,8 @@ pub const Kind = enum {
     rodata,
     data,
     device,
+    user_code,
+    user_data,
 
     fn attributes(self: Kind) u64 {
         const af: u64 = 1 << 10;
@@ -21,11 +23,15 @@ pub const Kind = enum {
         const pxn: u64 = 1 << 53;
         const ro: u64 = 1 << 7; // AP=10: EL1 solo lectura, EL0 sin acceso.
         const normal: u64 = (1 << 2) | (3 << 8); // AttrIndx=1, Inner Shareable.
-        return af | uxn | switch (self) {
-            .code => normal | ro,
-            .rodata => normal | ro | pxn,
-            .data => normal | pxn,
-            .device => (2 << 8) | pxn, // AttrIndx=0, Device-nGnRnE.
+        const user: u64 = 1 << 6; // AP[1]=1: acceso EL0
+        const ng: u64 = 1 << 11; // no global (ASID actual=0)
+        return af | switch (self) {
+            .code => normal | ro | uxn,
+            .rodata => normal | ro | pxn | uxn,
+            .data => normal | pxn | uxn,
+            .device => (2 << 8) | pxn | uxn, // Device-nGnRnE
+            .user_code => normal | ro | user | pxn | ng, // AP=11, RX EL0
+            .user_data => normal | user | pxn | uxn | ng, // AP=01, RW/NX
         };
     }
 };
@@ -36,6 +42,7 @@ pub const tcr: u64 = 25 | (1 << 8) | (1 << 10) | (3 << 12) | // T0SZ=25, TG0=4Ki
 pub const sctlr_enabled: u64 = (1 << 0) | (1 << 2) | (1 << 12) | (1 << 19); // M, C, I, WXN
 
 pub fn descriptor(pa: u64, size: Size, kind: Kind) !u64 {
+    if (size == .block and (kind == .user_code or kind == .user_data)) return error.UserBlockUnsupported;
     const alignment = if (size == .page) page_size else block_size;
     if (pa >= pa_limit or pa % alignment != 0) return error.InvalidPhysicalAddress;
     return pa | kind.attributes() | @as(u64, if (size == .page) 3 else 1);
@@ -144,7 +151,81 @@ pub const Builder = struct {
         return entry.bits == expected;
     }
 
+    pub fn matchesPage(self: *const Builder, storage: anytype, va: u64, pa: u64, kind: Kind) bool {
+        const entry = self.leaf(storage, va) orelse return false;
+        const expected = descriptor(pa, .page, kind) catch return false;
+        return entry.size == .page and entry.bits == expected;
+    }
+
+    pub fn mappedSize(self: *const Builder, storage: anytype, va: u64) ?Size {
+        const entry = self.leaf(storage, va) orelse return null;
+        return entry.size;
+    }
+
 };
+
+// Ventana de 1 GiB dedicada a EL0, en L1[3]. Solo se ocupan tres hojas L3.
+// La rama se construye desconectada; el código no pertenece a la rama,
+// es una página RO dedicada en el kernel. Datos/pila y tablas sí.
+pub const user_code_va: u64 = 0xc0000000;
+pub const user_guard_va: u64 = user_code_va + page_size;
+pub const user_data_va: u64 = user_code_va + 2 * page_size;
+pub const user_stack_va: u64 = user_code_va + 4 * page_size;
+pub const user_stack_top: u64 = user_stack_va + page_size;
+pub const user_root_index: usize = 3;
+pub const user_frame_count: usize = 4;
+
+pub const UserBranch = struct {
+    frames: [user_frame_count]u64 = [_]u64{0} ** user_frame_count,
+    count: usize = 0,
+
+    pub fn create(storage: anytype, code_pa: u64) !UserBranch {
+        const code = try descriptor(code_pa, .page, .user_code);
+        var self: UserBranch = .{};
+        errdefer self.destroy(storage);
+        while (self.count < user_frame_count) {
+            const pa = try storage.alloc();
+            if (pa == 0 or pa >= pa_limit or pa % page_size != 0 or pa == code_pa) {
+                storage.release(pa);
+                return error.InvalidUserFrame;
+            }
+            @memset(storage.table(pa), 0);
+            self.frames[self.count] = pa;
+            self.count += 1;
+        }
+        const l2 = storage.table(self.frames[0]);
+        const l3 = storage.table(self.frames[1]);
+        l2[0] = self.frames[1] | 3;
+        l3[index(user_code_va, 12)] = code;
+        l3[index(user_data_va, 12)] = try descriptor(self.dataPA(), .page, .user_data);
+        l3[index(user_stack_va, 12)] = try descriptor(self.stackPA(), .page, .user_data);
+        return self;
+    }
+
+    pub fn rootEntry(self: *const UserBranch) u64 {
+        return self.frames[0] | 3;
+    }
+
+    pub fn dataPA(self: *const UserBranch) u64 {
+        return self.frames[2];
+    }
+
+    pub fn stackPA(self: *const UserBranch) u64 {
+        return self.frames[3];
+    }
+
+    /// Solo desconectada, y después de TLBI si estuvo activa.
+    pub fn destroy(self: *UserBranch, storage: anytype) void {
+        while (self.count != 0) {
+            self.count -= 1;
+            const pa = self.frames[self.count];
+            @memset(storage.table(pa), 0);
+            storage.release(pa);
+            self.frames[self.count] = 0;
+        }
+    }
+};
+
 
 const Fake = struct {
     tables: [8]Table = undefined,
@@ -215,4 +296,47 @@ test "agotamiento de tablas y limpieza" {
     try t.expectEqual(@as(usize, 2), builder.table_count);
     builder.deinit(&storage);
     try t.expectEqual(@as(usize, 0), storage.count);
+}
+
+test "EL0: AP, UXN/PXN, nG y hojas separadas" {
+    const t = @import("std").testing;
+    const rx = try descriptor(0x40100000, .page, .user_code);
+    const rw = try descriptor(0x40200000, .page, .user_data);
+    const kernel = try descriptor(0x40100000, .page, .code);
+    try t.expectEqual(@as(u64, 3), rx >> 6 & 3);
+    try t.expectEqual(@as(u64, 1), rw >> 6 & 3);
+    try t.expectEqual(@as(u64, 2), kernel >> 6 & 3);
+    try t.expect(rx & (1 << 54) == 0 and rx & (1 << 53) != 0 and rx & (1 << 11) != 0);
+    try t.expect(rw & (1 << 54) != 0 and rw & (1 << 53) != 0 and rw & (1 << 11) != 0);
+    try t.expectError(error.UserBlockUnsupported, descriptor(0x40200000, .block, .user_data));
+
+    var storage: Fake = .{};
+    var builder: Builder = .{};
+    try builder.init(&storage);
+    defer builder.deinit(&storage);
+    try builder.map(&storage, 0x40100000, 0x40100000, .page, .rodata);
+    var branch = try UserBranch.create(&storage, 0x40100000);
+    try t.expectEqual(@as(usize, 7), storage.count);
+    try t.expect(builder.resolve(&storage, user_code_va) == null);
+    storage.table(builder.root)[user_root_index] = branch.rootEntry();
+    try t.expect(builder.matchesPage(&storage, user_code_va, 0x40100000, .user_code));
+    try t.expect(builder.matchesPage(&storage, user_data_va, branch.dataPA(), .user_data));
+    try t.expect(builder.matchesPage(&storage, user_stack_va, branch.stackPA(), .user_data));
+    try t.expect(branch.dataPA() != branch.stackPA());
+    try t.expect(builder.resolve(&storage, user_guard_va) == null);
+    try t.expect(builder.resolve(&storage, user_stack_top) == null);
+    try t.expect(builder.matchesPage(&storage, 0x40100000, 0x40100000, .rodata));
+    storage.table(builder.root)[user_root_index] = 0;
+    branch.destroy(&storage);
+    try t.expectEqual(@as(usize, 3), storage.count);
+    try t.expect(builder.resolve(&storage, user_code_va) == null);
+}
+
+test "EL0: agotamiento de rama desconectada revierte todos los marcos" {
+    const t = @import("std").testing;
+    for (0..user_frame_count) |limit| {
+        var storage: Fake = .{ .limit = limit };
+        try t.expectError(error.OutOfMemory, UserBranch.create(&storage, 0x40100000));
+        try t.expectEqual(@as(usize, 0), storage.count);
+    }
 }

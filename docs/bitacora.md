@@ -112,3 +112,9 @@ Hito 01 cerrado como verificado para QEMU. No hay prueba en hardware físico.
 - Normal ReleaseSmall ELF 25.120 B (+16), PT_LOAD 40.416 B (+1392); probe 37.504 B / 50.008 B. Debug normal 1.241.232 B / 192.948 B; probe 1.304.504 B / 227.476 B. El normal sigue sin páginas de pilas dinámicas; 7919/7881 páginas libres en ReleaseSmall/Debug.
 - Los cuatro probes: orden circular 0→1→2 repetido, seis cambios reales, dos quanta por cada trabajador sin yield; contexto comprobado en IRQ y bucles, canarios, pilas disjuntas, rechazo de tercera creación, 4 páginas recuperadas. ReleaseSmall 7913/16105 y Debug 7870/16062 libres antes y después; se verifica una séptima IRQ tras recuperar pilas. Contadores individuales de progreso en docs/06-multitarea.md.
 - Hito 07: ejecutar código original en EL0 usando mapeos de usuario controlados, SP_EL0 separado, vectores de EL inferior y recuperación de fallos con FAR/ESR/ELR auditables. No dar acceso EL0 al mapa identidad del kernel/MMIO. No hay todavía ABI de aplicaciones ni pruebas de hardware. Mantener el contrato de IRQ del scheduler y decidir antes de introducir un espacio por proceso.
+
+## 2026-12-27 — Hito 07: ventana EL0 temporal
+
+- L1[3] temporal, tres hojas de usuario (RX/RW-NX/RW-NX) con huecos inválidos; dos tablas y dos marcos privados, código en página RO dedicada del ELF probe. Creación desconectada, publicación/retirada con barreras y TLBI antes de limpiar/liberar.
+- Bridge EL1h→EL0t, SP_EL0 privado, vectores 8/9, siete abortos y protocolo SVC privado exacto, IRQ real de usuario sin conmutación de procesos; regreso controlado y verificación de retirada. Normal sin autopruebas.
+- 25 pruebas Python pasan localmente; Zig/QEMU no están instalados aquí y se verificarán en CI.

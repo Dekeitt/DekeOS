@@ -1,5 +1,5 @@
 //! Contrato compartido por los vectores y el scheduler.
-/// Contrato binario con vectors.S; no es todavía el contexto de un proceso EL0.
+/// Contrato binario con vectors.S; SP_EL0 se gestiona aparte durante la prueba EL0; no es un contexto de proceso.
 pub const Frame = extern struct {
     gpr: [31]u64,
     slot: u64,

@@ -1,4 +1,4 @@
-//! Vectores EL1: BRK y Data Abort deliberados, IRQ de CNTP; otros son fatales.
+//! Vectores EL1h y EL0t de prueba; otros son fatales.
 const cpu = @import("cpu.zig");
 const options = @import("boot_options");
 const uart = @import("../../drivers/pl011.zig");
@@ -8,6 +8,7 @@ const timer = @import("../../drivers/generic_timer.zig");
 const Frame = @import("context.zig").Frame;
 const scheduler = @import("../../scheduler/kernel.zig");
 const sched_probe = @import("../../scheduler/probe.zig");
+const user_probe = @import("../../user/probe.zig");
 
 const sync_el1h = 4;
 const irq_el1h = 5;
@@ -103,6 +104,27 @@ export fn nano_handle_exception(frame: *Frame) callconv(.c) *Frame {
                 return frame;
             }
             fatal(frame, "sincrona EL1 no recuperable");
+        },
+        8 => {
+            if (options.probes) {
+                user_probe.onSync(frame) catch |err| fatal(frame, @errorName(err));
+                return frame;
+            }
+            fatal(frame, "sincrona EL0 fuera de autoprueba");
+        },
+        9 => {
+            if (options.probes) {
+                const token = gic.acknowledge();
+                const id = gic.interruptId(token);
+                if (gic.isSpecial(id)) return frame;
+                if (id == gic.timer_intid and timer.onInterrupt()) {
+                    gic.end(token);
+                    user_probe.onIrq(frame) catch |err| fatal(frame, @errorName(err));
+                    return frame;
+                }
+                gic.end(token);
+            }
+            fatal(frame, "IRQ EL0 no reconocida");
         },
         irq_el1h => {
             const token = gic.acknowledge();

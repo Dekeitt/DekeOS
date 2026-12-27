@@ -34,14 +34,27 @@ GICv2: timer INTID=30
 TIMER: frequency=62500000 Hz, rate=10 Hz
 SCHED: switches=6 quanta_a=2 quanta_b=2 count_a=100 count_b=110 restored=7913
 NANO_SCHED_OK
-TIMER: IRQ count=7
+USER: map code=0x00000000c0000000 code_pa=0x0000000040105000 data=0x00000000c0002000 data_pa=0x0000000040118000 stack=0x00000000c0004000 stack_pa=0x000000004011a000 frames=4 free=7909
+USER: targets kernel=0x0000000040106020 mmio=0x0000000008000004 guard=0x00000000c0001000
+NANO_USER_READY
+USER: fault step=1 slot=8 ESR=0x000000009200000f ELR=0x00000000c0000040 FAR=0x0000000040106020 SPSR=0x0000000000000340
+USER: fault step=2 slot=8 ESR=0x000000009200004f ELR=0x00000000c0000044 FAR=0x0000000040106020 SPSR=0x0000000000000340
+USER: fault step=3 slot=8 ESR=0x000000009200000f ELR=0x00000000c0000048 FAR=0x0000000008000004 SPSR=0x0000000000000340
+USER: fault step=4 slot=8 ESR=0x000000009200004f ELR=0x00000000c000004c FAR=0x00000000c0000000 SPSR=0x0000000000000340
+USER: fault step=5 slot=8 ESR=0x000000008200000f ELR=0x00000000c0002000 FAR=0x00000000c0002000 SPSR=0x0000000000000340
+USER: fault step=6 slot=8 ESR=0x0000000092000007 ELR=0x00000000c0000054 FAR=0x00000000c0001000 SPSR=0x0000000000000340
+USER: fault step=7 slot=8 ESR=0x000000009200000f ELR=0x00000000c0000058 FAR=0x0000000040118000 SPSR=0x0000000000000340
+USER: SVC slot=8 ESR=0x0000000056004e42 ELR=0x00000000c0000070 FAR=0x0000000040118000 SPSR=0x0000000000000340
+USER: return el=1 faults=7 irq=1 data=28225 restored=7913 unmapped=3
+NANO_USER_OK
+TIMER: IRQ count=8
 NANO_TIMER_OK
 """
 
 
 class TestValidator(unittest.TestCase):
     def test_valid(self):
-        self.assertEqual(validate(VALID.replace(b"\n", b"\r\n")), 7)
+        self.assertEqual(validate(VALID.replace(b"\n", b"\r\n")), 8)
 
     def test_missing_marker(self):
         with self.assertRaises(ValueError):
@@ -57,7 +70,7 @@ class TestValidator(unittest.TestCase):
 
     def test_not_enough_irqs(self):
         with self.assertRaises(ValueError):
-            validate(VALID.replace(b"count=7", b"count=6"))
+            validate(VALID.replace(b"count=8", b"count=7"))
 
     def test_fatal_after_success(self):
         with self.assertRaises(ValueError):
@@ -90,7 +103,7 @@ class TestValidator(unittest.TestCase):
     def test_normal(self):
         normal = b"\n".join(line for line in VALID.splitlines() if not line.startswith((
             b"EXC: ", b"NANO_EXCEPTION_OK", b"PMM: probe_pages=", b"NANO_PMM_OK",
-            b"MMU: alias=", b"MMU: rodata=", b"NANO_MMU_OK", b"HEAP: packed=", b"NANO_HEAP_OK", b"SCHED: stack_a=", b"SCHED: switches=", b"NANO_SCHED_OK", b"TIMER: IRQ count=", b"NANO_TIMER_OK",
+            b"MMU: alias=", b"MMU: rodata=", b"NANO_MMU_OK", b"HEAP: packed=", b"NANO_HEAP_OK", b"SCHED: stack_a=", b"SCHED: switches=", b"NANO_SCHED_OK", b"USER: ", b"NANO_USER_READY", b"NANO_USER_OK", b"TIMER: IRQ count=", b"NANO_TIMER_OK",
         ))) + b"\nNANO_IDLE_READY\n"
         normal = normal.replace(b"tables=8 pages=260 blocks=15 scratch=1 free=7913",
                                 b"tables=6 pages=259 blocks=15 scratch=0 free=7916")
@@ -131,6 +144,34 @@ class TestValidator(unittest.TestCase):
     def test_scheduler_no_progress_or_unfair(self):
         for old, new in ((b"count_a=100", b"count_a=0"), (b"quanta_b=2", b"quanta_b=1"),
                          (b"switches=6", b"switches=5")):
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                validate(VALID.replace(old, new))
+
+    def test_user_missing(self):
+        with self.assertRaises(ValueError):
+            validate(VALID.replace(b"NANO_USER_OK\n", b""))
+
+    def test_user_map(self):
+        for old, new in ((b"code_pa=0x0000000040105000", b"code_pa=0x0000000040106000"),
+                         (b"data_pa=0x0000000040118000", b"data_pa=0x000000004011a000"),
+                         (b"frames=4 free=7909", b"frames=4 free=7910")):
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                validate(VALID.replace(old, new))
+
+    def test_user_fault_origin_and_syndrome(self):
+        for old, new in ((b"000000009200004f", b"000000009200000f"),
+                         (b"000000008200000f", b"000000009200000f"),
+                         (b"0000000000000340", b"0000000000000345"),
+                         (b"USER: fault step=7", b"USER: fault step=6"),
+                         (b"ELR=0x00000000c0000054", b"ELR=0x00000000c0000050")):
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                validate(VALID.replace(old, new))
+
+    def test_user_return(self):
+        for old, new in ((b"irq=1 data=28225", b"irq=0 data=28225"),
+                         (b"restored=7913 unmapped=3", b"restored=7912 unmapped=3"),
+                         (b"unmapped=3", b"unmapped=2"),
+                         (b"56004e42", b"56004e43")):
             with self.subTest(old=old), self.assertRaises(ValueError):
                 validate(VALID.replace(old, new))
 

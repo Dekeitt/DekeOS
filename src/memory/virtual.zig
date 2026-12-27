@@ -1,4 +1,4 @@
-//! Activación única de MMU EL1 en QEMU virt; no hay cambios de tablas activas.
+//! MMU EL1 en QEMU virt; rama EL0 desmontable con barreras y TLBI.
 const paging = @import("paging.zig");
 const physical = @import("physical.zig");
 const pmm = @import("pmm.zig");
@@ -197,4 +197,48 @@ pub fn isWritableIdentityFrame(pa: u64) bool {
     if (pa % paging.page_size != 0 or !tables.isIdentityData(&storage, pa)) return false;
     _ = expectTranslation(pa, pa) catch return false;
     return true;
+}
+
+/// Ventana exclusiva L1[3]. El código debe ser una página RO/NX de kernel.
+pub fn attachUser(code_pa: u64) !paging.UserBranch {
+    if (!cpu.irqsMasked()) return error.IrqMustBeMasked;
+    var storage: Storage = .{};
+    const slot: *volatile u64 = &storage.table(tables.root)[paging.user_root_index];
+    if (slot.* != 0) return error.UserWindowBusy;
+    if (!tables.matchesPage(&storage, code_pa, code_pa, .rodata) or physical.allocator.state(code_pa) != .reserved)
+        return error.InvalidUserCode;
+    var branch = try paging.UserBranch.create(&storage, code_pa);
+    errdefer branch.destroy(&storage);
+    for (branch.frames) |pa| {
+        if (!isWritableIdentityFrame(pa)) return error.InvalidUserFrameMapping;
+    }
+    // Invalid -> valid. Publicar descendientes ya inicializados antes de
+    // invalidar traducciones negativas o antiguas y permitir ERET a EL0.
+    cpu.nano_dsb();
+    slot.* = branch.rootEntry();
+    cpu.nano_sync_tlb();
+    return branch;
+}
+
+/// Retirar acceso antes de reutilizar las páginas. Nunca llamar desde EL0/IRQ.
+pub fn detachUser(branch: *paging.UserBranch) !void {
+    if (!cpu.irqsMasked()) return error.IrqMustBeMasked;
+    var storage: Storage = .{};
+    const slot: *volatile u64 = &storage.table(tables.root)[paging.user_root_index];
+    if (branch.count != paging.user_frame_count or slot.* != branch.rootEntry())
+        return error.InvalidUserWindow;
+    slot.* = 0;
+    cpu.nano_sync_tlb();
+    branch.destroy(&storage);
+}
+
+pub fn matchesUserPage(va: u64, pa: u64, kind: paging.Kind) bool {
+    var storage: Storage = .{};
+    return tables.matchesPage(&storage, va, pa, kind);
+}
+
+pub fn identityPermissionStatus(pa: u64) !u64 {
+    var storage: Storage = .{};
+    const size = tables.mappedSize(&storage, pa) orelse return error.PageNotMapped;
+    return if (size == .page) 0x0f else 0x0e;
 }

@@ -1,4 +1,4 @@
-"""Prueba del invitado: arranque, PMM, MMU, heap, scheduler, excepciones e IRQ."""
+"""Prueba del invitado: arranque, PMM, MMU, heap, scheduler, EL0, excepciones e IRQ."""
 import re
 import subprocess
 import sys
@@ -31,12 +31,15 @@ def validate(output: bytes, memory_mib: int = 32, probes: bool = True) -> int:
         markers += [b"SCHED: stack_a="]
     markers += [b"GICv2: timer INTID=30", b"TIMER: frequency="]
     if probes:
-        markers += [b"SCHED: switches=", b"NANO_SCHED_OK", b"TIMER: IRQ count=", b"NANO_TIMER_OK"]
+        markers += [b"SCHED: switches=", b"NANO_SCHED_OK", b"USER: map ", b"USER: targets ",
+                    b"NANO_USER_READY"]
+        markers += [f"USER: fault step={step} ".encode() for step in range(1, 8)]
+        markers += [b"USER: SVC ", b"USER: return ", b"NANO_USER_OK", b"TIMER: IRQ count=", b"NANO_TIMER_OK"]
     else:
         markers += [b"NANO_IDLE_READY"]
         if any(m in output for m in (b"EXC: BRK ", b"EXC: DATA_ABORT ", b"PMM: probe_pages=",
                                     b"MMU: alias=", b"HEAP: packed=", b"NANO_HEAP_OK", b"SCHED: stack_a=", b"SCHED: switches=",
-                                    b"NANO_SCHED_OK", b"NANO_TIMER_OK")):
+                                    b"NANO_SCHED_OK", b"USER: ", b"NANO_USER_READY", b"NANO_USER_OK", b"NANO_TIMER_OK")):
             raise ValueError("autopruebas presentes en el arranque normal")
     position = 0
     for marker in markers:
@@ -161,14 +164,63 @@ def validate(output: bytes, memory_mib: int = 32, probes: bool = True) -> int:
         switches, qa, qb, ca, cb, restored = map(int, schedule.groups())
         if switches < 6 or switches % 3 or qa != switches // 3 or qb != qa or ca < qa or cb < qb or restored != remaining:
             raise ValueError("round robin, progreso de trabajadores o recuperación de pilas incorrectos")
+    if probes:
+        user_map = re.search(rb"USER: map code=(0x[0-9a-f]{16}) code_pa=(0x[0-9a-f]{16}) data=(0x[0-9a-f]{16}) data_pa=(0x[0-9a-f]{16}) stack=(0x[0-9a-f]{16}) stack_pa=(0x[0-9a-f]{16}) frames=([0-9]+) free=([0-9]+)\r?\n", output)
+        targets = re.search(rb"USER: targets kernel=(0x[0-9a-f]{16}) mmio=(0x[0-9a-f]{16}) guard=(0x[0-9a-f]{16})\r?\n", output)
+        if not user_map or not targets:
+            raise ValueError("faltan mapa EL0 o destinos de fallos")
+        code, code_pa, data, data_pa, stack, stack_pa = (int(v, 16) for v in user_map.groups()[:6])
+        kernel_target, mmio, guard = (int(v, 16) for v in targets.groups())
+        if (code, data, stack, guard, mmio) != (0xc0000000, 0xc0002000, 0xc0004000, 0xc0001000, 0x08000004):
+            raise ValueError("ventana EL0 incorrecta")
+        if code_pa % 4096 or not ro_start <= code_pa or code_pa + 4096 > data_start or not data_start <= kernel_target < kernel_end or kernel_target % 8:
+            raise ValueError("código EL0 no pertenece a página RO dedicada o destino kernel inválido")
+        if data_pa == stack_pa or any(addr % 4096 or not kernel_end <= addr < ram_end or addr in (root, pa) for addr in (data_pa, stack_pa)):
+            raise ValueError("páginas privadas EL0 inválidas")
+        if tuple(map(int, user_map.groups()[6:])) != (4, remaining - 4):
+            raise ValueError("contabilidad de rama EL0 incorrecta")
+        user_faults = re.findall(rb"USER: fault step=([0-9]+) slot=8 ESR=(0x[0-9a-f]{16}) ELR=(0x[0-9a-f]{16}) FAR=(0x[0-9a-f]{16}) SPSR=(0x[0-9a-f]{16})\r?\n", output)
+        if len(user_faults) != 7:
+            raise ValueError("se requieren siete abortos EL0")
+        expected_far = (kernel_target, kernel_target, mmio, code, data, guard, data_pa)
+        pcs = []
+        for i, fault in enumerate(user_faults):
+            if int(fault[0]) != i + 1:
+                raise ValueError("secuencia de fallos EL0 incorrecta")
+            esr, elr, far, spsr = (int(v, 16) for v in fault[1:])
+            ec, status = (esr >> 26) & 0x3f, esr & 0x3f
+            exact_status = (0x07,) if i == 5 else ((0x0e, 0x0f) if i == 6 else (0x0f,))
+            if ec != (0x20 if i == 4 else 0x24) or status not in exact_status or not esr & (1 << 25) or esr & 0x480:
+                raise ValueError("síndrome de aborto EL0 incorrecto")
+            if i != 4 and bool(esr & 0x40) != (i in (1, 3)):
+                raise ValueError("WnR de aborto EL0 incorrecto")
+            if far != expected_far[i] or spsr & 0x3cf != 0x340 or elr % 4:
+                raise ValueError("FAR/origen de aborto EL0 incorrecto")
+            if (i == 4 and elr != data) or (i != 4 and not code <= elr < code + 4096):
+                raise ValueError("PC de aborto EL0 fuera del programa")
+            pcs.append(elr)
+        if pcs[1:4] != [pcs[0]+4, pcs[0]+8, pcs[0]+12] or pcs[5] != pcs[3]+8 or pcs[6] != pcs[5]+4:
+            raise ValueError("instrucciones de fallo no corresponden al programa EL0")
+        svc = re.search(rb"USER: SVC slot=8 ESR=(0x[0-9a-f]{16}) ELR=(0x[0-9a-f]{16}) FAR=0x[0-9a-f]{16} SPSR=(0x[0-9a-f]{16})\r?\n", output)
+        if not svc:
+            raise ValueError("falta SVC privado de finalización")
+        esr, elr, spsr = (int(v, 16) for v in svc.groups())
+        if esr != 0x56004e42 or elr != pcs[6]+24 or spsr & 0x3cf != 0x340:
+            raise ValueError("SVC privado inválido")
+        user_return = re.search(rb"USER: return el=1 faults=([0-9]+) irq=([0-9]+) data=([0-9]+) restored=([0-9]+) unmapped=([0-9]+)\r?\n", output)
+        if not user_return:
+            raise ValueError("falta retorno comprobado a EL1")
+        faults_count, user_irq, data_value, restored, unmapped = map(int, user_return.groups())
+        if faults_count != 7 or user_irq < 1 or data_value != 0x6e41 or restored != remaining or unmapped != 3:
+            raise ValueError("ejecución EL0, IRQ, memoria o retirada incorrectas")
     clock = re.search(rb"TIMER: frequency=([1-9][0-9]*) Hz, rate=10 Hz\r?\n", output)
     if not clock:
         raise ValueError("frecuencia o tasa de temporizador inválida")
     if not probes:
         return 0
     count = re.search(rb"TIMER: IRQ count=([0-9]+)\r?\n", output)
-    if not count or int(count[1]) <= switches:
-        raise ValueError("no se confirma una IRQ posterior a retirar los trabajadores")
+    if not count or int(count[1]) <= switches + user_irq:
+        raise ValueError("no se confirma una IRQ posterior a retirar los trabajadores y EL0")
     return int(count[1])
 
 
@@ -202,7 +254,7 @@ def main() -> None:
         ticks = validate(output, memory_mib, probes)
     except ValueError as error:
         raise SystemExit(f"Fallo de prueba: {error}") from error
-    print(f"SMOKE OK: {memory_mib} MiB, MMU, heap y scheduler; " + (f"BRK/Data Abort/PMM/preempción/IRQ ({ticks} ticks)." if probes else "arranque normal sin autopruebas."))
+    print(f"SMOKE OK: {memory_mib} MiB, MMU, heap, scheduler y EL0; " + (f"BRK/Data Abort/PMM/preempción/EL0/IRQ ({ticks} ticks)." if probes else "arranque normal sin autopruebas."))
 
 
 if __name__ == "__main__":

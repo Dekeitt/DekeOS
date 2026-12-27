@@ -20,7 +20,7 @@ nano_exception_vectors:
     VECTOR_ENTRY 5       // EL1, SP_EL1, IRQ  (soportada)
     VECTOR_ENTRY 6
     VECTOR_ENTRY 7
-    VECTOR_ENTRY 8       // EL inferior AArch64
+    VECTOR_ENTRY 8       // EL inferior AArch64 sync (probe)
     VECTOR_ENTRY 9
     VECTOR_ENTRY 10
     VECTOR_ENTRY 11
@@ -37,7 +37,7 @@ nano_exception_vectors_end:
 .macro VECTOR_STUB number
 nano_vector_stub_\number:
     // Incluso para un vector SP0 inesperado, usar la pila conocida SP_EL1.
-    // Solo se retorna de las entradas EL1h 4 y 5.
+    // EL1h (4/5) y EL0 AArch64 controlado (8/9) pueden retornar.
     msr spsel, #1
     sub sp, sp, #816
     stp x0, x1, [sp, #0]

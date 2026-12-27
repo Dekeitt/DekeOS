@@ -190,3 +190,41 @@ nano_mmu_ro_probe:
 nano_read_daif:
     mrs x0, daif
     ret
+
+.global nano_sync_tlb
+.type nano_sync_tlb, %function
+nano_sync_tlb:
+    dsb ishst
+    tlbi vmalle1is
+    dsb ish
+    isb
+    ret
+
+.global nano_translate_user_read
+.type nano_translate_user_read, %function
+nano_translate_user_read:
+    at s1e0r, x0
+    isb
+    mrs x0, par_el1
+    ret
+
+.global nano_translate_user_write
+.type nano_translate_user_write, %function
+nano_translate_user_write:
+    at s1e0w, x0
+    isb
+    mrs x0, par_el1
+    ret
+
+.global nano_read_sp_el0
+.type nano_read_sp_el0, %function
+nano_read_sp_el0:
+    mrs x0, sp_el0
+    ret
+
+.global nano_read_current_el
+.type nano_read_current_el, %function
+nano_read_current_el:
+    mrs x0, CurrentEL
+    lsr x0, x0, #2
+    ret
