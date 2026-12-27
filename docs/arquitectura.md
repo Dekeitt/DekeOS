@@ -132,3 +132,14 @@ sobre imágenes desechables en [CI #74](https://github.com/Dekeitt/nano-os/actio
 Una página DMA más seis páginas privadas del proceso (28 KiB) recuperadas.
 No integración con apps, no garantía transaccional ante corte de energía.
 [Detalle](16-persistencia.md).
+
+## Perfil gráfico persistente (H17b)
+
+Coordinador de cuatro ELF con backend FAT16 cacheado; roles y
+descriptores privados, SVC de archivo resuelta en coordinador EL1 con
+rama activa y IRQ enmascaradas. Una página DMA de bloque adicional,
+sin mapear EL0. Nota ASCII fija de 16 B; RMW + FLUSH.
+[CI #79](https://github.com/Dekeitt/nano-os/actions/runs/52169265289): 115.312 B ELF / 143.472 B PT_LOAD Small; 104 páginas dinámicas
+recuperadas. 8 MiB con 1645 libres durante la sesión. Guardado y
+reinicio, RO, FAT corrupta y reaper selectivo verificados.
+[Detalle](17b-integracion.md).

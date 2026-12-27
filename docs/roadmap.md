@@ -25,17 +25,17 @@ Cada fase deberá pasar su prueba antes de marcarse como terminada. «Implementa
 
 Los 16 hitos iniciales están verificados en QEMU, todavía como perfiles
 de experimentación separados. No equivalen a un sistema completo de
-uso general. La prioridad sigue siendo integrar las aplicaciones con
-el backend persistente sin duplicar la ABI, mantener las pruebas de
-aislamiento y conservar el perfil mínimo. Después, medir tamaños,
-latencias, tiempo de arranque y uso de memoria antes de optimizar;
-evaluar I/O por IRQ y eliminación de duplicación según las mediciones.
+uso general. Completada la integración de las aplicaciones con el
+backend persistente sin duplicar la ABI, la siguiente prioridad es
+medir latencias de entrada y repintado y evaluar IRQ sin perder las
+pruebas de aislamiento, el perfil mínimo ni las regresiones de E/S.
 La placa física queda por acordar.
 
 | Subhito | Criterio | Estado |
 |---|---|---|
 | 17a Rendimiento | Benchmark A/B reproducible, reducción I/O, regresiones y 8 MiB | Verificado en [CI #77](https://github.com/Dekeitt/nano-os/actions/runs/52162452300) |
-| 17b Integración | Apps gráficas con backend FAT persistente y aislamiento | Pendiente |
+| 17b Integración | Apps gráficas con backend FAT persistente y aislamiento | Verificado en [CI #79](https://github.com/Dekeitt/nano-os/actions/runs/52169265289), 8/32/64 MiB |
+| 18 IRQ y latencia | Entrada por interrupción, medir latencia evento→aplicación y repintado | Siguiente (propuesto) |
 
 ## Portabilidad
 

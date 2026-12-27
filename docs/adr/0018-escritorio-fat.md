@@ -1,6 +1,6 @@
 # ADR 0018 — Integración gráfica FAT16 sin nueva ABI
 
-Estado: propuesto, CI pendiente.
+Estado: aceptado y verificado en [CI #79](https://github.com/Dekeitt/nano-os/actions/runs/52169265289).
 
 - Perfil opt-in gráfico con disco, conservar los perfiles RAM y serie.
 - Reutilizar coordinador, IPC, VFS y FAT16 cacheado; no introducir

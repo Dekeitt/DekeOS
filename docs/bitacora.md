@@ -332,3 +332,22 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
   metadatos. QMP con oráculo visual, escritura, reinicio, RO, FAT corrupta,
   fallos de clientes y reaper de FD. 37 Python locales en verde.
 - ADR 0018 y docs/17b-integracion.md; Zig/QEMU pendientes CI.
+- [CI #79](https://github.com/Dekeitt/nano-os/actions/runs/52169265289): success, 37 Python, 74/74 Zig, 120/120 pasos por modo.
+  68 smoke (20 persistentes) + 42 benchmark; 110 capturas exactas
+  nuevas. 5 matrices 8/32/64 MiB Small y 32/64 MiB Debug.
+- Guardado 7 lecturas, 1 escritura y 1 FLUSH; reinicio/RO 5 lecturas,
+  corrupta 4, sin escrituras. Comparación de imagen íntegra SHA-256
+  e3a2ecb2e9a7f85b19cff1551a6c561f26a2b3f9ddfda8145226408e2d448626.
+  Fallo de calculadora separado; tras reboot fallo de editor reap
+  closed=1 y resto sin fallo. PNG real 1851 B idéntico Small/Debug.
+- Small 115.312/143.472 B, Debug 1.615.328/426.436 B. Libres
+  Small 7893/16085 antes/después, 7789/15981 durante; Debug
+  7823/16015 antes/después, 7719/15911 durante. 104 páginas = 416 KiB
+  recuperadas (78 GPU/input, 25 privadas, 1 disco).
+- 8 MiB Small: 1749 libres antes/después, 1645 durante; 1612 KiB
+  no libres incluye prefijo DTB. Ocho ELF previos exactos Small;
+  PT_LOAD desktop -8 B, apps RAM -24 B. Mínimo 25.120/40.860 B intacto.
+  A/B del H17a Small 717,342→220,498 μs y 314,231→113,166 μs
+  (no comparar absoluto entre runners). No hardware real, demo manual,
+  tiempo de escritura/IPC/FPS, IRQ ni fallo eléctrico.
+- H17 cerrado: siguiente H18, IRQ de entrada y medición de latencias.

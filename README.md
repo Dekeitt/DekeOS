@@ -48,7 +48,11 @@ Almacenamiento persistente (hito 16, verificado): `zig build storage` inicia una
 
 Optimización y benchmarks (hito 17a, verificado): ventana FAT y caché del sector VFS, montaje 14→4 operaciones de lectura y lectura fragmentada 6→2; mediana 455,123→126,993 μs y 189,736→68,559 μs en ReleaseSmall/QEMU TCG. ELF almacenamiento sin crecimiento (57.920 B), PT_LOAD 80.108 B (+80 B); los siete perfiles anteriores conservan ambos tamaños. Arranque mínimo, persistencia y apps gráficas probados también con 8 MiB, como perfiles separados. [Resultados y método](docs/17a-rendimiento.md), [CI #77](https://github.com/Dekeitt/nano-os/actions/runs/52162452300).
 
-Aún no hay asignaciones de heap multipágina, scheduler EL0 general con creación dinámica, integración IPC en la shell, ABI estable, sincronización general entre hilos, almacenamiento persistente integrado en apps, creación/extensión FAT, creación gráfica dinámica ni ventanas móviles en el perfil apps. La RAM de la VM no representa la RAM mínima necesaria. El tiempo de arranque y la latencia todavía no se han medido.
+Escritorio persistente (hito 17b, verificado): `zig build persistent` arranca cuatro ELF aislados, editor con nota FAT16 preasignada, calculadora y explorador. Guardado F2 con FLUSH y recuperación tras reinicio QEMU. ReleaseSmall 115.312 B ELF / 143.472 B PT_LOAD, 104 páginas dinámicas (416 KiB) recuperadas. 8 MiB verificados (1645 páginas libres durante la sesión); 110 capturas exactas. [Hito 17b](docs/17b-integracion.md), [CI #79](https://github.com/Dekeitt/nano-os/actions/runs/52169265289).
+
+![Captura real de NanoOS persistente en QEMU](docs/capturas/hito-17b-qemu.png)
+
+Aún no hay asignaciones de heap multipágina, scheduler EL0 general con creación dinámica, integración IPC en la shell, ABI estable, sincronización general entre hilos, creación/extensión FAT, creación gráfica dinámica ni ventanas móviles en el perfil apps. La RAM de la VM no representa la RAM mínima necesaria. El tiempo de arranque y la latencia todavía no se han medido.
 
 ## Objetivos de diseño
 
