@@ -10,6 +10,7 @@ const scheduler = @import("../../scheduler/kernel.zig");
 const sched_probe = @import("../../scheduler/probe.zig");
 const user_probe = @import("../../user/probe.zig");
 const process = @import("../../user/process.zig");
+const desktop = @import("../../graphics/desktop.zig");
 const ipc = @import("../../ipc/runtime.zig");
 
 const sync_el1h = 4;
@@ -108,8 +109,10 @@ export fn nano_handle_exception(frame: *Frame) callconv(.c) *Frame {
             fatal(frame, "sincrona EL1 no recuperable");
         },
         8 => {
-            if (options.probes or options.shell or options.ipc) {
-                if (options.ipc and ipc.isActive()) {
+            if (options.probes or options.shell or options.ipc or options.desktop) {
+                if (options.desktop and desktop.isActive()) {
+                    desktop.onSync(frame) catch |err| fatal(frame, @errorName(err));
+                } else if (options.ipc and ipc.isActive()) {
                     ipc.onSync(frame) catch |err| fatal(frame, @errorName(err));
                 } else if (process.isActive()) {
                     process.onSync(frame) catch |err| fatal(frame, @errorName(err));
@@ -121,13 +124,15 @@ export fn nano_handle_exception(frame: *Frame) callconv(.c) *Frame {
             fatal(frame, "sincrona EL0 fuera de autoprueba");
         },
         9 => {
-            if (options.probes or options.shell or options.ipc) {
+            if (options.probes or options.shell or options.ipc or options.desktop) {
                 const token = gic.acknowledge();
                 const id = gic.interruptId(token);
                 if (gic.isSpecial(id)) return frame;
                 if (id == gic.timer_intid and timer.onInterrupt()) {
                     gic.end(token);
-                    if (options.ipc and ipc.isActive()) {
+                    if (options.desktop and desktop.isActive()) {
+                        desktop.onIrq(frame) catch |err| fatal(frame, @errorName(err));
+                    } else if (options.ipc and ipc.isActive()) {
                         ipc.onIrq(frame) catch |err| fatal(frame, @errorName(err));
                     } else if (process.isActive()) {
                         process.onIrq(frame) catch |err| fatal(frame, @errorName(err));

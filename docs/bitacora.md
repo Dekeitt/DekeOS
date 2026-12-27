@@ -190,3 +190,13 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
 - Resultado [CI #58](https://github.com/Dekeitt/nano-os/actions/runs/52132369069) sobre cbccae12326b7a56a5044bdd046b43da39ecb054: 32 Python, 52/52 Zig y 56/56 pasos por modo; 18 QEMU arranques, cuatro gráficos. 8 capturas QMP exactas, 3200 píxeles cambiados por actualización, 11 comandos y 76 páginas recuperadas por sesión, IRQ posterior. Primera CI completa en verde, PNG 1781 B real extraído de logs, inspeccionado y guardado en docs/capturas/hito-13-qemu.png.
 - GFX ReleaseSmall 37.408 B ELF / 50.512 B PT_LOAD, 7915/16107 marcos libres antes/después, 7839/16031 durante; Debug 1.334.800 / 240.044 B, 7868/16060 antes/después, 7792/15984 durante. Mínimo, probe, shell e IPC ReleaseSmall idénticos al hito 12. GFX 75 páginas FB + 1 cola, 1 tabla MMU adicional de bus; no confundir memoria cargable y dinámica.
 - Siguiente hito 14 gestor de ventanas/entrada, compositor EL0 y capacidades explícitas; no copiar diseños de otros sistemas. Perfil gráfico no contiene shell/IPC concurrente, falta integración y eventos IRQ de entrada. No se ha medido FPS, latencia, ni probado hardware físico/terminal humana/instalación graphics-image.
+
+## 2026-12-27 — Hito 14: escritorio EL0
+
+- Compositor independiente, dos ventanas, foco, arrastre, cierre, reapertura,
+  cursor, redibujado por rectángulo; entrada VirtIO teclado/ratón.
+- ABI experimental 10/11/12; lote máximo 16 rectángulos/256 B, validación
+  completa y presupuesto de píxeles. MMIO y DMA solo EL1. 78 páginas DMA
+  más marcos ELF; reset confirmado antes de liberar. ADR 0014.
+- 32 pruebas Python previas aprobadas localmente; nuevo smoke compila en
+  Python. Zig/QEMU pendientes en CI. No se mide latencia, FPS ni placa física.

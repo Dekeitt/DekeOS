@@ -150,6 +150,8 @@ docs/                         Diseño, decisiones, hitos y bitácora
 - [Hito 11: shell EL0](docs/11-shell.md).
 - [Hito 12: IPC](docs/12-ipc.md).
 - [Hito 13: gráficos 2D](docs/13-graficos.md).
+- [Hito 14: escritorio EL0](docs/14-ventanas.md) (experimental).
+- [Decisión ADR-014: compositor EL0](docs/adr/0014-compositor-el0.md).
 - [Decisión ADR-010: RAM disk acotado](docs/adr/0010-vfs-ram.md).
 - [Hito 09: carga ELF64 y ciclo de vida de procesos](docs/09-procesos.md).
 - [Decisión ADR-009: proceso ELF único](docs/adr/0009-proceso-elf.md).
