@@ -1,4 +1,4 @@
-"""Prueba del invitado: arranque, PMM, MMU, heap, excepciones e IRQ."""
+"""Prueba del invitado: arranque, PMM, MMU, heap, scheduler, excepciones e IRQ."""
 import re
 import subprocess
 import sys
@@ -26,13 +26,17 @@ def validate(output: bytes, memory_mib: int = 32, probes: bool = True) -> int:
     markers += [b"HEAP: header=", b"NANO_HEAP_READY"]
     if probes:
         markers += [b"HEAP: packed=", b"NANO_HEAP_OK"]
+    markers += [b"SCHED: slots=", b"NANO_SCHED_READY"]
+    if probes:
+        markers += [b"SCHED: stack_a="]
     markers += [b"GICv2: timer INTID=30", b"TIMER: frequency="]
     if probes:
-        markers += [b"TIMER: IRQ count=", b"NANO_TIMER_OK"]
+        markers += [b"SCHED: switches=", b"NANO_SCHED_OK", b"TIMER: IRQ count=", b"NANO_TIMER_OK"]
     else:
         markers += [b"NANO_IDLE_READY"]
         if any(m in output for m in (b"EXC: BRK ", b"EXC: DATA_ABORT ", b"PMM: probe_pages=",
-                                    b"MMU: alias=", b"HEAP: packed=", b"NANO_HEAP_OK", b"NANO_TIMER_OK")):
+                                    b"MMU: alias=", b"HEAP: packed=", b"NANO_HEAP_OK", b"SCHED: stack_a=", b"SCHED: switches=",
+                                    b"NANO_SCHED_OK", b"NANO_TIMER_OK")):
             raise ValueError("autopruebas presentes en el arranque normal")
     position = 0
     for marker in markers:
@@ -136,14 +140,35 @@ def validate(output: bytes, memory_mib: int = 32, probes: bool = True) -> int:
         heap_probe = re.search(rb"HEAP: packed=([0-9]+) peak_pages=([0-9]+) exhausted=([0-9]+) restored=([0-9]+) pages=([0-9]+) live=([0-9]+) bytes=([0-9]+)\r?\n", output)
         if not heap_probe or tuple(map(int, heap_probe.groups())) != (3, 3, remaining - 3, remaining, 0, 0, 0):
             raise ValueError("heap no empaquetó, agotó y recuperó exactamente la memoria")
+    sched = re.search(rb"SCHED: slots=([0-9]+) stack_pages=([0-9]+) frame=([0-9]+)\r?\n", output)
+    if not sched or tuple(map(int, sched.groups())) != (3, 2, 816):
+        raise ValueError("configuración del scheduler incorrecta")
+    if probes:
+        stacks = re.search(rb"SCHED: stack_a=(0x[0-9a-f]{16}) stack_b=(0x[0-9a-f]{16}) allocated=([0-9]+) free=([0-9]+)\r?\n", output)
+        if not stacks:
+            raise ValueError("faltan pilas de trabajadores")
+        a, b = (int(value, 16) for value in stacks.groups()[:2])
+        ram_end = 0x40000000 + memory_mib * 1024 * 1024
+        if any(addr % 4096 or addr < kernel_end or addr + 8192 > ram_end for addr in (a, b)) or abs(a - b) < 8192:
+            raise ValueError("pilas fuera de RAM, solapadas o sin alinear")
+        if any(base <= used < base + 8192 for base in (a, b) for used in (root, pa)):
+            raise ValueError("pila solapa raíz MMU o alias de prueba")
+        if tuple(map(int, stacks.groups()[2:])) != (4, remaining - 4):
+            raise ValueError("contabilidad de pilas incorrecta")
+        schedule = re.search(rb"SCHED: switches=([0-9]+) quanta_a=([0-9]+) quanta_b=([0-9]+) count_a=([0-9]+) count_b=([0-9]+) restored=([0-9]+)\r?\n", output)
+        if not schedule:
+            raise ValueError("faltan datos de preempción")
+        switches, qa, qb, ca, cb, restored = map(int, schedule.groups())
+        if switches < 6 or switches % 3 or qa != switches // 3 or qb != qa or ca < qa or cb < qb or restored != remaining:
+            raise ValueError("round robin, progreso de trabajadores o recuperación de pilas incorrectos")
     clock = re.search(rb"TIMER: frequency=([1-9][0-9]*) Hz, rate=10 Hz\r?\n", output)
     if not clock:
         raise ValueError("frecuencia o tasa de temporizador inválida")
     if not probes:
         return 0
     count = re.search(rb"TIMER: IRQ count=([0-9]+)\r?\n", output)
-    if not count or int(count[1]) < 3:
-        raise ValueError("menos de tres IRQ contabilizadas")
+    if not count or int(count[1]) <= switches:
+        raise ValueError("no se confirma una IRQ posterior a retirar los trabajadores")
     return int(count[1])
 
 
@@ -177,7 +202,7 @@ def main() -> None:
         ticks = validate(output, memory_mib, probes)
     except ValueError as error:
         raise SystemExit(f"Fallo de prueba: {error}") from error
-    print(f"SMOKE OK: {memory_mib} MiB, MMU y heap; " + (f"BRK/Data Abort/PMM/IRQ ({ticks} ticks)." if probes else "arranque normal sin autopruebas."))
+    print(f"SMOKE OK: {memory_mib} MiB, MMU, heap y scheduler; " + (f"BRK/Data Abort/PMM/preempción/IRQ ({ticks} ticks)." if probes else "arranque normal sin autopruebas."))
 
 
 if __name__ == "__main__":

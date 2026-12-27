@@ -97,3 +97,9 @@ Hito 01 cerrado como verificado para QEMU. No hay prueba en hardware físico.
 - HEAP_READY con 0 marcos, 7919 libres en normal ReleaseSmall; 7882 en Debug. No se llama alloc/free en normal, así que las rutinas sin referencias pueden eliminarse.
 - En las cuatro pruebas de heap se empaquetan tres objetos en una página, se alcanza un pico de tres páginas en dos instancias y se agota todo el PMM restante. Se restauran 7915/16107 marcos libres (ReleaseSmall 32/64 MiB) y 7875/16067 (Debug); pages=0, live=0, bytes=0. Conservados los patrones, contadores y permisos. BRK, fallos de protección, alias e IRQ siguen verificándose.
 - Siguiente: multitarea preventiva EL1, pilas independientes, cambio de contexto completo y sin reservar memoria en IRQ. La política de pilas debe considerar el frame de excepción de 816 B y evitar asumir contigüidad de marcos PMM. Sin pruebas de hardware ni medición de latencias todavía.
+
+## 2026-12-27 — Hito 06: multitarea preventiva
+
+- Tabla round robin fija, 3 slots, pila contigua de 8 KiB por trabajador y canarios; PMM con allocateRun/freeRun transaccionales. El IRQ de CNTP finaliza EOI antes de elegir frame; vectors.S restaura SP desde el resultado de Zig.
+- ELF normal con boot únicamente; ELF probe con dos bucles assembly CPU-bound, patrones GPR/SIMD/FP y pila, verificación por quantum, retirada desde boot y recuperación de 4 marcos. No se cambia MMU ni se añade EL0.
+- 21 pruebas del validador Python pasan localmente; Zig y QEMU se verifican en CI porque no están instalados aquí.

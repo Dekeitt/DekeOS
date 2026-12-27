@@ -131,7 +131,7 @@ pub const Allocator = struct {
         return if (self.used[index / 64] & mask != 0) .allocated else .free;
     }
 
-    /// Solo usar con IRQ deshabilitadas o desde el único hilo del kernel.
+    /// Solo desde un contexto serializado; con multitarea, IRQ enmascaradas.
     pub fn allocate(self: *Allocator) ?u64 {
         if (self.free_pages == 0) return null;
         while (self.hint < self.wordCount()) : (self.hint += 1) {
@@ -145,6 +145,53 @@ pub const Allocator = struct {
             return addr;
         }
         return null;
+    }
+
+    /// Reserva transaccional de un tramo físicamente contiguo en una región.
+    /// No usa la pista como límite: un tramo puede comenzar antes de ella.
+    pub fn allocateRun(self: *Allocator, count: usize) ?u64 {
+        if (count == 0 or count > self.free_pages) return null;
+        for (self.regions[0..self.region_count]) |reg| {
+            if (reg.count < count) continue;
+            var length: usize = 0;
+            for (reg.first..reg.first + reg.count) |index| {
+                if (self.used[index / 64] & bit(index) != 0) {
+                    length = 0;
+                    continue;
+                }
+                length += 1;
+                if (length == count) {
+                    const first = index + 1 - count;
+                    for (first..index + 1) |i| self.used[i / 64] |= bit(i);
+                    self.free_pages -= count;
+                    return reg.base + @as(u64, first - reg.first) * page_size;
+                }
+            }
+        }
+        return null;
+    }
+
+    /// Libera un tramo del mismo dominio físico después de validar todas las
+    /// páginas. El propietario debe conservar base y longitud correctas.
+    pub fn freeRun(self: *Allocator, addr: u64, count: usize) !void {
+        if (count == 0 or count > self.total_pages) return error.InvalidRun;
+        if (addr % page_size != 0) return error.Unaligned;
+        const first = self.indexOf(addr) orelse return error.OutsideMemory;
+        var in_region = false;
+        for (self.regions[0..self.region_count]) |reg| {
+            if (first >= reg.first and first - reg.first < reg.count) {
+                in_region = count <= reg.count - (first - reg.first);
+                break;
+            }
+        }
+        if (!in_region) return error.InvalidRun;
+        for (first..first + count) |i| {
+            if (self.reserved[i / 64] & bit(i) != 0) return error.ReservedPage;
+            if (self.used[i / 64] & bit(i) == 0) return error.DoubleFree;
+        }
+        for (first..first + count) |i| self.used[i / 64] &= ~bit(i);
+        self.free_pages += count;
+        self.hint = @min(self.hint, first / 64);
     }
 
     pub fn free(self: *Allocator, addr: u64) !void {
@@ -206,4 +253,45 @@ test "alineación hacia dentro, límites y desbordamiento" {
         .{ .start = 0x1000, .size = 2 * page_size },
         .{ .start = 0x2000, .size = page_size },
     }, &.{}));
+}
+
+
+test "tramos contiguos: huecos, regiones separadas, rollback y reuso" {
+    const t = @import("std").testing;
+    var a: Allocator = undefined;
+    try a.init(&.{
+        .{ .start = 0x1000, .size = 4 * page_size },
+        .{ .start = 0x9000, .size = 3 * page_size },
+    }, &.{.{ .start = 0x2000, .size = page_size }});
+    try t.expectEqual(@as(?u64, null), a.allocateRun(4));
+    try t.expectEqual(@as(?u64, null), a.allocateRun(0));
+    try t.expectEqual(@as(usize, 6), a.free_pages);
+    try t.expectEqual(@as(?u64, 0x3000), a.allocateRun(2));
+    try t.expectEqual(@as(?u64, 0x9000), a.allocateRun(3));
+    try t.expectEqual(@as(usize, 1), a.free_pages);
+    try t.expectError(error.ReservedPage, a.freeRun(0x2000, 3));
+    try t.expectError(error.InvalidRun, a.freeRun(0x4000, 2));
+    try t.expectEqual(State.allocated, a.state(0x3000));
+    try a.free(0x3000);
+    try t.expectError(error.DoubleFree, a.freeRun(0x3000, 2));
+    try t.expectEqual(State.allocated, a.state(0x4000));
+    try a.free(0x4000);
+    try a.freeRun(0x9000, 3);
+    try t.expectEqual(@as(usize, 6), a.free_pages);
+    try t.expectEqual(@as(?u64, 0x3000), a.allocateRun(2));
+    try a.freeRun(0x3000, 2);
+    try t.expectEqual(@as(?u64, 0x1000), a.allocate());
+}
+
+test "tramo atraviesa palabra de bitmap sin atravesar región" {
+    const t = @import("std").testing;
+    var a: Allocator = undefined;
+    try a.init(&.{.{ .start = 0x1000, .size = 70 * page_size }},
+        &.{.{ .start = 0x1000, .size = 63 * page_size }});
+    const addr = 64 * page_size;
+    try t.expectEqual(@as(?u64, addr), a.allocateRun(4));
+    try t.expectEqual(@as(usize, 3), a.free_pages);
+    try a.freeRun(addr, 4);
+    try t.expectEqual(@as(usize, 7), a.free_pages);
+    try t.expectEqual(@as(?u64, addr), a.allocate());
 }

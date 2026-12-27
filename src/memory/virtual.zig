@@ -191,8 +191,8 @@ pub fn init(comptime probes: bool) !void {
     }
 }
 
-/// Validar el mapeo de un marco obtenido por el heap, sin cambiar permisos.
-pub fn heapFrameIsData(pa: u64) bool {
+/// Validar el mapeo de un marco de datos obtenido por un cliente del PMM, sin cambiar permisos.
+pub fn isWritableIdentityFrame(pa: u64) bool {
     var storage: Storage = .{};
     if (pa % paging.page_size != 0 or !tables.isIdentityData(&storage, pa)) return false;
     _ = expectTranslation(pa, pa) catch return false;

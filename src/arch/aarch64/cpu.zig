@@ -23,3 +23,8 @@ pub extern fn nano_translate_read(va: u64) u64;
 pub extern fn nano_protected_write(va: u64, value: u64) void;
 pub extern fn nano_test_store() void;
 pub extern const nano_mmu_ro_probe: u64;
+
+extern fn nano_read_daif() u64;
+pub fn irqsMasked() bool {
+    return nano_read_daif() & (1 << 7) != 0;
+}

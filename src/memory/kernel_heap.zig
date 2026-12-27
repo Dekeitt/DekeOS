@@ -1,4 +1,4 @@
-//! Conexión del heap al PMM y MMU. Solo desde el hilo del kernel, fuera de IRQ.
+//! Conexión del heap al PMM y MMU. Solo desde un contexto serializado y, con multitarea, con IRQ enmascaradas; no desde IRQ.
 const core = @import("heap.zig");
 const physical = @import("physical.zig");
 const virtual = @import("virtual.zig");
@@ -10,7 +10,7 @@ const Source = struct {
     pub fn acquire(_: *Source) !usize {
         const pa = physical.allocator.allocate() orelse return error.OutOfMemory;
         errdefer physical.allocator.free(pa) catch unreachable;
-        if (!virtual.heapFrameIsData(pa)) return error.InvalidHeapMapping;
+        if (!virtual.isWritableIdentityFrame(pa)) return error.InvalidHeapMapping;
         return @intCast(pa);
     }
 

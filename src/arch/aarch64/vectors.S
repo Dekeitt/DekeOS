@@ -109,6 +109,8 @@ nano_exception_common:
 
     mov x0, sp
     bl nano_handle_exception
+    // x0 = frame a restaurar; puede estar en la pila de otro hilo EL1.
+    mov sp, x0
 
     ldp q0, q1, [sp, #304]
     ldp q2, q3, [sp, #336]

@@ -182,3 +182,11 @@ nano_test_store:
 .global nano_mmu_ro_probe
 nano_mmu_ro_probe:
     .quad 0x4e414e4f524f4441
+
+.section .text.cpu, "ax", %progbits
+.balign 4
+.global nano_read_daif
+.type nano_read_daif, %function
+nano_read_daif:
+    mrs x0, daif
+    ret

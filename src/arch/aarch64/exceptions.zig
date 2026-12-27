@@ -5,27 +5,9 @@ const uart = @import("../../drivers/pl011.zig");
 const gic = @import("../../drivers/gicv2.zig");
 const timer = @import("../../drivers/generic_timer.zig");
 
-/// Contrato binario con vectors.S; no es todavía el contexto de un proceso EL0.
-const Frame = extern struct {
-    gpr: [31]u64,
-    slot: u64,
-    elr: u64,
-    spsr: u64,
-    esr: u64,
-    far: u64,
-    fpcr: u64,
-    fpsr: u64,
-    simd: [64]u64, // 32 registros de 128 bits, como pares de palabras.
-};
-
-comptime {
-    if (@sizeOf(Frame) != 816 or @offsetOf(Frame, "slot") != 248 or
-        @offsetOf(Frame, "elr") != 256 or @offsetOf(Frame, "spsr") != 264 or
-        @offsetOf(Frame, "esr") != 272 or @offsetOf(Frame, "far") != 280 or
-        @offsetOf(Frame, "fpcr") != 288 or @offsetOf(Frame, "fpsr") != 296 or
-        @offsetOf(Frame, "simd") != 304)
-        @compileError("Frame no coincide con vectors.S");
-}
+const Frame = @import("context.zig").Frame;
+const scheduler = @import("../../scheduler/kernel.zig");
+const sched_probe = @import("../../scheduler/probe.zig");
 
 const sync_el1h = 4;
 const irq_el1h = 5;
@@ -90,7 +72,7 @@ fn fatal(frame: *const Frame, reason: []const u8) noreturn {
 }
 
 /// Llamada desde ensamblador con IRQ enmascaradas; no permitir reentrada.
-export fn nano_handle_exception(frame: *Frame) callconv(.c) void {
+export fn nano_handle_exception(frame: *Frame) callconv(.c) *Frame {
     switch (frame.slot) {
         sync_el1h => {
             const ec = (frame.esr >> 26) & 0x3f;
@@ -103,7 +85,7 @@ export fn nano_handle_exception(frame: *Frame) callconv(.c) void {
                 probeState().* = 2;
                 // Solo esta instrucción BRK identificada explícitamente se omite.
                 frame.elr += 4;
-                return;
+                return frame;
             }
             const state: *volatile u8 = &fault_state;
             const target: *volatile u64 = &fault_target;
@@ -118,17 +100,18 @@ export fn nano_handle_exception(frame: *Frame) callconv(.c) void {
                 diagnostic(frame);
                 state.* = 2;
                 frame.elr += 4;
-                return;
+                return frame;
             }
             fatal(frame, "sincrona EL1 no recuperable");
         },
         irq_el1h => {
             const token = gic.acknowledge();
             const id = gic.interruptId(token);
-            if (gic.isSpecial(id)) return;
+            if (gic.isSpecial(id)) return frame;
             if (id == gic.timer_intid and timer.onInterrupt()) {
                 gic.end(token);
-                return;
+                if (options.probes) sched_probe.observe(frame) catch |err| fatal(frame, @errorName(err));
+                return scheduler.onTick(frame) catch |err| fatal(frame, @errorName(err));
             }
             // Un ID válido requiere EOI incluso si vamos a detenernos por error.
             gic.end(token);

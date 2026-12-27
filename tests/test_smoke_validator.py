@@ -27,16 +27,21 @@ HEAP: header=80 quantum=16 max_request=4016 pages=0 free=7913
 NANO_HEAP_READY
 HEAP: packed=3 peak_pages=3 exhausted=7910 restored=7913 pages=0 live=0 bytes=0
 NANO_HEAP_OK
+SCHED: slots=3 stack_pages=2 frame=816
+NANO_SCHED_READY
+SCHED: stack_a=0x0000000040118000 stack_b=0x000000004011a000 allocated=4 free=7909
 GICv2: timer INTID=30
 TIMER: frequency=62500000 Hz, rate=10 Hz
-TIMER: IRQ count=3
+SCHED: switches=6 quanta_a=2 quanta_b=2 count_a=100 count_b=110 restored=7913
+NANO_SCHED_OK
+TIMER: IRQ count=7
 NANO_TIMER_OK
 """
 
 
 class TestValidator(unittest.TestCase):
     def test_valid(self):
-        self.assertEqual(validate(VALID.replace(b"\n", b"\r\n")), 3)
+        self.assertEqual(validate(VALID.replace(b"\n", b"\r\n")), 7)
 
     def test_missing_marker(self):
         with self.assertRaises(ValueError):
@@ -52,7 +57,7 @@ class TestValidator(unittest.TestCase):
 
     def test_not_enough_irqs(self):
         with self.assertRaises(ValueError):
-            validate(VALID.replace(b"count=3", b"count=2"))
+            validate(VALID.replace(b"count=7", b"count=6"))
 
     def test_fatal_after_success(self):
         with self.assertRaises(ValueError):
@@ -85,7 +90,7 @@ class TestValidator(unittest.TestCase):
     def test_normal(self):
         normal = b"\n".join(line for line in VALID.splitlines() if not line.startswith((
             b"EXC: ", b"NANO_EXCEPTION_OK", b"PMM: probe_pages=", b"NANO_PMM_OK",
-            b"MMU: alias=", b"MMU: rodata=", b"NANO_MMU_OK", b"HEAP: packed=", b"NANO_HEAP_OK", b"TIMER: IRQ count=", b"NANO_TIMER_OK",
+            b"MMU: alias=", b"MMU: rodata=", b"NANO_MMU_OK", b"HEAP: packed=", b"NANO_HEAP_OK", b"SCHED: stack_a=", b"SCHED: switches=", b"NANO_SCHED_OK", b"TIMER: IRQ count=", b"NANO_TIMER_OK",
         ))) + b"\nNANO_IDLE_READY\n"
         normal = normal.replace(b"tables=8 pages=260 blocks=15 scratch=1 free=7913",
                                 b"tables=6 pages=259 blocks=15 scratch=0 free=7916")
@@ -107,6 +112,27 @@ class TestValidator(unittest.TestCase):
     def test_heap_live_objects(self):
         with self.assertRaises(ValueError):
             validate(VALID.replace(b"live=0 bytes=0", b"live=1 bytes=16"))
+
+    def test_scheduler_missing(self):
+        with self.assertRaises(ValueError):
+            validate(VALID.replace(b"NANO_SCHED_OK\n", b""))
+
+    def test_scheduler_stack_overlap_alignment(self):
+        for addr in (b"40119000", b"4011a001", b"4010f000", b"4010e000", b"42000000"):
+            with self.subTest(addr=addr), self.assertRaises(ValueError):
+                validate(VALID.replace(b"4011a000", addr))
+
+    def test_scheduler_stack_accounting(self):
+        with self.assertRaises(ValueError):
+            validate(VALID.replace(b"allocated=4 free=7909", b"allocated=4 free=7908"))
+        with self.assertRaises(ValueError):
+            validate(VALID.replace(b"count_b=110 restored=7913", b"count_b=110 restored=7912"))
+
+    def test_scheduler_no_progress_or_unfair(self):
+        for old, new in ((b"count_a=100", b"count_a=0"), (b"quanta_b=2", b"quanta_b=1"),
+                         (b"switches=6", b"switches=5")):
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                validate(VALID.replace(old, new))
 
     def test_wrong_origin(self):
         with self.assertRaises(ValueError):

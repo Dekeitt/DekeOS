@@ -1,4 +1,4 @@
-//! NanoOS: arranque, PMM, MMU, heap, excepciones y reloj. Sin multitarea aún.
+//! NanoOS: arranque, PMM, MMU, heap, excepciones y reloj. Multitarea preventiva EL1.
 const uart = @import("drivers/pl011.zig");
 const cpu = @import("arch/aarch64/cpu.zig");
 const exceptions = @import("arch/aarch64/exceptions.zig");
@@ -8,6 +8,8 @@ const virtual = @import("memory/virtual.zig");
 const heap = @import("memory/kernel_heap.zig");
 const options = @import("boot_options");
 const timer = @import("drivers/generic_timer.zig");
+const scheduler = @import("scheduler/kernel.zig");
+const sched_probe = @import("scheduler/probe.zig");
 
 var bss_probe: u64 = 0;
 
@@ -41,6 +43,9 @@ export fn kernel_main(exception_level: u64) callconv(.c) noreturn {
     heap.init() catch |err| bootError(@errorName(err));
     if (options.probes) heap.probe() catch |err| bootError(@errorName(err));
 
+    scheduler.init() catch |err| bootError(@errorName(err));
+    if (options.probes) sched_probe.prepare() catch |err| bootError(@errorName(err));
+
     const frequency = timer.prepare() orelse bootError("invalid CNTFRQ");
     gic.init();
     uart.write("GICv2: timer INTID=");
@@ -54,7 +59,13 @@ export fn kernel_main(exception_level: u64) callconv(.c) noreturn {
     timer.start();
     cpu.nano_enable_irq();
     if (options.probes) {
-        while (timer.ticks() < 3) cpu.nano_wait_irq();
+        while (!sched_probe.done()) cpu.nano_wait_irq();
+        cpu.nano_mask_all();
+        sched_probe.finish() catch |err| bootError(@errorName(err));
+        // Probar además que el reloj sigue interrumpiendo tras retirar ambos hilos.
+        const after = timer.ticks();
+        cpu.nano_enable_irq();
+        while (timer.ticks() <= after) cpu.nano_wait_irq();
         // Solo el hilo principal puede emitir este marcador después de ERET.
         uart.write("TIMER: IRQ count=");
         uart.writeDecimal(timer.ticks());

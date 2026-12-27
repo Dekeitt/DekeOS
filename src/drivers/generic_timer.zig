@@ -1,5 +1,5 @@
 //! Temporizador genérico ARM: CNTP de EL1, conectado al PPI 30.
-//! Es un reloj periódico aproximado para la planificación futura; no un RTC.
+//! Es un reloj periódico aproximado para la planificación preventiva; no un RTC.
 
 const cpu = @import("../arch/aarch64/cpu.zig");
 
