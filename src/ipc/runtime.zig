@@ -215,7 +215,7 @@ fn reap(id: usize) !void {
     uart.write("\n");
 }
 
-fn resume(id: usize) !void {
+fn resumeSlot(id: usize) !void {
     const slot = &slots[id];
     try virtual.activateProcess(&slot.p.branch);
     defer virtual.deactivateProcess(&slot.p.branch) catch unreachable;
@@ -303,7 +303,7 @@ fn session(image: []const u8, mode: u64) !void {
     while (slots[0].state != .retired or slots[1].state != .retired) {
         if (slots[next].state != .ready) next = 1 - next;
         if (slots[next].state != .ready or switches >= 256) return error.IpcDeadlock;
-        try resume(next);
+        try resumeSlot(next);
         if (slots[next].state == .stopped) try reap(next);
         next = 1 - next;
     }

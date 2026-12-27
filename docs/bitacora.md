@@ -176,3 +176,4 @@ Hito 01 cerrado como verificado para QEMU. No hay prueba en hardware físico.
 
 ## 2026-12-27 — Hito 12 IPC
 Implementación experimental de dos contextos EL0 y un grant fijo revocable. Perfil IPC separado para no modificar el uso de shell y kernel mínimo. Mailbox FIFO de dos mensajes por extremo, 64 B, send no bloqueante y receive bloqueante; IRQ devuelve al coordinador. Reaper fuera de excepción. Pruebas Python existentes 32/32 locales; Zig/QEMU pendientes en CI. ADR 0012: TTBR0 común/BBM-TLBI, sin ASID ni SMP, sin espera UART por IRQ ni integración shell multiproceso todavía.
+- CI #53: error de compilación por usar la palabra reservada `resume` como identificador de función. Corregido a `resumeSlot`; repetir CI antes de integrar.
