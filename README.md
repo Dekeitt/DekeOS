@@ -44,7 +44,9 @@ Aplicaciones gráficas (hito 15, verificado): `zig build apps` arranca cuatro EL
 
 ![Captura real QEMU: editor, cálculo y fichero](docs/capturas/hito-15-qemu.png)
 
-Aún no hay asignaciones de heap multipágina, scheduler EL0 general con creación dinámica, integración IPC en la shell, ABI estable, sincronización general entre hilos, almacenamiento persistente, creación gráfica dinámica ni ventanas móviles en el perfil apps. La RAM de la VM no representa la RAM mínima necesaria. El tiempo de arranque y la latencia todavía no se han medido.
+Almacenamiento persistente (hito 16, verificado): `zig build storage` inicia una shell EL0 con FAT16 y VirtIO Block sobre una imagen temporal. Lectura fragmentada y escritura acotada a archivos preasignados, FLUSH y persistencia comprobada tras cerrar y reiniciar QEMU. ReleaseSmall 57.920 B ELF / 80.028 B PT_LOAD, 7 páginas dinámicas (28 KiB) recuperadas; 16 arranques de almacenamiento en [CI #74](https://github.com/Dekeitt/nano-os/actions/runs/52158909553). Los siete perfiles anteriores mantienen su tamaño ReleaseSmall. [Hito 16](docs/16-persistencia.md).
+
+Aún no hay asignaciones de heap multipágina, scheduler EL0 general con creación dinámica, integración IPC en la shell, ABI estable, sincronización general entre hilos, almacenamiento persistente integrado en apps, creación/extensión FAT, creación gráfica dinámica ni ventanas móviles en el perfil apps. La RAM de la VM no representa la RAM mínima necesaria. El tiempo de arranque y la latencia todavía no se han medido.
 
 ## Objetivos de diseño
 
@@ -160,7 +162,7 @@ docs/                         Diseño, decisiones, hitos y bitácora
 - [Hito 13: gráficos 2D](docs/13-graficos.md).
 - [Hito 14: escritorio EL0](docs/14-ventanas.md).
 - [Hito 15: aplicaciones gráficas independientes](docs/15-aplicaciones.md).
-- [Hito 16: almacenamiento persistente](docs/16-persistencia.md) (experimental).
+- [Hito 16: almacenamiento persistente](docs/16-persistencia.md) (experimental, verificado).
 - [Decisión ADR-016: FAT16 acotado](docs/adr/0016-fat16-acotado.md).
 - [Decisión ADR-015: IPC estrella](docs/adr/0015-apps-ipc-estrella.md).
 - [Decisión ADR-014: compositor EL0](docs/adr/0014-compositor-el0.md).

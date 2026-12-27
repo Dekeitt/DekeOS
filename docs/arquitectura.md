@@ -126,5 +126,9 @@ compositor, editor y explorador salen con status 0 y sin handles abiertos.
 Controlador VirtIO Block moderno con un sector en vuelo y página DMA.
 FAT16 superfloppy y VFS de raíz plana 8.3, shell ELF; lectura fragmentada
 y escritura limitada a archivo preasignado de un clúster con FLUSH.
-Comprobar persistencia tras reinicio sobre imagen temporal y rechazo
-de corrupción y RO. [Detalle](16-persistencia.md).
+Persistencia tras reinicio, montaje corrupto rechazado y RO verificados
+sobre imágenes desechables en [CI #74](https://github.com/Dekeitt/nano-os/actions/runs/52158909553). ReleaseSmall 57.920 B ELF /
+80.028 B PT_LOAD; Debug 1.435.944 B / 305.932 B.
+Una página DMA más seis páginas privadas del proceso (28 KiB) recuperadas.
+No integración con apps, no garantía transaccional ante corte de energía.
+[Detalle](16-persistencia.md).

@@ -86,7 +86,41 @@ host (solo cambia el área de NOTE.TXT), nuevo arranque del mismo disco,
 intento de escribir en drive RO, y montaje rechazado de FAT incoherente.
 Validación de rangos, permisos, punteros y reaper; tras cada boot DMA
 recuperado y reloj activo. Parser y VFS también en pruebas nativas.
-34 Python pasan local; Zig/QEMU pendientes en CI (no instalados aquí).
+## Resultados verificados
+
+[CI #74](https://github.com/Dekeitt/nano-os/actions/runs/52158909553), commit `91180b51c52488040a86b77144a0b68119a5bf87`: success.
+34 pruebas Python y 70/70 pruebas Zig nativas, 97/97 pasos por modo.
+42 arranques QEMU totales (16 de almacenamiento) en la matriz
+32/64 MiB × ReleaseSmall/Debug. Las cuatro escrituras y los cuatro
+reinicios verifican los 16 B de NOTE.TXT y la lectura fragmentada;
+las cuatro pruebas RO y las cuatro de corrupción no alteran la imagen.
+
+| Configuración | ELF (B) | PT_LOAD (B) | Libres 32/64 MiB antes y después | Durante |
+|---|---:|---:|---|---|
+| ReleaseSmall | 57.920 | 80.028 | 7909/16101 | 7902/16094 |
+| Debug | 1.435.944 | 305.932 | 7853/16045 | 7846/16038 |
+
+7 páginas dinámicas (28 KiB): 1 DMA + 6 ELF/tablas, todas recuperadas.
+En montaje corrupto solo se reserva y devuelve 1 página DMA.
+El reloj continúa tras todos los reapers. Los siete perfiles previos
+no crecen en ReleaseSmall; el mínimo mantiene 25.120 B ELF /
+40.860 B PT_LOAD.
+
+| Caso | Sectores leídos | Sectores escritos | FLUSH |
+|---|---:|---:|---:|
+| Guardar | 26 | 1 | 1 |
+| Reinicio | 21 | 0 | 0 |
+| RO | 15 | 0 | 0 |
+| FAT incoherente | 8 | 0 | 0 |
+
+El sector modificado es 74. Comparación de los 4.194.304 B con la
+imagen esperada (solo se reemplaza el intervalo de 16 B del archivo).
+SHA-256 idéntico tras las cuatro escrituras:
+`5c4fdd7f6da9cb2080c50336aaf64d8092a4b14fb79a8e7162149023abc6b776`.
+No es un benchmark de latencia ni throughput. CI compila y ejecuta el
+perfil; no se ha ejecutado específicamente el paso de instalación
+`storage-image` ni el demo manual. Sin pruebas de corte de energía
+ni hardware físico.
 
 Referencias de diseño: [VirtIO 1.2, OASIS](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html)
 y [Microsoft FAT specification 1.03](https://www.scs.stanford.edu/~zyedidia/docs/_other/fat.pdf).

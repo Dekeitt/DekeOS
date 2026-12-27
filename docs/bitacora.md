@@ -270,3 +270,21 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
 - Generador FAT16 host exclusivo, dos arranques del mismo disco más
   RO/corrupta, comparación completa de bytes del host; 34 Python
   aprobadas localmente; Zig/QEMU pendientes CI. ADR 0016.
+- [CI #74](https://github.com/Dekeitt/nano-os/actions/runs/52158909553): success, commit 91180b51c52488040a86b77144a0b68119a5bf87,
+  34 Python, 70/70 Zig y 97/97 pasos por modo. 42 arranques QEMU
+  (16 de almacenamiento). En cada combinación 32/64 MiB y
+  ReleaseSmall/Debug, escritura y FLUSH (26 lecturas, 1 escritura,
+  1 flush), reinicio (21 lecturas), RO (15) y corrupción (8).
+  Solo el intervalo de 16 B en sector 74 cambia en 4 MiB de imagen;
+  SHA-256 5c4fdd7f6da9cb2080c50336aaf64d8092a4b14fb79a8e7162149023abc6b776.
+- ReleaseSmall 57.920 B ELF / 80.028 B PT_LOAD, 7909/16101 libres
+  antes/después, 7902/16094 durante. Debug 1.435.944 B / 305.932 B,
+  7853/16045 antes/después, 7846/16038 durante. 1 DMA + 6 ELF/tablas
+  = 7 marcos (28 KiB) recuperados; corrupta devuelve solo DMA.
+  Reloj activo después de cada sesión. Siete perfiles anteriores
+  ReleaseSmall sin cambio, incluido mínimo 25.120 / 40.860 B.
+- No se ha comprobado el paso específico storage-image/demo manual,
+  latencia, throughput, hardware real ni fallo de alimentación.
+- Hoja de ruta inicial verificada. Siguiente propuesta: consolidar VFS
+  y persistencia de apps, mantener ABI y aislamiento, introducir
+  métricas antes de optimizar.

@@ -1,6 +1,6 @@
 # ADR 0016 — FAT16 acotado y VirtIO Block
 
-**Estado:** experimental; CI pendiente.
+**Estado:** aceptado para el perfil experimental; verificado en [CI #74](https://github.com/Dekeitt/nano-os/actions/runs/52158909553).
 
 - Perfil de almacenamiento independiente y ELF shell. MMIO del bus
   mapeado solo EL1 cuando hay GPU o almacenamiento; no cambiar el
