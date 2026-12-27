@@ -18,3 +18,7 @@ systems.json es el inventario de objetivos, no una tabla de resultados. Los adap
 Grupo ARM64: bare metal, NanoOS, FreeRTOS, Zephyr y ThreadX; Cortex-A53, un núcleo, misma máquina y versión de emulador. Grupo x86: bare metal, BareMetal OS, KolibriOS, MenuetOS; misma CPU virtual y dispositivos cuando sea posible. No comparar tiempos absolutos entre arquitecturas. Fijar revisiones, hashes de imágenes y herramientas antes de ejecutar. MenuetOS: comprobar licencia y no redistribuir binarios sin autorización.
 
 Próximos adaptadores: contador monotónico, copia de memoria con checksum, cambio de contexto, IPC ping-pong, IRQ, arranque hasta marcador equivalente. Separar llamadas privilegiadas de llamadas normales de RTOS. Guardar muestras crudas, unidades, frecuencia, configuración, revisión, checksum y método. Medir RAM mínima por arranque funcional y tamaño de imagen por separado. Consumo y latencia real requieren hardware físico.
+
+## Referencia automática
+
+CI busca el último informe disponible de un push exitoso anterior en main (hasta 30 ejecuciones). Comprueba identidad del commit y esquema. Si no existe, registra un arranque de referencia. Si cambia la plataforma, solo compara contadores deterministas; no compara tiempos. Los errores de descarga no se silencian. Las referencias caducan a los 90 días. Bash explícito activa pipefail para no ocultar fallos tras tee.

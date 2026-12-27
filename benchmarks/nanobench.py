@@ -84,7 +84,14 @@ def main():
             raise ValueError("missing "+prefix)
     report=dict(schema=1,system="NanoOS",platform=a.platform,commit=a.commit,metrics=metrics)
     a.output.write_text(json.dumps(report,indent=2,allow_nan=False)+"\n")
-    findings=compare(json.loads(a.baseline.read_text()),report) if a.baseline else []
+    findings=[]
+    if a.baseline:
+        base=json.loads(a.baseline.read_text())
+        if base["platform"] != report["platform"]:
+            print("WARN: baseline platform differs; timing comparison skipped")
+            # Deterministic work remains comparable for identical workload keys.
+            base=dict(base,platform=report["platform"],metrics={k:v for k,v in base["metrics"].items() if v["deterministic"]})
+        findings=compare(base,report)
     print(f"NanoBench: {len(metrics)} metrics; baseline: {bool(a.baseline)}")
     for row in findings:
         print(*row)

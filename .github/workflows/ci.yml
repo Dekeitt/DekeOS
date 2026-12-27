@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   boot:
@@ -17,11 +18,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Instalar emulador
+        shell: bash
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends qemu-system-arm
           qemu-system-aarch64 --version
       - name: Instalar Zig (versión y SHA-256 fijados)
+        shell: bash
         run: |
           curl --fail --silent --show-error --location --retry 3 \
             https://ziglang.org/download/0.15.2/zig-x86_64-linux-0.15.2.tar.xz \
@@ -30,6 +33,7 @@ jobs:
           tar -xf /tmp/zig.tar.xz -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/zig-x86_64-linux-0.15.2" >> "$GITHUB_PATH"
       - name: Compilar
+        shell: bash
         run: |
           zig version
           zig build
@@ -41,6 +45,7 @@ jobs:
         run: zig build test -Doptimize=Debug --summary all
 
       - name: Benchmark reproducible A/B (QEMU TCG)
+        shell: bash
         run: |
           zig build storage-image
           zig build storage-image -Dstorage-benchmark=true --prefix "$RUNNER_TEMP/nano-bench-small"
@@ -48,6 +53,7 @@ jobs:
           python3 tests/performance.py --minimum zig-out/bin/nano.elf --storage zig-out/bin/nano-storage.elf --small "$RUNNER_TEMP/nano-bench-small/bin/nano-storage.elf" --fast "$RUNNER_TEMP/nano-bench-fast/bin/nano-storage.elf" | tee -a "$RUNNER_TEMP/nanobench.log"
 
       - name: Huella reducida (8 MiB, ReleaseSmall)
+        shell: bash
         run: |
           zig build apps-image
           python3 tests/boot_smoke.py zig-out/bin/nano.elf 8 normal
@@ -57,6 +63,7 @@ jobs:
           python3 tests/persistent_smoke.py zig-out/bin/nano-persistent.elf 8
 
       - name: Latencia de entrada A/B (QEMU TCG)
+        shell: bash
         run: |
           for mode in ReleaseSmall Debug; do
             for irq in false true; do
@@ -67,6 +74,7 @@ jobs:
           done
 
       - name: Rendimiento gráfico A/B (QEMU TCG)
+        shell: bash
         run: |
           for mode in ReleaseSmall Debug; do
             for precise in false true; do
@@ -76,11 +84,19 @@ jobs:
             python3 tests/gpu_performance.py --union "$RUNNER_TEMP/nano-gpu-$mode-false/bin/nano-persistent.elf" --precise "$RUNNER_TEMP/nano-gpu-$mode-true/bin/nano-persistent.elf" --label "$mode" --memory $memory | tee -a "$RUNNER_TEMP/nanobench.log"
           done
 
+      - name: Find previous successful main baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 benchmarks/baseline.py "$RUNNER_TEMP/baseline.json"
       - name: NanoBench report
+        shell: bash
         run: |
           python3 -m unittest discover -s benchmarks
           platform="$(qemu-system-aarch64 --version | head -1) / $(uname -m) / $(grep -m1 'model name' /proc/cpuinfo) / virt-8.2 cortex-a53 TCG Zig 0.15.2"
-          python3 benchmarks/nanobench.py --log "$RUNNER_TEMP/nanobench.log" --output "$RUNNER_TEMP/nanobench.json" --platform "$platform" --commit "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+          baseline=()
+          if [ -f "$RUNNER_TEMP/baseline.json" ]; then baseline=(--baseline "$RUNNER_TEMP/baseline.json"); fi
+          python3 benchmarks/nanobench.py "${baseline[@]}" --log "$RUNNER_TEMP/nanobench.log" --output "$RUNNER_TEMP/nanobench.json" --platform "$platform" --commit "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Preserve NanoBench results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
