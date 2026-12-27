@@ -81,8 +81,8 @@ const State = struct {
     fn sendKey(s:*State,key:u16) void {
         const id=s.focus;
         if(!s.alive[id]) return;
-        var event=key;
-        const sent=nano_call(8,id+2,@intFromPtr(&event),@sizeOf(u16));
+        var key_message=key;
+        const sent=nano_call(8,id+2,@intFromPtr(&key_message),@sizeOf(u16));
         if(sent==-32) {
             s.lost(id);
             return;

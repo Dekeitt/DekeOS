@@ -235,3 +235,6 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
 - CI #67: 65/65 pruebas Zig nativas aprobadas y perfiles anteriores
   ReleaseSmall arrancan; compilación del compositor falla por espacio
   asimétrico alrededor de '*'. Corrección sintáctica, repetir CI.
+- CI #68: otra comprobación de compilador detecta que variable event
+  oculta el método event del modelo. Renombrada key_message, 65 nativas
+  siguen verdes; no se integra hasta smoke completo.
