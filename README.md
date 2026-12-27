@@ -6,7 +6,7 @@ Inspirado en la filosofía educativa de Nand2Tetris y la sencillez de KolibriOS,
 
 ## Estado
 
-**Hitos 01–13 verificados.** [CI #58](https://github.com/Dekeitt/nano-os/actions/runs/52132369069) pasa 32 pruebas Python, 52 Zig, 56/56 pasos en ambos modos y dieciocho arranques QEMU. Kernel AArch64 Zig 0.15.2: PMM, MMU EL1, cachés, protección, heap, reloj con IRQ, multitarea preventiva EL1, EL0, SVC, ELF64 estático y VFS temporal. Los cuatro probes conservan hitos anteriores y ejecutan el ELF seis veces: dos exit 23, cuatro abortos, ocho rollback de reservas, dos ELF rechazados, recuperación de ocho marcos por ejecución y ocho descriptores cerrados en total; quedan cuatro archivos en RAM y cero handles. Consulta [Actions](../../actions) y [bitácora](docs/bitacora.md).
+**Hitos 01–19 verificados.** El estado actual está respaldado por [CI #87](https://github.com/Dekeitt/nano-os/actions/runs/52175268197). En la fase inicial, [CI #58](https://github.com/Dekeitt/nano-os/actions/runs/52132369069) pasa 32 pruebas Python, 52 Zig, 56/56 pasos en ambos modos y dieciocho arranques QEMU. Kernel AArch64 Zig 0.15.2: PMM, MMU EL1, cachés, protección, heap, reloj con IRQ, multitarea preventiva EL1, EL0, SVC, ELF64 estático y VFS temporal. Los cuatro probes conservan hitos anteriores y ejecutan el ELF seis veces: dos exit 23, cuatro abortos, ocho rollback de reservas, dos ELF rechazados, recuperación de ocho marcos por ejecución y ocho descriptores cerrados en total; quedan cuatro archivos en RAM y cero handles. Consulta [Actions](../../actions) y [bitácora](docs/bitacora.md).
 
 | Medición (ReleaseSmall) | Hito 01 | Hito 02 | Hito 03 | Hito 04 normal | Hito 05 normal | Hito 06 normal | Hito 07 normal (CI #32) | Hito 08 normal (CI #36) | Hito 09 normal (CI #41) | Hito 10 normal (CI #45) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -52,11 +52,11 @@ Escritorio persistente (hito 17b, verificado): `zig build persistent` arranca cu
 
 ![Captura real de NanoOS persistente en QEMU](docs/capturas/hito-17b-qemu.png)
 
-Aún no hay asignaciones de heap multipágina, scheduler EL0 general con creación dinámica, integración IPC en la shell, ABI estable, sincronización general entre hilos, creación/extensión FAT, creación gráfica dinámica ni ventanas móviles en el perfil apps. La RAM de la VM no representa la RAM mínima necesaria. El tiempo de arranque y la latencia todavía no se han medido.
+Aún no hay asignaciones de heap multipágina, scheduler EL0 general con creación dinámica, integración IPC en la shell, ABI estable, sincronización general entre hilos, creación/extensión FAT, creación gráfica dinámica ni ventanas móviles en el perfil apps. La RAM de la VM no representa la RAM mínima necesaria. El tiempo de arranque y las latencias de entrada y repintado se han medido en QEMU (H17a, H18 y H19), no en hardware real.
 
 Entrada IRQ (H18, verificado): `-Dinput-irq=false` conserva el sondeo de referencia del perfil persistente; `-Dinput-benchmark=true` activa marcas de latencia. Ver [hito 18](docs/18-input-irq.md): en 32 MiB Small, QMP→frame teclado 64,435→3,254 ms; ratón 46,423→2,999 ms.
 
-Daño gráfico preciso (H19, pendiente CI): `-Dgpu-optimized=false` conserva la unión de referencia y `-Dgpu-benchmark=true` registra raster y transferencias. [Diseño y prueba](docs/19-gpu-damage.md).
+Daño gráfico preciso (H19, verificado): `-Dgpu-optimized=false` conserva la unión de referencia y `-Dgpu-benchmark=true` registra raster y transferencias. 5.549.956→738.824 B transferidos por sesión A/B (-86,69 %), 104 páginas dinámicas intactas, 440 capturas exactas y kernel mínimo sin crecimiento. [Resultados, coste y límites](docs/19-gpu-damage.md), [CI #87](https://github.com/Dekeitt/nano-os/actions/runs/52175268197).
 
 ## Objetivos de diseño
 

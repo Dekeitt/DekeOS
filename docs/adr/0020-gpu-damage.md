@@ -1,6 +1,6 @@
 # ADR 0020 — Daño gráfico preciso con capacidad fija
 
-Estado: implementado en rama H19, pendiente de CI.
+Estado: aceptado tras [CI #87](https://github.com/Dekeitt/nano-os/actions/runs/52175268197).
 
 - Invalidar solo glifos visibles cambiados y cabeceras, conservar panel
   completo en recuperación de cliente; evitar repintado saturado.
@@ -14,3 +14,8 @@ Estado: implementado en rama H19, pendiente de CI.
 - Perfil persistente B por defecto, A seleccionable para benchmark, RAM y
   perfiles históricos conservan comportamiento. Mediciones optativas con
   contador físico e instrumentación QMP; oráculo completo y regresiones.
+
+Resultado: -86,69 % bytes y -84,94 % píxeles escritos en la secuencia
+A/B, +14 comandos GPU por sesión, 104 páginas dinámicas intactas.
+Mayor coste inicial/cercano y una página estática adicional Debug normal.
+[Resultados y límites](../19-gpu-damage.md).

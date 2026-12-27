@@ -360,7 +360,23 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
 - CI #83: compilación, 39 Python, 75/75 Zig y 120/120 pasos Small/Debug; benchmark H17a y 8 MiB correctos. Benchmark H18 abortó al esperar marcador serie `INPUT: poll` con LF en vez de aceptar CRLF. Se corrige el oráculo, sin tocar el kernel.
 - CI #84 success: 39 Python, 75/75 Zig, 120/120 paso por modo, 68 smoke + 42 H17a + 10 A/B entrada. En 32 MiB Small QMP→frame teclado 64,435→3,254 ms, ratón 46,423→2,999 ms; 1531→1215 sondeos en las cinco combinaciones, 219 ticks sin sondeo. 104 páginas recuperadas en 8/32/64 MiB; 119.408 B ELF. [Muestras y límites](18-input-irq.md).
 
-## H19 — Daño gráfico acotado (en verificación)
+## H19 — Daño gráfico acotado (27-12-2026)
 
 - Daño de glifos/cabeceras y dos regiones disjuntas, un flush, un framebuffer. A/B instrumentado, pruebas exactas y conteo de páginas.
-- 40/40 Python local. Zig/QEMU pendientes CI.
+- 40/40 Python local; Zig/QEMU verificados en CI #87.
+
+- [CI #87](https://github.com/Dekeitt/nano-os/actions/runs/52175268197):
+  success, 40 Python, 78/78 Zig, 122/122 pasos por modo. Regresiones
+  68 smoke + 42 H17a + 10 H18; H19 10 sesiones, 455 frames y 440 capturas
+  exactas. Disco RO íntegro, persistencia y reloj correctos.
+- Por sesión 5.549.956→738.824 B (-86,69 %), 4.292.766→646.420
+  píxeles escritos (-84,94 %), 20.100→2.300 dibujos, 92→106 comandos.
+  Edición 72.000→140 B, salto largo 185.760→640 B; no repintar al
+  saturar cursor. 32 MiB Small raster edición 85→9 µs, salto 190→14 µs.
+  Host QMP→frame edición 2,772→2,168 ms, salto 2,758→2,171 ms.
+  Inicial/cercano más caros; no prometer ahorro de energía ni FPS.
+- 104 páginas dinámicas recuperadas, Small 119.408/148.672 B
+  ELF/PT_LOAD, Debug 1.646.008/444.508 B; +0/+1 páginas estáticas vs H18.
+  8 MiB Small 1748 páginas restauradas (1644 durante sesión). Mínimo 25.120/40.860 B intacto.
+  [Muestras y límites](19-gpu-damage.md). Siguiente propuesta H20: reposo
+  tickless del escritorio persistente, sin cambiar otros perfiles/ABI.

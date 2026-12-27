@@ -25,9 +25,9 @@ Cada fase deberá pasar su prueba antes de marcarse como terminada. «Implementa
 
 Los 16 hitos iniciales están verificados en QEMU, todavía como perfiles
 de experimentación separados. No equivalen a un sistema completo de
-uso general. Integrados almacenamiento y entrada IRQ, la siguiente prioridad es
-medir y optimizar el coste de repintado y transferencia de GPU sin perder
-aislamiento, el perfil mínimo ni las regresiones de E/S.
+uso general. Integrados almacenamiento, entrada IRQ y daño GPU preciso, la siguiente prioridad es
+reducir despertares inútiles en reposo sin perder el reloj, aislamiento,
+perfil mínimo ni regresiones de E/S.
 La placa física queda por acordar.
 
 | Subhito | Criterio | Estado |
@@ -35,7 +35,8 @@ La placa física queda por acordar.
 | 17a Rendimiento | Benchmark A/B reproducible, reducción I/O, regresiones y 8 MiB | Verificado en [CI #77](https://github.com/Dekeitt/nano-os/actions/runs/52162452300) |
 | 17b Integración | Apps gráficas con backend FAT persistente y aislamiento | Verificado en [CI #79](https://github.com/Dekeitt/nano-os/actions/runs/52169265289), 8/32/64 MiB |
 | 18 IRQ y latencia | Entrada por interrupción, medir latencia evento→aplicación y repintado | Verificado en [CI #84](https://github.com/Dekeitt/nano-os/actions/runs/52172542078) |
-| 19 GPU y latencia | Medir comandos/bytes y latencia de repintado; optimizar regiones y transferencias sin ampliar RAM | Implementado en rama, pendiente CI |
+| 19 GPU y latencia | Medir comandos/bytes y latencia de repintado; optimizar regiones y transferencias sin ampliar RAM | Verificado en [CI #87](https://github.com/Dekeitt/nano-os/actions/runs/52175268197), 8/32/64 MiB Small y 32/64 MiB Debug |
+| 20 Reposo eficiente | Comparar reposo periódico/tickless, despertar IRQ sin pérdidas, plazos y reloj coherentes, sin ampliar RAM dinámica | Propuesto |
 
 ## Portabilidad
 
