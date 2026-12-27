@@ -1,6 +1,11 @@
 //! Coordinador fijo de cuatro ramas privadas, IPC estrella, compositor EL0.
 //! Activación/retirada de ramas y operaciones de dispositivos fuera de excepción.
 const std = @import("std");
+const options = @import("boot_options");
+const fat_vfs = @import("../fs/fat_vfs.zig");
+const block = @import("../drivers/virtio_block.zig");
+const file_abi = @import("../syscall/abi.zig");
+pub const FatStore = fat_vfs.Store(block.Block);
 const star = @import("../ipc/star.zig");
 const proc = @import("../user/process.zig");
 const elf = @import("../user/elf.zig");
@@ -29,7 +34,7 @@ extern const nano_calculator_image_end: u8;
 extern const nano_explorer_image: u8;
 extern const nano_explorer_image_end: u8;
 
-const State = enum { unused, ready, running, receive, input, present, stopped, retired };
+const State = enum { unused, ready, running, receive, input, present, stopped, retired, filesystem };
 const Slot = struct {
     p: proc.Process,
     frame: Frame,
@@ -39,10 +44,15 @@ const Slot = struct {
     exit: ?u8,
     fault_esr: u64,
     fault_far: u64,
+    fat_files: if (options.apps_disk) fat_vfs.Table else void,
 };
 var slots: [star.count]Slot = undefined;
 var boxes: star.Star = undefined;
-var disk: vfs.Store = undefined;
+var disk: if (options.apps_disk) *FatStore else vfs.Store = undefined;
+var fs_calls: u64 = 0;
+var fs_denied: u64 = 0;
+var fs_fault: u64 = 0;
+var fs_range: u64 = 0;
 var surface: *raster.Surface = undefined;
 var active: ?usize = null;
 var messages: u64 = 0;
@@ -196,17 +206,25 @@ pub fn onSync(frame: *Frame) !void {
                     setValue(frame, forbidden());
                     return;
                 }
+                if (options.apps_disk) {
+                    yieldToKernel(slot,frame,.filesystem);
+                    return;
+                }
             },
             1 => {
                 if (frame.gpr[0] != 1 and id != 1) {
                     setValue(frame, forbidden());
                     return;
                 }
+                if (options.apps_disk and frame.gpr[0] != 1) {
+                    yieldToKernel(slot,frame,.filesystem);
+                    return;
+                }
             },
             else => {},
         }
     }
-    const files: ?sys.Files = if (id == 1 or id == 3) .{ .disk = &disk, .table = &slot.p.files } else null;
+    const files: ?sys.Files = if (options.apps_disk) null else if (id == 1 or id == 3) .{ .disk = &disk, .table = &slot.p.files } else null;
     switch (try sys.handleContext(frame, &slot.p.window, files)) {
         .value => {},
         .exit_code => |status| {
@@ -228,9 +246,11 @@ fn image(start: *const u8, end: *const u8) []const u8 {
     const ptr: [*]const u8 = @ptrCast(start);
     return ptr[0..@intFromPtr(end) - @intFromPtr(start)];
 }
-fn prepare() !usize {
+fn prepare(backing: ?*FatStore) !usize {
     boxes = .{};
-    disk.init();
+    if (options.apps_disk) {
+        disk = backing orelse return error.NoPersistentVolume;
+    } else disk.init();
     for (&slots) |*slot| slot.state = .unused;
     var prepared: usize = 0;
     errdefer for (slots[0..prepared]) |*slot| {
@@ -256,6 +276,7 @@ fn prepare() !usize {
         slot.exit = null;
         slot.fault_esr = 0;
         slot.fault_far = 0;
+        if (options.apps_disk) slot.fat_files = .{};
         frames += slot.p.branch.frame_count;
     }
     for (&slots, 0..) |*slot, id| {
@@ -269,13 +290,16 @@ fn prepare() !usize {
     }
     return frames;
 }
+fn closeFiles(slot: *Slot) usize {
+    return if (options.apps_disk) slot.fat_files.closeAll() else slot.p.files.closeAll();
+}
 fn reap(id: usize) !void {
     const slot = &slots[id];
     const discarded = boxes.retire(id);
     if (id == 0) {
         for (1..star.count) |peer| wake(peer, 0);
     } else wake(0, id);
-    const closed = slot.p.files.closeAll();
+    const closed = closeFiles(slot);
     const frames = slot.p.branch.frame_count;
     const count = slot.p.branch.count;
     const free = physical.allocator.free_pages + frames;
@@ -310,6 +334,10 @@ fn resumeSlot(id: usize, hardware: []const u64) !void {
     try proc.checkMaps(&slot.p);
     try proc.denied(virtual.shared_va);
     for (hardware) |pa| try proc.denied(pa);
+    if (options.apps_disk) {
+        try proc.denied(disk.device.base);
+        try proc.denied(disk.device.dma);
+    }
     for (&slots, 0..) |*other, peer| {
         if (peer == id or other.state == .retired) continue;
         for (other.p.branch.frames[0..other.p.branch.frame_count]) |pa| try proc.denied(pa);
@@ -327,6 +355,24 @@ fn resumeSlot(id: usize, hardware: []const u64) !void {
     if (result != 1 or slot.state == .running or cpu.nano_read_current_el() != 1 or
         !cpu.irqsMasked() or cpu.nano_read_sp_el0() != old_sp) return error.AppsReturn;
     switches += 1;
+    // La rama sigue activa y las IRQ enmascaradas; ya no estamos en el vector.
+    // No ejecutar I/O en onSync ni conservar punteros a EL0 entre contextos.
+    if (options.apps_disk and slot.state == .filesystem) {
+        const reply = file_abi.dispatchFiles(slot.frame.gpr[8], slot.frame.gpr[0..6].*, &slot.p.window,disk,&slot.fat_files);
+        const value = switch (reply) {
+            .value => |value| value,
+            else => return error.AppsFileReply,
+        };
+        fs_calls += 1;
+        switch (value) {
+            -13 => fs_denied += 1,
+            -14 => fs_fault += 1,
+            -28,-90 => fs_range += 1,
+            else => {},
+        }
+        setValue(&slot.frame,value);
+        slot.state = .ready;
+    }
     try proc.checkStack();
 }
 fn present(gpu: *gpu_driver.Gpu) !u64 {
@@ -349,14 +395,14 @@ fn present(gpu: *gpu_driver.Gpu) !u64 {
     uart.write("\n");
     return frame_num;
 }
-pub fn run(target: *raster.Surface, gpu: *gpu_driver.Gpu, keyboard: *input.Input, mouse: *input.Input, hardware: []const u64) !void {
+pub fn run(target: *raster.Surface, gpu: *gpu_driver.Gpu, keyboard: *input.Input, mouse: *input.Input, hardware: []const u64, backing: ?*FatStore) !void {
     if (!cpu.irqsMasked()) return error.AppsInitialState;
     surface = target;
     const initial = physical.allocator.free_pages;
-    const frames = try prepare();
+    const frames = try prepare(backing);
     defer for (&slots) |*slot| {
         if (slot.state != .retired and slot.state != .unused) {
-            _ = slot.p.files.closeAll();
+            _ = closeFiles(slot);
             virtual.discardProcess(&slot.p.branch);
         }
     };
@@ -426,6 +472,17 @@ pub fn run(target: *raster.Surface, gpu: *gpu_driver.Gpu, keyboard: *input.Input
     uart.write(" faults=");
     uart.writeDecimal(faults);
     uart.write(" files=");
-    uart.writeDecimal(disk.count());
+    uart.writeDecimal(if (options.apps_disk) disk.vol.count else disk.count());
     uart.write("\n");
+    if (options.apps_disk) {
+        uart.write("PERSIST: vfs_calls=");
+        uart.writeDecimal(fs_calls);
+        uart.write(" denied=");
+        uart.writeDecimal(fs_denied);
+        uart.write(" fault=");
+        uart.writeDecimal(fs_fault);
+        uart.write(" range=");
+        uart.writeDecimal(fs_range);
+        uart.write("\n");
+    }
 }

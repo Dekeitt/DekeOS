@@ -69,7 +69,7 @@ TITLES = ["EDITOR", "CALC", "FILES"]
 ACCENTS = [0x41c7b1, 0x91a7ff, 0xe8b96c]
 
 
-def expected(editor, calc, files, focus, cursor, lost=False):
+def expected(editor, calc, files, focus, cursor, lost=False, editor_lost=False):
     data = bytearray(WIDTH*HEIGHT*3)
     def fill(x,y,w,h,color):
         pixel = color.to_bytes(3,"big")
@@ -93,7 +93,7 @@ def expected(editor, calc, files, focus, cursor, lost=False):
     text(8,5,"NANOOS",2,0xf3f6fa,120)
     text(236,8,"TAB / ESC",1,0x9caec2,80)
     for i,((x,y,w,h),lines) in enumerate(zip(PANELS,(editor,calc,files))):
-        focused = focus==i and not (i==1 and lost)
+        focused = focus==i and not (i==1 and lost) and not (i==0 and editor_lost)
         fill(x,y,w,h,0x445568)
         fill(x+1,y+1,w-2,h-2,0x152334)
         fill(x+1,y+1,w-2,22,ACCENTS[i] if focused else 0x33465a)

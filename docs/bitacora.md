@@ -322,3 +322,13 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
 - No se ejecutó otro SO, solo comparación documental. No medir
   latencia de syscall/IPC, escritura, FPS ni consumo en esta subfase.
   Siguiente H17b: integración de apps con FAT persistente (issue #16).
+
+## 2026-12-27 — Hito 17b: escritorio FAT16 integrado
+
+- Nuevo perfil gráfico persistente, reutiliza IPC/GUI, backend FAT16
+  cacheado y ABI v1. SVC I/O se ejecuta en coordinador con rama activa,
+  permisos por rol y tabla FAT por proceso. Reset antes de liberar DMA.
+- Nota ASCII fija de 16 B, carga al iniciar y F2 RMW + FLUSH; no cambia
+  metadatos. QMP con oráculo visual, escritura, reinicio, RO, FAT corrupta,
+  fallos de clientes y reaper de FD. 37 Python locales en verde.
+- ADR 0018 y docs/17b-integracion.md; Zig/QEMU pendientes CI.

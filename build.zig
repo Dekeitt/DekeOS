@@ -10,15 +10,15 @@ pub fn build(b: *std.Build) void {
     const optimize = b.option(std.builtin.OptimizeMode, "optimize", "Modo de compilación (por defecto ReleaseSmall)") orelse .ReleaseSmall;
 
     const storage_benchmark = b.option(bool, "storage-benchmark", "Instrumentar solo el perfil FAT16 para el benchmark A/B") orelse false;
-    const kernel = makeKernel(b, target, optimize, false, false, false, false, false, false, false, false);
-    const probe_kernel = makeKernel(b, target, optimize, true, false, false, false, false, false, false, false);
+    const kernel = makeKernel(b, target, optimize, false, false, false, false, false, false, false, false, false);
+    const probe_kernel = makeKernel(b, target, optimize, true, false, false, false, false, false, false, false, false);
     // Compilar un ELF de usuario real, independiente del kernel.
     const app = makeApp(b, target);
     const embed = b.addSystemCommand(&.{ "python3", "tests/embed_elf.py" });
     embed.addArtifactArg(app);
     probe_kernel.root_module.addAssemblyFile(embed.addOutputFileArg("process_image.S"));
     b.installArtifact(kernel);
-    const shell_kernel = makeKernel(b, target, optimize, false, true, false, false, false, false, false, false);
+    const shell_kernel = makeKernel(b, target, optimize, false, true, false, false, false, false, false, false, false);
     for ([_]struct { name: []const u8, source: []const u8, symbol: []const u8 }{
         .{ .name = "shell", .source = "apps/shell/main.zig", .symbol = "nano_shell_image" },
         .{ .name = "demo", .source = "apps/demo/main.zig", .symbol = "nano_demo_image" },
@@ -30,7 +30,7 @@ pub fn build(b: *std.Build) void {
         embed_program.addArg(program.symbol);
         shell_kernel.root_module.addAssemblyFile(assembly);
     }
-    const ipc_kernel = makeKernel(b, target, optimize, false, false, true, false, false, false, false, false);
+    const ipc_kernel = makeKernel(b, target, optimize, false, false, true, false, false, false, false, false, false);
     const ipc_app = makeProgram(b, target, "ipc", "apps/ipc/main.zig", "apps/shell/linker.ld");
     const ipc_embed = b.addSystemCommand(&.{ "python3", "tests/embed_elf.py" });
     ipc_embed.addArtifactArg(ipc_app);
@@ -39,7 +39,7 @@ pub fn build(b: *std.Build) void {
     ipc_kernel.root_module.addAssemblyFile(ipc_assembly);
     const ipc_install = b.addInstallArtifact(ipc_kernel, .{});
     b.step("ipc-image", "Instalar el kernel de IPC experimental").dependOn(&ipc_install.step);
-    const gfx_kernel = makeKernel(b, target, optimize, false, false, false, true, false, false, false, false);
+    const gfx_kernel = makeKernel(b, target, optimize, false, false, false, true, false, false, false, false, false);
     const gfx_install = b.addInstallArtifact(gfx_kernel, .{});
     b.step("graphics-image", "Instalar el kernel gráfico de demostración").dependOn(&gfx_install.step);
     const gfx_run = b.addSystemCommand(&.{
@@ -51,7 +51,7 @@ pub fn build(b: *std.Build) void {
     gfx_run.addArtifactArg(gfx_kernel);
     gfx_run.stdio = .inherit;
     b.step("graphics", "Mostrar la escena original NanoOS con VirtIO GPU").dependOn(&gfx_run.step);
-    const desktop_kernel = makeKernel(b, target, optimize, false, false, false, true, true, false, false, false);
+    const desktop_kernel = makeKernel(b, target, optimize, false, false, false, true, true, false, false, false, false);
     const desktop_app = makeProgram(b, target, "desktop", "apps/desktop/main.zig", "apps/shell/linker.ld");
     const desktop_embed = b.addSystemCommand(&.{ "python3", "tests/embed_elf.py" });
     desktop_embed.addArtifactArg(desktop_app);
@@ -70,20 +70,33 @@ pub fn build(b: *std.Build) void {
     desktop_run.addArtifactArg(desktop_kernel);
     desktop_run.stdio = .inherit;
     b.step("desktop", "Arrancar el escritorio NanoOS").dependOn(&desktop_run.step);
-    const apps_kernel = makeKernel(b, target, optimize, false, false, false, true, true, true, false, false);
-    for ([_]struct { name: []const u8, source: []const u8, symbol: []const u8 }{
-        .{ .name = "gui", .source = "apps/gui/main.zig", .symbol = "nano_gui_image" },
-        .{ .name = "editor", .source = "apps/gui/editor.zig", .symbol = "nano_editor_image" },
-        .{ .name = "calculator", .source = "apps/gui/calculator.zig", .symbol = "nano_calculator_image" },
-        .{ .name = "explorer", .source = "apps/gui/explorer.zig", .symbol = "nano_explorer_image" },
-    }) |program| {
-        const executable = makeProgram(b, target, program.name, program.source, "apps/shell/linker.ld");
-        const embed_program = b.addSystemCommand(&.{ "python3", "tests/embed_elf.py" });
-        embed_program.addArtifactArg(executable);
-        const assembly = embed_program.addOutputFileArg("image.S");
-        embed_program.addArg(program.symbol);
-        apps_kernel.root_module.addAssemblyFile(assembly);
+    const apps_kernel = makeKernel(b, target, optimize, false, false, false, true, true, true, false, false, false);
+    const persistent_kernel = makeKernel(b, target, optimize, false, false, false, true, true, true, false, false, true);
+    for ([_]*std.Build.Step.Compile{ apps_kernel, persistent_kernel }, 0..) |profile, mode| {
+        const persistent = mode == 1;
+        for ([_]struct { name: []const u8, source: []const u8, symbol: []const u8 }{
+            .{ .name = "gui", .source = "apps/gui/main.zig", .symbol = "nano_gui_image" },
+            .{ .name = "editor", .source = "apps/gui/editor.zig", .symbol = "nano_editor_image" },
+            .{ .name = "calculator", .source = "apps/gui/calculator.zig", .symbol = "nano_calculator_image" },
+            .{ .name = "explorer", .source = "apps/gui/explorer.zig", .symbol = "nano_explorer_image" },
+        }) |program| {
+            const executable = makeProgram(b, target, if (persistent) b.fmt("{s}-disk", .{program.name}) else program.name, program.source, "apps/shell/linker.ld");
+            const app_options = b.addOptions();
+            app_options.addOption(bool, "persistent", persistent);
+            executable.root_module.addOptions("gui_options", app_options);
+            const embed_program = b.addSystemCommand(&.{ "python3", "tests/embed_elf.py" });
+            embed_program.addArtifactArg(executable);
+            const assembly = embed_program.addOutputFileArg("image.S");
+            embed_program.addArg(program.symbol);
+            profile.root_module.addAssemblyFile(assembly);
+        }
     }
+    const persistent_install = b.addInstallArtifact(persistent_kernel, .{});
+    b.step("persistent-image", "Instalar NanoOS gráfico con FAT16 persistente").dependOn(&persistent_install.step);
+    const persistent_run = b.addSystemCommand(&.{ "python3", "tests/persistent_demo.py" });
+    persistent_run.addArtifactArg(persistent_kernel);
+    persistent_run.stdio = .inherit;
+    b.step("persistent", "Escritorio FAT16 con imagen temporal desechable").dependOn(&persistent_run.step);
     const apps_install = b.addInstallArtifact(apps_kernel, .{});
     b.step("apps-image", "Instalar NanoOS con aplicaciones independientes").dependOn(&apps_install.step);
     const apps_run = b.addSystemCommand(&.{
@@ -96,7 +109,7 @@ pub fn build(b: *std.Build) void {
     apps_run.addArtifactArg(apps_kernel);
     apps_run.stdio = .inherit;
     b.step("apps", "Arrancar las aplicaciones gráficas EL0").dependOn(&apps_run.step);
-    const storage_kernel = makeKernel(b, target, optimize, false, false, false, false, false, false, true, storage_benchmark);
+    const storage_kernel = makeKernel(b, target, optimize, false, false, false, false, false, false, true, storage_benchmark, false);
     const storage_app = makeProgram(b, target, "storage", "apps/storage/main.zig", "apps/shell/linker.ld");
     const storage_embed = b.addSystemCommand(&.{ "python3", "tests/embed_elf.py" });
     storage_embed.addArtifactArg(storage_app);
@@ -141,7 +154,7 @@ pub fn build(b: *std.Build) void {
     b.step("check", "Validar el ELF AArch64 sin ejecutar QEMU").dependOn(&check.step);
 
     const unit = b.step("unit", "Pruebas nativas del DTB, PMM, MMU, heap, scheduler, protocolo EL0, syscalls, ELF y VFS");
-    for ([_][]const u8{ "src/memory/fdt.zig", "src/memory/pmm.zig", "src/memory/paging.zig", "src/memory/heap.zig", "src/scheduler/table.zig", "src/user/protocol.zig", "src/test_vfs.zig", "src/user/elf.zig", "apps/shell/line.zig", "src/ipc/mailbox.zig", "src/graphics/raster.zig", "src/graphics/desktop_abi.zig", "apps/desktop/model.zig", "src/ipc/star.zig", "apps/gui/protocol.zig", "apps/gui/editor_model.zig", "apps/gui/calc_model.zig", "src/fs/test_fat.zig" }) |source| {
+    for ([_][]const u8{ "src/memory/fdt.zig", "src/memory/pmm.zig", "src/memory/paging.zig", "src/memory/heap.zig", "src/scheduler/table.zig", "src/user/protocol.zig", "src/test_vfs.zig", "src/user/elf.zig", "apps/shell/line.zig", "src/ipc/mailbox.zig", "src/graphics/raster.zig", "src/graphics/desktop_abi.zig", "apps/desktop/model.zig", "src/ipc/star.zig", "apps/gui/protocol.zig", "apps/gui/editor_model.zig", "apps/gui/note_model.zig", "apps/gui/calc_model.zig", "src/fs/test_fat.zig" }) |source| {
         const tests = b.addTest(.{ .root_module = b.createModule(.{
             .root_source_file = b.path(source),
             .target = b.graph.host,
@@ -170,9 +183,16 @@ pub fn build(b: *std.Build) void {
     desktop_check.addArtifactArg(desktop_kernel);
     const apps_check = b.addSystemCommand(&.{ "python3", "tests/check_elf.py" });
     apps_check.addArtifactArg(apps_kernel);
+    const persistent_check = b.addSystemCommand(&.{ "python3", "tests/check_elf.py" });
+    persistent_check.addArtifactArg(persistent_kernel);
     const storage_check = b.addSystemCommand(&.{ "python3", "tests/check_elf.py" });
     storage_check.addArtifactArg(storage_kernel);
     for ([_][]const u8{ "32", "64" }) |memory| {
+        const persistent_smoke = b.addSystemCommand(&.{ "python3", "tests/persistent_smoke.py" });
+        persistent_smoke.addArtifactArg(persistent_kernel);
+        persistent_smoke.addArg(memory);
+        persistent_smoke.step.dependOn(&persistent_check.step);
+        test_step.dependOn(&persistent_smoke.step);
         const storage_smoke = b.addSystemCommand(&.{ "python3", "tests/storage_smoke.py" });
         storage_smoke.addArtifactArg(storage_kernel);
         storage_smoke.addArg(memory);
@@ -211,7 +231,7 @@ pub fn build(b: *std.Build) void {
     }
 }
 
-fn makeKernel(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, probes: bool, shell: bool, ipc: bool, graphics: bool, desktop: bool, apps: bool, storage: bool, storage_benchmark: bool) *std.Build.Step.Compile {
+fn makeKernel(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, probes: bool, shell: bool, ipc: bool, graphics: bool, desktop: bool, apps: bool, storage: bool, storage_benchmark: bool, apps_disk: bool) *std.Build.Step.Compile {
     const module = b.createModule(.{
         .root_source_file = b.path("src/kernel.zig"),
         .target = target,
@@ -229,6 +249,7 @@ fn makeKernel(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
     options.addOption(bool, "graphics", graphics);
     options.addOption(bool, "desktop", desktop);
     options.addOption(bool, "apps", apps);
+    options.addOption(bool, "apps_disk", apps_disk);
     options.addOption(bool, "storage", storage);
     options.addOption(bool, "storage_benchmark", storage_benchmark);
     module.addOptions("boot_options", options);
@@ -242,7 +263,7 @@ fn makeKernel(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
     if (probes or shell or ipc or desktop or storage) module.addAssemblyFile(b.path("src/arch/aarch64/user_probe.S"));
 
     const kernel = b.addExecutable(.{
-        .name = if (probes) "nano-probe.elf" else if (shell) "nano-shell.elf" else if (ipc) "nano-ipc.elf" else if (storage) "nano-storage.elf" else if (apps) "nano-apps.elf" else if (desktop) "nano-desktop.elf" else if (graphics) "nano-gfx.elf" else "nano.elf",
+        .name = if (probes) "nano-probe.elf" else if (shell) "nano-shell.elf" else if (ipc) "nano-ipc.elf" else if (storage) "nano-storage.elf" else if (apps_disk) "nano-persistent.elf" else if (apps) "nano-apps.elf" else if (desktop) "nano-desktop.elf" else if (graphics) "nano-gfx.elf" else "nano.elf",
         .root_module = module,
         .linkage = .static,
     });

@@ -127,6 +127,52 @@ fn present(gpu: *gpu_driver.Gpu, number: *u64) !u64 {
 pub fn run() !void {
     cpu.nano_mask_all();
     proc.bootCanary().* = proc.canary_value;
+    if (options.apps_disk) return runPersistent();
+    try runDesktop(null);
+}
+fn runPersistent() !void {
+    const initial = physical.allocator.free_pages;
+    var owner = try @import("../fs/desktop_disk.zig").Owner.open();
+    defer owner.close() catch {}; // fallo de reset conserva la página DMA
+    if (physical.allocator.free_pages+1 != initial) return error.PersistentAccounting;
+    uart.write("PERSIST: initial=");
+    uart.writeDecimal(initial);
+    uart.write(" ro=");
+    uart.writeDecimal(@intFromBool(owner.dev.read_only));
+    uart.write("\n");
+    var store = suite.FatStore{.device=&owner.dev};
+    var rejected_mount = false;
+    if (store.mount()) |_| {
+        uart.write("PERSIST: mounted files=");
+        uart.writeDecimal(store.vol.count);
+        uart.write("\n");
+        try runDesktop(&store);
+    } else |err| {
+        rejected_mount = true;
+        uart.write("PERSIST: mount rejected=");
+        uart.write(@errorName(err));
+        uart.write("\n");
+        if (owner.dev.writes != 0 or owner.dev.flushes != 0) return error.PersistentRejectWrite;
+    }
+    try owner.close();
+    if (physical.allocator.free_pages != initial or physical.allocator.state(owner.dev.dma) != .free)
+        return error.PersistentLeak;
+    uart.write("PERSIST: restored=");
+    uart.writeDecimal(initial);
+    uart.write(" reads=");
+    uart.writeDecimal(owner.dev.reads);
+    uart.write(" writes=");
+    uart.writeDecimal(owner.dev.writes);
+    uart.write(" flushes=");
+    uart.writeDecimal(owner.dev.flushes);
+    uart.write("\n");
+    uart.write(if (rejected_mount) "NANO_PERSIST_REJECT_OK\n" else "NANO_PERSIST_OK\n");
+    cpu.nano_enable_irq();
+    const tick = timer.ticks();
+    while (timer.ticks() == tick) cpu.nano_wait_irq();
+    uart.write("NANO_PERSIST_TIMER_OK\n");
+}
+fn runDesktop(backing: ?*suite.FatStore) !void {
     const initial = physical.allocator.free_pages;
     const base = try gpu_driver.find();
     const devices = try input.find();
@@ -187,7 +233,7 @@ pub fn run() !void {
         uart.write("APPS: dma_pages=78 initial=");
         uart.writeDecimal(initial);
         uart.write("\n");
-        try suite.run(&surface, &gpu, &keyboard, &mouse, &.{ fb, fb + (pages - 1) * 4096, queue, kq, mq, base, devices.keyboard, devices.mouse });
+        try suite.run(&surface, &gpu, &keyboard, &mouse, &.{ fb, fb + (pages - 1) * 4096, queue, kq, mq, base, devices.keyboard, devices.mouse }, backing);
     } else {
     const image: [*]const u8 = @ptrCast(&nano_desktop_image);
     try proc.prepare(&p, image[0..@intFromPtr(&nano_desktop_image_end) - @intFromPtr(image)], null);
@@ -265,6 +311,7 @@ pub fn run() !void {
         uart.writeDecimal(number);
         uart.write("\nNANO_DESKTOP_OK\n");
     }
+    if (options.apps_disk) return;
     cpu.nano_enable_irq();
     const tick = timer.ticks();
     while (timer.ticks() == tick) cpu.nano_wait_irq();

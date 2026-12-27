@@ -1,0 +1,219 @@
+"""Escritorio integrado: QMP, comparación de píxeles y disco completo."""
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import select
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+
+from apps_smoke import expected
+from desktop_smoke import key
+from gfx_smoke import WIDTH, HEIGHT, ppm, png
+from make_fat16 import make, NOTE_LBA, ORIGINAL, FAT_SECTORS
+
+NEW_NOTE = b"ORIGINAL NOTX   "
+
+
+def command(kernel, memory, image, readonly=False, qmp=None, display="none"):
+    image = Path(image)
+    if not image.is_file() or image.is_symlink():
+        raise ValueError("solo imagen regular desechable")
+    args = ["qemu-system-aarch64","-machine","virt-8.2,virtualization=off,secure=off,gic-version=2",
+            "-cpu","cortex-a53","-smp","1","-m",f"{memory}M","-nic","none",
+            "-global","virtio-mmio.force-legacy=false",
+            "-device","virtio-gpu-device","-device","virtio-keyboard-device","-device","virtio-mouse-device",
+            "-drive",f"if=none,id=persist,format=raw,cache=writeback,readonly={'on' if readonly else 'off'},file={image}",
+            "-device","virtio-blk-device,drive=persist","-monitor","none","-serial","stdio","-no-reboot",
+            "-kernel",str(kernel)]
+    if display is not None:
+        args += ["-display", display]
+    if qmp is not None:
+        args += ["-qmp",f"unix:{qmp},server=on,wait=off"]
+    return args
+
+
+def phases(mode):
+    original = ORIGINAL if mode=="write" else NEW_NOTE
+    text = original.decode().rstrip()
+    editor = [text,"","F2 SAVE / BACKSPACE"]
+    calc = ["0","","C CLEAR"]
+    files = ["> WELCOME.TXT","  NOTE.TXT","F5 REFRESH / ENTER"]
+    focus = 0
+    lost = False
+    editor_lost = False
+    def state():
+        return expected(editor,calc,files,focus,(4,26),lost,editor_lost)
+    yield None,state()
+    if mode=="write":
+        editor[0] = text[:-1]
+        yield "backspace",state()
+        editor[0] = NEW_NOTE.decode().rstrip()
+        yield "x",state()
+        editor[2] = "SAVED NOTE.TXT"
+        yield "f2",state()
+    elif mode=="readonly":
+        editor[0] = text[:-1]
+        yield "backspace",state()
+        editor[2] = "SAVE ERROR"
+        yield "f2",state()
+    elif mode=="reboot":
+        editor[:] = ["CLIENT LOST","",""]
+        editor_lost=True
+        yield "f9",state()
+    else:
+        raise ValueError(mode)
+    focus=1
+    yield "tab",state()
+    if mode=="write":
+        lost=True
+        calc[:] = ["CLIENT LOST","",""]
+        yield "f10",state()
+    focus=2
+    yield "tab",state()
+    files[:2] = ["  WELCOME.TXT","> NOTE.TXT"]
+    yield "down",state()
+    files[:] = ["NOTE.TXT",NEW_NOTE.decode(),"F5 BACK TO FILES"]
+    yield "ret",state()
+
+
+def session(kernel,memory,image,mode):
+    with tempfile.TemporaryDirectory(prefix="nano-persistent-qmp-") as work:
+        qmp=str(Path(work)/"qmp.sock")
+        proc=subprocess.Popen(command(kernel,memory,image,mode=="readonly",qmp),
+                              stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,bufsize=0)
+        output=bytearray()
+        def until(pattern):
+            deadline=time.monotonic()+20
+            while True:
+                match=re.search(pattern,output)
+                if match:
+                    return match
+                if time.monotonic()>=deadline or len(output)>65536:
+                    raise RuntimeError(f"timeout {mode}: {pattern!r}")
+                if select.select([proc.stdout],[],[],0.1)[0]:
+                    data=os.read(proc.stdout.fileno(),4096)
+                    if not data:
+                        raise RuntimeError("QEMU ended")
+                    output.extend(data)
+                    if b"BOOT ERROR" in output or b"FATAL EXCEPTION" in output:
+                        raise RuntimeError("kernel error")
+        screens=0
+        try:
+            if mode=="corrupt":
+                until(rb"PERSIST: mount rejected=FatMirror")
+                until(rb"NANO_PERSIST_REJECT_OK")
+                assert b"APPS: contexts=" not in output
+            else:
+                until(rb"PERSIST: mounted files=4")
+                until(rb"APPS: frame=1 rect=")
+                with socket.socket(socket.AF_UNIX) as sock:
+                    sock.settimeout(8)
+                    sock.connect(qmp)
+                    with sock.makefile("rwb") as stream:
+                        assert "QMP" in json.loads(stream.readline())
+                        def execute(name,args=None):
+                            msg={"execute":name}
+                            if args is not None: msg["arguments"]=args
+                            stream.write(json.dumps(msg).encode()+b"\n")
+                            stream.flush()
+                            while True:
+                                result=json.loads(stream.readline())
+                                if "error" in result: raise RuntimeError(result)
+                                if "return" in result: return result["return"]
+                        def press(name):
+                            execute("input-send-event",{"events":key(name,True)})
+                            execute("input-send-event",{"events":key(name,False)})
+                        execute("qmp_capabilities")
+                        for n,(action,reference) in enumerate(phases(mode),1):
+                            if action: press(action)
+                            match=until(rb"APPS: frame="+str(n).encode()+rb" rect=(\d+),(\d+),(\d+),(\d+) bytes=(\d+)\r?\n")
+                            x,y,w,h,transferred=map(int,match.groups())
+                            assert 0<=x<WIDTH and 0<=y<HEIGHT and 0<w<=WIDTH-x and 0<h<=HEIGHT-y
+                            assert transferred==4*w*h
+                            path=str(Path(work)/f"frame{n}.ppm")
+                            for _ in range(10):
+                                execute("screendump",{"filename":path})
+                                data=ppm(path)
+                                if data==reference: break
+                                time.sleep(0.1)
+                            else:
+                                i=next(i for i,(a,b) in enumerate(zip(data,reference)) if a!=b)//3
+                                raise RuntimeError(f"{mode} screen {n} {action}: difference at {(i%WIDTH,i//WIDTH)}")
+                            screens+=1
+                            print(f"PERSIST SCREEN {mode} {n}: sha256={hashlib.sha256(data).hexdigest()}")
+                            if mode=="write" and str(memory)=="32" and n==9:
+                                print("PERSIST_PNG_BASE64: "+base64.b64encode(png(data)).decode())
+                        press("esc")
+                until(rb"NANO_PERSIST_OK")
+            until(rb"NANO_PERSIST_TIMER_OK")
+            start=until(rb"PERSIST: initial=(\d+) ro=(\d+)")
+            end=until(rb"PERSIST: restored=(\d+) reads=(\d+) writes=(\d+) flushes=(\d+)")
+            assert int(start[1])==int(end[1])
+            assert int(start[2])==(mode=="readonly")
+            assert int(end[3])==int(end[4])==(mode=="write")
+            if mode!="corrupt":
+                gpu=until(rb"APPS: dma_pages=78 initial=(\d+)")
+                private=until(rb"APPS: contexts=4 private_pages=(\d+) mailbox=(\d+) free=(\d+)")
+                restored=until(rb"APPS: restored=(\d+)")
+                summary=until(rb"APPS: private_restored=(\d+) messages=(\d+) blocked=(\d+) switches=(\d+) preemptions=(\d+) denied=(\d+) bad_ptr=(\d+) faults=(\d+) files=(\d+)")
+                assert int(gpu[1])+1==int(start[1]) and int(restored[1])==int(gpu[1])
+                assert int(private[3])+int(private[1])+78==int(gpu[1])
+                assert int(summary[1])==int(private[3])+int(private[1])
+                assert int(summary[5])>=1 and int(summary[6])>=14 and int(summary[7])>=6 and int(summary[9])==4
+                assert int(summary[8])==(mode in ("write","reboot"))
+                probe=until(rb"PERSIST: vfs_calls=(\d+) denied=(\d+) fault=(\d+) range=(\d+)")
+                assert int(probe[2]) >= (2 if mode=="readonly" else 1)
+                assert int(probe[3]) >= (2 if mode=="write" else 1)
+                assert int(probe[4]) >= (2 if mode=="write" else 1)
+                for ident in (1,2,3,4):
+                    is_fault=(mode=="write" and ident==3) or (mode=="reboot" and ident==2)
+                    closed=1 if mode=="reboot" and ident==2 else 0
+                    record=until(rb"APPS: reap id="+str(ident).encode()+rb" frames=\d+ closed="+str(closed).encode()+rb" dropped=\d+ (exit=\d+|esr=0x[0-9a-f]+ far=0x[0-9a-f]+)")
+                    if is_fault:
+                        assert b"esr=" in record[1] and record[1].endswith(b"a000000")
+                    else:
+                        assert record[1]==b"exit=0"
+            print(f"PERSIST BOOT OK: {memory} MiB {mode}, screens={screens} reads={int(end[2])} writes={int(end[3])} flushes={int(end[4])}")
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+            print(output.decode("ascii",errors="replace"))
+
+
+def smoke(kernel,memory):
+    with tempfile.TemporaryDirectory(prefix="nano-persistent-") as work:
+        image=Path(work)/"fat.img"
+        make(image)
+        original=image.read_bytes()
+        session(kernel,memory,image,"write")
+        desired=bytearray(original)
+        off=NOTE_LBA*512
+        desired[off:off+16]=NEW_NOTE
+        assert image.read_bytes()==desired
+        session(kernel,memory,image,"reboot")
+        assert image.read_bytes()==desired
+        session(kernel,memory,image,"readonly")
+        assert image.read_bytes()==desired
+        corrupt=Path(work)/"corrupt.img"
+        make(corrupt)
+        broken=bytearray(corrupt.read_bytes())
+        struct.pack_into("<H",broken,(1+FAT_SECTORS)*512+4,0xffff)
+        corrupt.write_bytes(broken)
+        session(kernel,memory,corrupt,"corrupt")
+        assert corrupt.read_bytes()==broken
+        print(f"PERSIST OK: {memory} MiB, SHA256={hashlib.sha256(desired).hexdigest()}")
+
+
+if __name__=="__main__":
+    smoke(sys.argv[1],sys.argv[2])

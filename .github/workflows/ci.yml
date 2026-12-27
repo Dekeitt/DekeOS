@@ -53,3 +53,5 @@ jobs:
           python3 tests/boot_smoke.py zig-out/bin/nano.elf 8 normal
           python3 tests/storage_smoke.py zig-out/bin/nano-storage.elf 8
           python3 tests/apps_smoke.py zig-out/bin/nano-apps.elf 8
+          zig build persistent-image
+          python3 tests/persistent_smoke.py zig-out/bin/nano-persistent.elf 8
