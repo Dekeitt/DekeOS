@@ -1,7 +1,7 @@
 # ADR-012 — Dos contextos, IPC acotado y grant compartido fijo
 
 ## Estado
-Experimental; CI pendiente.
+Experimental; verificado en [CI #54](https://github.com/Dekeitt/nano-os/actions/runs/52130668242).
 
 ## Decisión
 - Mantener TTBR0 y raíz EL1 comunes: dos ramas L1[3] privadas y selladas coexisten en memoria pero solo una está publicada. BBM con TLBI global en cada activación/retirada. No ASID ni SMP.

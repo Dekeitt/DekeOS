@@ -6,7 +6,7 @@ Inspirado en la filosofía educativa de Nand2Tetris y la sencillez de KolibriOS,
 
 ## Estado
 
-**Hitos 01–11 verificados.** [CI #49](https://github.com/Dekeitt/nano-os/actions/runs/52129172128) pasa 32 pruebas Python, 47 Zig, 40/40 pasos en ambos modos y diez arranques QEMU. Kernel AArch64 Zig 0.15.2: PMM, MMU EL1, cachés, protección, heap, reloj con IRQ, multitarea preventiva EL1, EL0, SVC, ELF64 estático y VFS temporal. Los cuatro probes conservan hitos anteriores y ejecutan el ELF seis veces: dos exit 23, cuatro abortos, ocho rollback de reservas, dos ELF rechazados, recuperación de ocho marcos por ejecución y ocho descriptores cerrados en total; quedan cuatro archivos en RAM y cero handles. Consulta [Actions](../../actions) y [bitácora](docs/bitacora.md).
+**Hitos 01–12 verificados.** [CI #54](https://github.com/Dekeitt/nano-os/actions/runs/52130668242) pasa 32 pruebas Python, 49 Zig, 49/49 pasos en ambos modos y catorce arranques QEMU. Kernel AArch64 Zig 0.15.2: PMM, MMU EL1, cachés, protección, heap, reloj con IRQ, multitarea preventiva EL1, EL0, SVC, ELF64 estático y VFS temporal. Los cuatro probes conservan hitos anteriores y ejecutan el ELF seis veces: dos exit 23, cuatro abortos, ocho rollback de reservas, dos ELF rechazados, recuperación de ocho marcos por ejecución y ocho descriptores cerrados en total; quedan cuatro archivos en RAM y cero handles. Consulta [Actions](../../actions) y [bitácora](docs/bitacora.md).
 
 | Medición (ReleaseSmall) | Hito 01 | Hito 02 | Hito 03 | Hito 04 normal | Hito 05 normal | Hito 06 normal | Hito 07 normal (CI #32) | Hito 08 normal (CI #36) | Hito 09 normal (CI #41) | Hito 10 normal (CI #45) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -30,9 +30,9 @@ VFS temporal: raíz plana, 4 nodos × 512 B, 4 descriptores por proceso; open/cl
 
 Shell interactiva (hito 11, verificada): `zig build shell` inicia un perfil independiente con shell EL0, editor de 96 bytes, help/ls/cat/sysinfo/run demo/exit, VFS persistente solo en RAM y reemplazo secuencial de procesos. La imagen se instala con `zig build shell-image`. El perfil normal ReleaseSmall conserva 25.120 B ELF / 40.860 B PT_LOAD. El perfil shell tiene 66.120 B ELF / 83.400 B PT_LOAD; usa siete marcos para shell o seis para demo, recuperados exactamente en las cuatro sesiones QEMU. [Hito 11](docs/11-shell.md).
 
-IPC experimental (hito 12, CI pendiente): perfil independiente `nano-ipc.elf`, dos contextos EL0 privados, colas fijas, receive bloqueante, preempción por IRQ y grant de página compartida RW/R revocable. [Hito 12](docs/12-ipc.md).
+IPC experimental (hito 12, verificado): perfil independiente `nano-ipc.elf`, dos contextos EL0 privados, colas fijas, receive bloqueante, preempción por IRQ y grant de página compartida RW/R revocable. ReleaseSmall 57.912 B ELF / 80.220 B PT_LOAD; dos ramas privadas de 6 marcos cada una y grant de 1 marco (52 KiB en total), íntegramente recuperados. Mailboxes 328 B y dos slots de 1936 B cada uno, dentro de PT_LOAD. El perfil mínimo conserva tamaño exacto ReleaseSmall. [Hito 12](docs/12-ipc.md).
 
-Aún no hay asignaciones de heap multipágina, múltiples espacios de usuario simultáneos, ABI estable, scheduler EL0, sincronización entre hilos, almacenamiento persistente ni escritorio. La RAM de la VM no representa la RAM mínima necesaria. El tiempo de arranque y la latencia todavía no se han medido.
+Aún no hay asignaciones de heap multipágina, scheduler EL0 general con creación dinámica, integración IPC en la shell, ABI estable, sincronización general entre hilos, almacenamiento persistente ni escritorio. La RAM de la VM no representa la RAM mínima necesaria. El tiempo de arranque y la latencia todavía no se han medido.
 
 ## Objetivos de diseño
 
@@ -41,9 +41,9 @@ Aún no hay asignaciones de heap multipágina, múltiples espacios de usuario si
 | CPU | ARMv8-A, AArch64 (Cortex-A53 emulado al inicio) |
 | Lenguaje | Zig 0.15.2, ensamblador ARM solo donde sea imprescindible |
 | Kernel | Monolítico mínimo y modular |
-| Modo usuario | EL0t controlado verificado; kernel EL1; aislamiento entre procesos previsto |
+| Modo usuario | EL0t controlado verificado; kernel EL1; aislamiento de ramas privadas y grant compartido fijo (perfil IPC) |
 | Memoria | PMM de 4 KiB, MMU EL1, páginas protegidas y heap de objetos pequeños implementados; espacios separados previstos |
-| Scheduler | Round Robin preventivo EL1 verificado, un núcleo y tabla fija inicial |
+| Scheduler | Round Robin EL1 y dos contextos EL0 verificados (perfil IPC); un núcleo y tablas fijas |
 | Ejecutables | ELF64 estático AArch64: aplicación independiente y cargador acotado en probe |
 | GUI | Gestor de escritorio separado en EL0 (previsto) |
 | Plataforma inicial | QEMU `virt-8.2`, sin firmware externo |
