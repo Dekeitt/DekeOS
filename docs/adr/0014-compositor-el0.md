@@ -1,6 +1,6 @@
 # ADR 0014 — Compositor EL0 y entrada VirtIO
 
-**Estado:** experimental; aceptación tras CI.
+**Estado:** experimental, verificado en [CI #63](https://github.com/Dekeitt/nano-os/actions/runs/52134404787).
 
 - Un único compositor ELF EL0 con dos ventanas internas, modelo y dibujo
   en espacio de usuario. No incorporar un gestor gráfico al núcleo.

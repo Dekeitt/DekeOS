@@ -94,8 +94,13 @@ Dos ramas privadas desconectables, reanudación por frame completo/SP_EL0 y plan
 ## Perfil gráfico (hito 13, verificado)
 Superficie XRGB8888 320×240 y primitivas puras, dirty rectangle, backend VirtIO GPU 2D MMIO moderno separado. EL1 posee los 75 marcos del framebuffer más uno de cola DMA; reset confirmado antes de scrub/reaper. Sin interfaz gráfica de usuario ni escritorio todavía; otros perfiles no mapean MMIO VirtIO. [Detalle](13-graficos.md). [CI #58](https://github.com/Dekeitt/nano-os/actions/runs/52132369069): ReleaseSmall 37.408 B ELF / 50.512 B PT_LOAD, 76 marcos (304 KiB) recuperados; 7915/16107 libres antes/después, 7839/16031 durante; Debug 1.334.800 B / 240.044 B, 7868/16060 antes/después, 7792/15984 durante. Cuatro perfiles anteriores sin crecimiento ReleaseSmall; siete tablas MMU en gráfico frente a seis mínimo. Captura QMP verificada en docs/capturas/hito-13-qemu.png.
 
-## Perfil escritorio (hito 14, experimental)
+## Perfil escritorio (hito 14, verificado)
 ELF compositor en EL0, dos ventanas internas y cursor. EL1 solo valida y
 rasteriza lotes, presenta y espera por entrada VirtIO; 78 páginas DMA
 (75 framebuffer + 3 colas), sin mappings de hardware para EL0. Plan de
 repintado en rectángulo sucio, no segundo framebuffer. [Detalle](14-ventanas.md).
+[CI #63](https://github.com/Dekeitt/nano-os/actions/runs/52134404787):
+ReleaseSmall 62.016 B ELF / 79.876 B PT_LOAD, 7908/16100 marcos libres
+antes/después, 7824/16016 durante; Debug 1.479.008 B / 329.500 B,
+7847/16039 antes/después, 7763/15955 durante. 78 DMA + 6 proceso = 336 KiB dinámicos.
+28 capturas QMP exactas; kernel mínimo y otros perfiles ReleaseSmall sin cambio.

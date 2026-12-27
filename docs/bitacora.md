@@ -203,3 +203,20 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
 - CI #62: 55/55 Zig nativas, ELF de usuario compila; el script de embebido
   rechazó el nombre nuevo por su whitelist. Se añade nano_desktop_image y
   se vuelve a ejecutar CI; no integrado en main.
+- [CI #63](https://github.com/Dekeitt/nano-os/actions/runs/52134404787),
+  09cf058210dc671ff280e5859a251bfc92378a70: success, 32 Python, 55/55 Zig,
+  67/67 pasos por modo, 22 arranques QEMU (4 escritorio). 28 capturas
+  exactas, 3 lotes rechazados por sesión, 84 marcos recuperados (336 KiB:
+  78 DMA + 6 ELF/tablas), ticks posteriores. PNG real 1100 B, idéntico
+  en ambos modos.
+- Escritorio ReleaseSmall 62.016 B ELF / 79.876 B PT_LOAD,
+  7908/16100 libres antes/después, 7824/16016 durante. Debug 1.479.008 /
+  329.500 B, 7847/16039 antes/después, 7763/15955 durante.
+  Mínimo, probes, shell, IPC y GFX ReleaseSmall sin cambio.
+- Seis actualizaciones: 666292 B frente a 1843200 B de regiones completas
+  (-63,85%); movimiento cursor 5472 B (-98,22%). No es medida de tiempo
+  ni tráfico total. Sigue siendo un solo compositor con dos paneles
+  internos, no un servidor multiproceso. Pendiente IRQ de entrada (10 Hz),
+  prueba de instalación desktop-image, hardware físico y latencia/FPS.
+- Siguiente: Hito 15 aplicaciones originales, conectar IPC y compositor
+  y probar aislamiento de ventanas de cada aplicación antes de ampliar UI.

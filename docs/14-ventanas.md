@@ -70,10 +70,55 @@ siete capturas a comparar píxel a píxel contra oráculo Python (arranque,
 cursor, foco, arrastre, Tab, Enter y Q), comprobar región transferida,
 tres peticiones inválidas (rectángulo fuera, puntero EL1, cantidad), salida,
 recuperación PMM y un tick posterior. 32/64 MiB y ReleaseSmall/Debug.
-La CI es necesaria para confirmar resultados: Zig/QEMU no instalados en
-el entorno local. No se ha comprobado hardware físico, FPS, tiempo de
+Verificado por CI, Zig/QEMU no instalados en el entorno local. No se ha comprobado hardware físico, FPS, tiempo de
 respuesta ni la interacción humana. No incluye ventanas de procesos
 distintos, redimensionado, tipografía, almacenamiento ni permisos por
 ventana. Hito 15 podrá conectar aplicaciones por IPC.
 
 Referencia de protocolo: [VirtIO 1.2, OASIS](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html).
+
+## Resultados medidos (CI #63, 27-12-2026)
+
+[GitHub Actions](https://github.com/Dekeitt/nano-os/actions/runs/52134404787),
+commit de código `09cf058210dc671ff280e5859a251bfc92378a70`:
+32 Python, 55/55 Zig y 67/67 pasos por modo. 22 arranques QEMU totales
+(4 de escritorio); 28 capturas de escritorio exactas, 12 rechazos
+de peticiones inválidas y 84 páginas recuperadas por sesión (336 KiB).
+También pasan los cinco perfiles anteriores.
+
+| Perfil | ELF ReleaseSmall | PT_LOAD ReleaseSmall |
+|---|---:|---:|
+| Mínimo | 25120 B | 40860 B |
+| Gráfico sin escritorio | 37408 B | 50512 B |
+| Escritorio EL0 | 62016 B | 79876 B |
+
+Debug escritorio: ELF 1479008 B, PT_LOAD 329500 B. Memoria libre antes /
+durante / después en 32 MiB: ReleaseSmall 7908/7824/7908 páginas; Debug
+7847/7763/7847. En 64 MiB: 16100/16016/16100 y 16039/15955/16039.
+6 marcos privados (4 hojas + 2 tablas), 78 DMA. No hay cifra de
+RAM total mínima, solo memoria dinámica y suma PT_LOAD observadas.
+
+| Evento | Rectángulo (x,y,w,h) | Transferencia (B) |
+|---|---|---:|
+| Inicial | 0,0,320,240 | 307200 |
+| Cursor | 8,32,38,36 | 5472 |
+| Foco A | 18,49,279,161 | 179676 |
+| Arrastre | 18,49,192,128 | 98304 |
+| Tab | 42,61,255,149 | 151980 |
+| Enter | 127,94,170,116 | 78880 |
+| Q | 42,61,255,149 | 151980 |
+
+Las seis actualizaciones transfieren 666292 B frente a 1843200 B de
+seis pantallas completas (-63,85% de bytes de región; no mide el tráfico
+total del bus ni tiempo de CPU). Cursor -98,22%.
+
+![QMP: ventanas tras arrastre y cambio del indicador](capturas/hito-14-qemu.png)
+
+PNG real, 1100 B, idéntico en ReleaseSmall y Debug; SHA-256 de los
+píxeles RGB de la fase 6:
+`06e9b0d90f4eeb644c3e68a5bc8861c76c0f0723f8ab18e8e9a472e2987b05bf`.
+
+CI #62: la primera ejecución falló por whitelist del script de embebido;
+55 nativas pasaron, corregido antes de #63. Faltan latencia medida,
+pruebas humanas, IRQ de entrada, integración de aplicaciones IPC y
+validación física. Los paneles y títulos son geométricos de prueba.

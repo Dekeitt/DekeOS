@@ -36,7 +36,11 @@ Gráficos experimentales (hito 13, verificado): perfil independiente `nano-gfx.e
 
 ![Captura real QEMU del perfil gráfico](docs/capturas/hito-13-qemu.png)
 
-Aún no hay asignaciones de heap multipágina, scheduler EL0 general con creación dinámica, integración IPC en la shell, ABI estable, sincronización general entre hilos, almacenamiento persistente ni escritorio. La RAM de la VM no representa la RAM mínima necesaria. El tiempo de arranque y la latencia todavía no se han medido.
+Escritorio original (hito 14, verificado): `zig build desktop` arranca el compositor ELF EL0 con dos ventanas, ratón, teclado y repintado parcial. `zig build desktop-image` instala el perfil separado. ReleaseSmall 62.016 B ELF / 79.876 B PT_LOAD, 84 páginas dinámicas (336 KiB) recuperadas; 28 capturas QMP exactas. El mínimo no crece. [Hito 14](docs/14-ventanas.md).
+
+![Captura real QEMU del escritorio EL0](docs/capturas/hito-14-qemu.png)
+
+Aún no hay asignaciones de heap multipágina, scheduler EL0 general con creación dinámica, integración IPC en la shell, ABI estable, sincronización general entre hilos, almacenamiento persistente ni ventanas de aplicaciones independientes. La RAM de la VM no representa la RAM mínima necesaria. El tiempo de arranque y la latencia todavía no se han medido.
 
 ## Objetivos de diseño
 
@@ -150,7 +154,7 @@ docs/                         Diseño, decisiones, hitos y bitácora
 - [Hito 11: shell EL0](docs/11-shell.md).
 - [Hito 12: IPC](docs/12-ipc.md).
 - [Hito 13: gráficos 2D](docs/13-graficos.md).
-- [Hito 14: escritorio EL0](docs/14-ventanas.md) (experimental).
+- [Hito 14: escritorio EL0](docs/14-ventanas.md).
 - [Decisión ADR-014: compositor EL0](docs/adr/0014-compositor-el0.md).
 - [Decisión ADR-010: RAM disk acotado](docs/adr/0010-vfs-ram.md).
 - [Hito 09: carga ELF64 y ciclo de vida de procesos](docs/09-procesos.md).
