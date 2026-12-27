@@ -5,7 +5,7 @@ Cada fase deberá pasar su prueba antes de marcarse como terminada. «Implementa
 | Hito | Criterio de aceptación | Estado inicial |
 |---|---|---|
 | 01 Arranque | ELF válido, EL1, BSS a cero y UART transmite marcador | Verificado en [CI #2](https://github.com/Dekeitt/nano-os/actions/runs/52020694456) |
-| 02 CPU | Tabla VBAR_EL1, excepción deliberada diagnosticada, GIC y temporizador controlados | Implementado; [pruebas pendientes](https://github.com/Dekeitt/nano-os/issues/1) |
+| 02 CPU | Tabla VBAR_EL1, excepción deliberada diagnosticada, GIC y temporizador controlados | Verificado en [CI #5](https://github.com/Dekeitt/nano-os/actions/runs/52076818941), ReleaseSmall y Debug |
 | 03 Memoria física | Bitmap, reservas correctas, asignar/liberar y detectar agotamiento | Pendiente |
 | 04 Memoria virtual | Tablas 4 KiB, MMU activa, protección y fallos de página | Pendiente |
 | 05 Heap | Asignación/liberación, alineación y recuperación probadas | Pendiente |

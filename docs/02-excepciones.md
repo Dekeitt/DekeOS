@@ -109,7 +109,31 @@ Se rearma el intervalo relativo en cada IRQ: suficiente para tener una señal de
 - zig build test: ejecuta el kernel en QEMU y exige que los marcadores lleguen en orden; revisa VBAR, ESR, ELR y SPSR; exige al menos tres IRQ y descarta errores fatales o salidas prematuras.
 - zig build test -Doptimize=Debug: mismo recorrido con comprobaciones del compilador, además del objetivo ReleaseSmall.
 
-El cambio solo se promoverá a main cuando pase CI. Resultados de la prueba real: pendientes al escribir esta documentación.
+### Resultado verificado — CI #5
+
+[GitHub Actions #5](https://github.com/Dekeitt/nano-os/actions/runs/52076818941) (commit 96c105852d9274200b19daae96fabaab3d23739e), 2026-12-27. Todos los pasos del job pasaron; siete tests del oráculo host y QEMU con ReleaseSmall y Debug.
+
+```text
+ELF OK: AArch64, entry=0x40080000, archivo=16888 bytes, memoria PT_LOAD=23587 bytes
+NanoOS 0.1 | AArch64 / Zig
+CPU: EL1; BSS: OK
+NANO_BOOT_OK
+VECTORS: VBAR=0x0000000040080800
+EXC: BRK slot=4 ESR=0x00000000f2004e41 ELR=0x0000000040081090 FAR=0x0000000000000000 SPSR=0x00000000600003c5
+NANO_EXCEPTION_OK
+GICv2: timer INTID=30
+TIMER: frequency=62500000 Hz, rate=10 Hz
+TIMER: IRQ count=3
+NANO_TIMER_OK
+SMOKE OK: EL1, BRK/ERET, contexto e IRQ de temporizador (3 ticks).
+```
+
+| Configuración | Archivo ELF | Memoria PT_LOAD | Resultado |
+|---|---:|---:|---|
+| ReleaseSmall | 16.888 B | 23.587 B | Éxito |
+| Debug | 1.162.048 B | 147.644 B | Éxito |
+
+La frecuencia observada del contador fue 62.500.000 Hz, por lo que CNTP_TVAL se configura con 6.250.000 ticks. La prueba confirma 3 entregas y retornos de IRQ, no la precisión temporal ni el consumo total de RAM. Debug tiene código y metadatos de depuración adicionales y no se utiliza para medir el objetivo de tamaño.
 
 ## 7. Limitaciones
 

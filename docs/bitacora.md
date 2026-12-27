@@ -37,3 +37,12 @@ Hito 01 cerrado como verificado para QEMU. No hay prueba en hardware físico.
 - GICv2: habilitar PPI 30 en QEMU virt-8.2; reloj físico CNTP a 10 Hz nominales, contador incrementado solo por IRQ reales y estado de espera WFI.
 - Se amplía la CI a ReleaseSmall y Debug, y se añaden siete pruebas del validador del host. Las siete pruebas Python pasan localmente; no hay Zig/QEMU instalados localmente. La prueba real queda pendiente de CI de la rama del hito.
 - Documentación [Hito 02](02-excepciones.md) y [ADR-002](adr/0002-excepciones-y-timer.md).
+
+### CI #5: hito 02 verificado
+
+- [Ejecución 52076818941](https://github.com/Dekeitt/nano-os/actions/runs/52076818941), commit 96c1058 en rama hito-02-excepciones.
+- Compilación, 7 tests Python y prueba de QEMU en ReleaseSmall y Debug: todos pasan en el primer intento.
+- VBAR leída: 0x40080800, alineada a 2048. BRK slot 4; ESR=0xf2004e41, ELR=0x40081090, SPSR=0x600003c5 (EL1h). La prueba de registros retornó éxito.
+- GICv2 recibe INTID 30; CNTFRQ informa de 62.500.000 Hz; tasa configurada de 10 Hz. Se observaron tres IRQ, con NANO_TIMER_OK después de ERET.
+- ReleaseSmall: archivo ELF 16.888 bytes y PT_LOAD 23.587 bytes. Debug: archivo ELF 1.162.048 bytes y PT_LOAD 147.644 bytes. No se mide aún RAM mínima ni latencias.
+- El siguiente hito es administración de memoria física (páginas de 4 KiB, mapa de reservas y pruebas del asignador). El hardware sigue siendo exclusivamente QEMU.

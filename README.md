@@ -6,15 +6,15 @@ Inspirado en la filosofía educativa de Nand2Tetris y la sencillez de KolibriOS,
 
 ## Estado
 
-**Hito 01 verificado.** Hito 02: vectores, GICv2 y temporizador implementados; verificación en curso en rama de desarrollo. El kernel se compila y arranca en QEMU virt-8.2 con Zig 0.15.2. La [CI #2](https://github.com/Dekeitt/nano-os/actions/runs/52020694456) del commit `2dd5546` pasa la validación ELF y la prueba de humo (el marcador proviene de la UART del invitado). Consulta [Actions](../../actions) y la [bitácora](docs/bitacora.md).
+**Hitos 01 y 02 verificados.** El kernel se compila y arranca en QEMU virt-8.2 con Zig 0.15.2. La [CI #5](https://github.com/Dekeitt/nano-os/actions/runs/52076818941) del commit 96c1058 pasa la validación ELF, la excepción BRK controlada, la comprobación de registros tras ERET y tres IRQ reales de CNTP vía GICv2, tanto en ReleaseSmall como en Debug. Consulta [Actions](../../actions) y la [bitácora](docs/bitacora.md).
 
-| Medición inicial (ReleaseSmall) | Resultado CI #2 |
-|---|---:|
-| Archivo ELF | 8.744 bytes |
-| Memoria total de segmentos PT_LOAD, incluida pila | 16.897 bytes |
-| RAM configurada en la VM | 32 MiB |
+| Medición (ReleaseSmall) | Hito 01 (CI #2) | Hito 02 (CI #5) |
+|---|---:|---:|
+| Archivo ELF | 8.744 bytes | 16.888 bytes |
+| Memoria total de segmentos PT_LOAD, incluida pila | 16.897 bytes | 23.587 bytes |
+| RAM configurada en la VM | 32 MiB | 32 MiB |
 
-Aún no hay MMU, multitarea, modo usuario, almacenamiento persistente ni escritorio. La RAM de la VM no representa la RAM mínima necesaria. El tiempo de arranque todavía no se ha medido.
+La tabla de vectores ocupa 2048 bytes y cada excepción reserva un frame de 816 bytes en la pila existente. El temporizador está configurado a 10 Hz nominales. Aún no hay MMU, multitarea, modo usuario, almacenamiento persistente ni escritorio. La RAM de la VM no representa la RAM mínima necesaria. El tiempo de arranque y la precisión/latencia del reloj todavía no se han medido.
 
 ## Objetivos de diseño
 
@@ -46,12 +46,19 @@ zig build check
 zig build run
 ```
 
-El ejecutable se instala en `zig-out/bin/nano.elf`. Salida verificada por CI #2 (consola serie):
+El ejecutable se instala en `zig-out/bin/nano.elf`. Salida verificada por CI #5 (ReleaseSmall, consola serie):
 
 ```text
 NanoOS 0.1 | AArch64 / Zig
 CPU: EL1; BSS: OK
 NANO_BOOT_OK
+VECTORS: VBAR=0x0000000040080800
+EXC: BRK slot=4 ESR=0x00000000f2004e41 ELR=0x0000000040081090 FAR=0x0000000000000000 SPSR=0x00000000600003c5
+NANO_EXCEPTION_OK
+GICv2: timer INTID=30
+TIMER: frequency=62500000 Hz, rate=10 Hz
+TIMER: IRQ count=3
+NANO_TIMER_OK
 ```
 
 QEMU sigue ejecutándose en espera; utiliza Ctrl+C para terminar. Si quieres comparar con una compilación de depuración:
