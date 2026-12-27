@@ -63,3 +63,8 @@ Hito 01 cerrado como verificado para QEMU. No hay prueba en hardware físico.
 - Debug (32/64 MiB): 302 reservadas, 7890/16082 libres restauradas. ELF 1.214.184 B, PT_LOAD 179.276 B.
 - Próximas optimizaciones a evaluar: recuperar padding del DTB cuando su propiedad esté clara, separar autopruebas y diagnóstico del camino de arranque normal, medir ciclos y huella real antes de ajustar contexto de excepciones.
 - La capacidad fija de 64 MiB y el parser parcial se limitan a QEMU; no hay MMU, aislamiento, SMP, soporte de hardware físico ni garantías de tiempo constante. Hito 04: traducción AArch64 de 4 KiB, MAIR/TCR/TTBR/SCTLR, protección y prueba de fallo de escritura.
+
+## 2026-12-27 — Hito 04: MMU y protección
+
+- Constructor de 3 niveles con hojas de 4 KiB y bloques L2 de 2 MiB; permisos W^X, MMIO Device, activación de cachés. Separación de ELF normal y de pruebas.
+- [CI #15](https://github.com/Dekeitt/nano-os/actions/runs/52081208909), commit c1fd8ad: compilación, 13 pruebas Python y 7 pruebas Zig correctas. Los tres arranques ReleaseSmall se detienen en InvalidKernelBounds antes de activar la MMU; Debug se omite. Se sospecha que el compilador pliega comparaciones de direcciones de símbolos extern distintos que el linker ha colocado en la misma dirección. Se sustituyen esas igualdades por ASSERT del linker y se usan solo fronteras únicas, mostrando sus direcciones por UART.

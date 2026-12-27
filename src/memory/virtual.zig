@@ -7,10 +7,7 @@ const exceptions = @import("../arch/aarch64/exceptions.zig");
 const uart = @import("../drivers/pl011.zig");
 
 extern var __kernel_start: u8;
-extern var __text_start: u8;
-extern var __text_end: u8;
 extern var __rodata_start: u8;
-extern var __rodata_end: u8;
 extern var __data_start: u8;
 extern var __kernel_end: u8;
 
@@ -98,15 +95,23 @@ pub fn init(comptime probes: bool) !void {
         return error.UnexpectedInitialSCTLR;
     if ((cpu.nano_read_mmfr0() >> 28) & 0xf != 0) return error.No4KiBGranule;
     const start = @intFromPtr(&__kernel_start);
-    const text_start = @intFromPtr(&__text_start);
-    const text_end = @intFromPtr(&__text_end);
     const ro_start = @intFromPtr(&__rodata_start);
-    const ro_end = @intFromPtr(&__rodata_end);
     const data_start = @intFromPtr(&__data_start);
     const end = @intFromPtr(&__kernel_end);
-    if (start != text_start or text_end != ro_start or ro_end != data_start or
-        start >= text_end or ro_start >= ro_end or data_start >= end)
+    // Las igualdades de símbolos alias son ASSERT del linker. Comparar
+    // punteros a objetos extern distintos en Zig puede plegarse en LLVM.
+    if (start >= ro_start or ro_start >= data_start or data_start >= end or
+        (start | ro_start | data_start | end) & (paging.page_size - 1) != 0)
         return error.InvalidKernelBounds;
+    uart.write("MMU: layout text=");
+    uart.writeHex(start);
+    uart.write(" rodata=");
+    uart.writeHex(ro_start);
+    uart.write(" data=");
+    uart.writeHex(data_start);
+    uart.write(" end=");
+    uart.writeHex(end);
+    uart.write("\n");
 
     const before = physical.allocator.free_pages;
     var storage: Storage = .{};
@@ -119,8 +124,8 @@ pub fn init(comptime probes: bool) !void {
     try tables.init(&storage);
     errdefer if (!enabled) tables.deinit(&storage);
 
-    try mapKernelRange(&storage, text_start, text_end, .code);
-    try mapKernelRange(&storage, ro_start, ro_end, .rodata);
+    try mapKernelRange(&storage, start, ro_start, .code);
+    try mapKernelRange(&storage, ro_start, data_start, .rodata);
     try mapKernelRange(&storage, data_start, end, .data);
     try mapRAM(&storage);
     for (mmio) |addr| {
@@ -153,7 +158,7 @@ pub fn init(comptime probes: bool) !void {
         cpu.nano_read_ttbr0() != tables.root)
         return error.MMURegisters;
     printRegisters();
-    _ = try expectTranslation(text_start, text_start);
+    _ = try expectTranslation(start, start);
     _ = try expectTranslation(data_start, data_start);
     _ = try expectTranslation(0x09000000, 0x09000000);
     if (cpu.nano_translate_read(dtb_base) & 1 == 0) return error.DTBStillMapped;
@@ -177,7 +182,7 @@ pub fn init(comptime probes: bool) !void {
 
         const ro_addr = @intFromPtr(&cpu.nano_mmu_ro_probe);
         const ro: *volatile const u64 = @ptrFromInt(ro_addr);
-        if (ro_addr < ro_start or ro_addr >= ro_end) return error.ProbeNotRodata;
+        if (ro_addr < ro_start or ro_addr >= data_start) return error.ProbeNotRodata;
         const original = ro.*;
         if (!exceptions.probeProtectedWrite(ro_addr, ~original) or ro.* != original)
             return error.RodataProtection;
