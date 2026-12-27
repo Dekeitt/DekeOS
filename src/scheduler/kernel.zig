@@ -70,8 +70,8 @@ fn threadReturned() callconv(.c) noreturn {
 
 fn checkCanary(id: usize) !void {
     if (id == 0) return; // la pila de boot es estática; se comprueban sus limites
-    const thread = table.threads[id];
-    const sentinels: *const volatile [2]u64 = @ptrFromInt(thread.low);
+    const item = table.threads[id];
+    const sentinels: *const volatile [2]u64 = @ptrFromInt(item.low);
     if (sentinels[0] != canary or sentinels[1] != ~canary) return error.StackCanary;
 }
 

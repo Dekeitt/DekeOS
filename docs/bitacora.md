@@ -103,3 +103,4 @@ Hito 01 cerrado como verificado para QEMU. No hay prueba en hardware físico.
 - Tabla round robin fija, 3 slots, pila contigua de 8 KiB por trabajador y canarios; PMM con allocateRun/freeRun transaccionales. El IRQ de CNTP finaliza EOI antes de elegir frame; vectors.S restaura SP desde el resultado de Zig.
 - ELF normal con boot únicamente; ELF probe con dos bucles assembly CPU-bound, patrones GPR/SIMD/FP y pila, verificación por quantum, retirada desde boot y recuperación de 4 marcos. No se cambia MMU ni se añade EL0.
 - 21 pruebas del validador Python pasan localmente; Zig y QEMU se verifican en CI porque no están instalados aquí.
+- [CI #26](https://github.com/Dekeitt/nano-os/actions/runs/52087533050), commit 7fb1e06: el compilador detectó una constante local que ocultaba la función thread. Se renombra a item; no se ejecutaron aún pruebas de Zig/QEMU.
