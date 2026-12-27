@@ -9,7 +9,7 @@ pub fn userOrigin(spsr: u64) bool {
 pub const Fault = struct {
     pc: u64,
     far: u64,
-    resume: u64,
+    next_pc: u64,
     ec: u64,
     status: u64,
     write: bool = false,
@@ -31,7 +31,7 @@ pub fn complete(esr: u64, elr: u64, expected_pc: u64, spsr: u64, phase: usize, t
 
 test "abort EL0 exige EC, DFSC, IL, FAR, ELR, WnR y modo exactos" {
     const t = std.testing;
-    const fault: Fault = .{ .pc = 0xc0000040, .far = 0x40108000, .resume = 0xc0000044, .ec = 0x24, .status = 0xf };
+    const fault: Fault = .{ .pc = 0xc0000040, .far = 0x40108000, .next_pc = 0xc0000044, .ec = 0x24, .status = 0xf };
     const esr = 0x9200000f;
     try t.expect(fault.matches(esr, fault.pc, fault.far, 0x340));
     for ([_]u64{esr ^ 0x40, esr ^ 0x80, esr ^ 0x400, esr ^ 0x2000000, esr ^ 0x4000000, esr ^ 1}) |bad| {
@@ -41,7 +41,7 @@ test "abort EL0 exige EC, DFSC, IL, FAR, ELR, WnR y modo exactos" {
     try t.expect(!fault.matches(esr, fault.pc, fault.far + 4, 0x340));
     try t.expect(!fault.matches(esr, fault.pc, fault.far, 0x345));
     try t.expect(!fault.matches(esr, fault.pc, fault.far, 0x3c0));
-    const nx: Fault = .{ .pc = 0xc0002000, .far = 0xc0002000, .resume = 0xc0000048, .ec = 0x20, .status = 0xf };
+    const nx: Fault = .{ .pc = 0xc0002000, .far = 0xc0002000, .next_pc = 0xc0000048, .ec = 0x20, .status = 0xf };
     try t.expect(nx.matches(0x8200000f, nx.pc, nx.far, 0x340));
 }
 

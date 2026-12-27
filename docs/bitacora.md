@@ -118,3 +118,4 @@ Hito 01 cerrado como verificado para QEMU. No hay prueba en hardware físico.
 - L1[3] temporal, tres hojas de usuario (RX/RW-NX/RW-NX) con huecos inválidos; dos tablas y dos marcos privados, código en página RO dedicada del ELF probe. Creación desconectada, publicación/retirada con barreras y TLBI antes de limpiar/liberar.
 - Bridge EL1h→EL0t, SP_EL0 privado, vectores 8/9, siete abortos y protocolo SVC privado exacto, IRQ real de usuario sin conmutación de procesos; regreso controlado y verificación de retirada. Normal sin autopruebas.
 - 25 pruebas Python pasan localmente; Zig/QEMU no están instalados aquí y se verificarán en CI.
+- [CI #31](https://github.com/Dekeitt/nano-os/actions/runs/52090516726), commit 64d4355: Zig rechaza el nombre reservado resume como campo de protocolo; se renombra a next_pc. No se llegó a ejecutar QEMU.

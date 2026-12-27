@@ -68,13 +68,13 @@ fn stackCells() *volatile paging.Table {
 fn expectedFault(step: usize) protocol.Fault {
     const kernel_address = @intFromPtr(kernelCell());
     return switch (step) {
-        0 => .{ .pc = userPC(&nano_user_kernel_read), .far = kernel_address, .resume = userPC(&nano_user_kernel_write), .ec = 0x24, .status = 0x0f },
-        1 => .{ .pc = userPC(&nano_user_kernel_write), .far = kernel_address, .resume = userPC(&nano_user_mmio_read), .ec = 0x24, .status = 0x0f, .write = true },
-        2 => .{ .pc = userPC(&nano_user_mmio_read), .far = mmio, .resume = userPC(&nano_user_code_write), .ec = 0x24, .status = 0x0f },
-        3 => .{ .pc = userPC(&nano_user_code_write), .far = code_va, .resume = userPC(&nano_user_code_write) + 4, .ec = 0x24, .status = 0x0f, .write = true },
-        4 => .{ .pc = data_va, .far = data_va, .resume = userPC(&nano_user_after_nx), .ec = 0x20, .status = 0x0f },
-        5 => .{ .pc = userPC(&nano_user_guard_read), .far = guard_va, .resume = userPC(&nano_user_alias_read), .ec = 0x24, .status = 0x07 },
-        6 => .{ .pc = userPC(&nano_user_alias_read), .far = data_pa, .resume = userPC(&nano_user_wait), .ec = 0x24, .status = alias_status },
+        0 => .{ .pc = userPC(&nano_user_kernel_read), .far = kernel_address, .next_pc = userPC(&nano_user_kernel_write), .ec = 0x24, .status = 0x0f },
+        1 => .{ .pc = userPC(&nano_user_kernel_write), .far = kernel_address, .next_pc = userPC(&nano_user_mmio_read), .ec = 0x24, .status = 0x0f, .write = true },
+        2 => .{ .pc = userPC(&nano_user_mmio_read), .far = mmio, .next_pc = userPC(&nano_user_code_write), .ec = 0x24, .status = 0x0f },
+        3 => .{ .pc = userPC(&nano_user_code_write), .far = code_va, .next_pc = userPC(&nano_user_code_write) + 4, .ec = 0x24, .status = 0x0f, .write = true },
+        4 => .{ .pc = data_va, .far = data_va, .next_pc = userPC(&nano_user_after_nx), .ec = 0x20, .status = 0x0f },
+        5 => .{ .pc = userPC(&nano_user_guard_read), .far = guard_va, .next_pc = userPC(&nano_user_alias_read), .ec = 0x24, .status = 0x07 },
+        6 => .{ .pc = userPC(&nano_user_alias_read), .far = data_pa, .next_pc = userPC(&nano_user_wait), .ec = 0x24, .status = alias_status },
         else => unreachable,
     };
 }
@@ -110,7 +110,7 @@ pub fn onSync(frame: *Frame) !void {
         uart.write("USER: fault step=");
         uart.writeDecimal(phase + 1);
         diagnostic("", frame);
-        frame.elr = expected.resume;
+        frame.elr = expected.next_pc;
         phase += 1;
         return;
     }
