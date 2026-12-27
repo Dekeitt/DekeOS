@@ -12,6 +12,7 @@ pub const mmio_pages = [_]u64{ 0x08000000, 0x08010000, 0x09000000 };
 pub const graphics_mmio_pages = [_]u64{ 0x0a000000, 0x0a001000, 0x0a002000, 0x0a003000 };
 extern var __kernel_start: u8;
 extern var __kernel_end: u8;
+pub var virtio_routes: fdt.VirtioRoutes = undefined;
 pub var allocator: pmm.Allocator = undefined;
 
 pub fn init() !void {
@@ -21,6 +22,7 @@ pub fn init() !void {
     const ptr: [*]const u8 = @ptrFromInt(dtb_base);
     var map: region.MemoryMap = undefined;
     try fdt.parse(ptr[0..kernel_base - dtb_base], &map);
+    if (options.input_irq) virtio_routes = try fdt.virtioRoutes(ptr[0..map.dtb_size]);
     const boot = region.Range{ .start = dtb_base, .size = end - dtb_base };
     if (!map.contains(boot)) return error.BootOutsideRAM;
     // No remapear una reserva del firmware como código/datos del kernel.

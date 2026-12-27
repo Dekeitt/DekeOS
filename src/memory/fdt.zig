@@ -297,3 +297,106 @@ test "DTB truncado, cabecera o token inválido y reserva dinámica" {
     try t.expectError(error.InvalidToken, parse(&bad, &map));
     try t.expectError(error.UnsupportedDynamicReservation, parse(&fixture.dynamic, &map));
 }
+
+/// Rutas de los transportes MMIO del perfil virt-8.2. No se conserva el DTB
+/// tras activar MMU. Solo se acepta el mapa de MMIO ya soportado por NanoOS.
+pub const VirtioRoute = struct { id: u32 = 0, edge: bool = false };
+pub const VirtioRoutes = [32]VirtioRoute;
+
+fn decodeVirtio(reg: []const u8, irq: []const u8) !struct { slot: usize, route: VirtioRoute } {
+    if (reg.len != 16 or irq.len != 12) return error.VirtioDtbCells;
+    const base = be64(reg[0..8]);
+    if (base < 0x0a000000 or base >= 0x0a004000 or base % 0x200 != 0 or be64(reg[8..16]) != 0x200)
+        return error.VirtioDtbReg;
+    const slot: usize = @intCast((base - 0x0a000000) / 0x200);
+    const spi = be32(irq[4..8]);
+    const flags = be32(irq[8..12]);
+    if (be32(irq[0..4]) != 0 or spi != 16 + slot or (flags != 1 and flags != 4)) return error.VirtioDtbInterrupt;
+    return .{ .slot = slot, .route = .{ .id = spi + 32, .edge = flags == 1 } };
+}
+
+/// El llamante acaba de validar este mismo blob con parse(). Solo nodos raíz;
+/// exigir el padre GICv2, no asumir que cualquier controlador usa tres celdas.
+pub fn virtioRoutes(blob: []const u8) !VirtioRoutes {
+    const st: usize = be32(blob[8..12]);
+    const ss: usize = be32(blob[12..16]);
+    const strings = blob[ss..][0..be32(blob[32..36])];
+    var data = Reader{ .bytes = blob[st..][0..be32(blob[36..40])] };
+    var routes: VirtioRoutes = [_]VirtioRoute{.{}} ** 32;
+    var depth: usize = 0;
+    var root_parent: u32 = 0;
+    var gic_parent: u32 = 0;
+    var node: struct {
+        virtio: bool = false,
+        gic: bool = false,
+        active: bool = true,
+        parent: ?u32 = null,
+        phandle: u32 = 0,
+        interrupt_cells: u32 = 0,
+        reg: []const u8 = &.{},
+        irq: []const u8 = &.{},
+    } = .{};
+    while (data.pos < data.bytes.len) {
+        switch (try data.word()) {
+            1 => {
+                _ = try data.name();
+                if (depth == 1) node = .{};
+                depth += 1;
+            },
+            2 => {
+                if (depth == 2 and node.active) {
+                    if (node.virtio) {
+                        if ((node.parent orelse root_parent) != root_parent or root_parent == 0) return error.VirtioDtbParent;
+                        const item = try decodeVirtio(node.reg, node.irq);
+                        if (routes[item.slot].id != 0) return error.VirtioDtbDuplicate;
+                        routes[item.slot] = item.route;
+                    } else if (node.gic and node.interrupt_cells == 3 and node.phandle != 0) {
+                        if (node.reg.len < 16 or be64(node.reg[0..8]) != 0x08000000) return error.VirtioDtbGic;
+                        if (gic_parent != 0) return error.VirtioDtbGic;
+                        gic_parent = node.phandle;
+                    }
+                }
+                depth -= 1;
+            },
+            3 => {
+                const len = try data.word();
+                const name = try cString(strings, try data.word());
+                const value = try data.take(len);
+                try data.pad();
+                if (depth == 1 and eql(name, "interrupt-parent") and len == 4) root_parent = be32(value);
+                if (depth != 2) continue;
+                if (eql(name, "compatible")) {
+                    node.virtio = eql(value, "virtio,mmio\x00");
+                    node.gic = begins(value, "arm,cortex-a15-gic\x00") or begins(value, "arm,gic-400\x00");
+                } else if (eql(name, "reg")) node.reg = value
+                else if (eql(name, "interrupts")) node.irq = value
+                else if (eql(name, "status")) node.active = try enabled(value)
+                else if (eql(name, "interrupt-parent") and len == 4) node.parent = be32(value)
+                else if (eql(name, "phandle") and len == 4) node.phandle = be32(value)
+                else if (eql(name, "#interrupt-cells") and len == 4) node.interrupt_cells = be32(value);
+            },
+            4 => {},
+            9 => {
+                if (root_parent == 0 or gic_parent != root_parent) return error.VirtioDtbParent;
+                return routes;
+            },
+            else => return error.InvalidToken,
+        }
+    }
+    return error.InvalidStructure;
+}
+
+test "rutas virtio DTB: SPI, edge/level, tamaño y rechazo de rutas incoherentes" {
+    const t = @import("std").testing;
+    const reg = [_]u8{ 0,0,0,0, 0x0a,0,0x3e,0, 0,0,0,0, 0,0,2,0 };
+    var irq = [_]u8{ 0,0,0,0, 0,0,0,47, 0,0,0,1 };
+    const edge = try decodeVirtio(&reg, &irq);
+    try t.expectEqual(@as(usize,31), edge.slot);
+    try t.expectEqual(@as(u32,79), edge.route.id);
+    try t.expect(edge.route.edge);
+    irq[11] = 4;
+    try t.expect(!(try decodeVirtio(&reg, &irq)).route.edge);
+    irq[7] = 46;
+    try t.expectError(error.VirtioDtbInterrupt, decodeVirtio(&reg, &irq));
+    try t.expectError(error.VirtioDtbCells, decodeVirtio(reg[0..15], &irq));
+}

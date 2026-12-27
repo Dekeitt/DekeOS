@@ -1,4 +1,5 @@
 //! VirtIO input moderno: eventq0 de 32 entradas, DMA en una página.
+const options = @import("boot_options");
 const cpu = @import("../arch/aarch64/cpu.zig");
 
 pub const Event = extern struct { kind: u16, code: u16, value: i32 };
@@ -95,7 +96,7 @@ pub const Input = struct {
             desc[i] = .{ .addr = s.dma + 1024 + i * 8, .len = 8, .flags = 2, .next = 0 };
             s.avail().ring[i] = @intCast(i);
         }
-        s.avail().flags = 1;
+        s.avail().flags = if (options.input_irq) 0 else 1;
         s.avail().idx = n;
         s.consumed = 0;
         s.write(0x38, n);
@@ -123,8 +124,15 @@ pub const Input = struct {
         s.avail().idx = idx +% 1;
         cpu.nano_dsb();
         s.write(0x50, 0);
-        const status = s.read(0x60);
-        if (status != 0) s.write(0x64, status);
+        if (!options.input_irq) _ = ack(s.base);
         return event;
     }
 };
+
+/// InterruptStatus/InterruptACK (MMIO moderno). No tocar la cola en IRQ.
+pub fn ack(base: usize) u32 {
+    const status = reg(base, 0x60).*;
+    if (status != 0) reg(base, 0x64).* = status;
+    cpu.nano_dsb();
+    return status;
+}

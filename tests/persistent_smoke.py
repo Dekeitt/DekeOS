@@ -166,7 +166,14 @@ def session(kernel,memory,image,mode):
                 assert int(gpu[1])+1==int(start[1]) and int(restored[1])==int(gpu[1])
                 assert int(private[3])+int(private[1])+78==int(gpu[1])
                 assert int(summary[1])==int(private[3])+int(private[1])
-                assert int(summary[5])>=1 and int(summary[6])>=14 and int(summary[7])>=6 and int(summary[9])==4
+                # En IRQ el trabajo puede terminar antes del próximo tick; no
+                # exigir una preempción accidental. El reloj se prueba al salir.
+                if b"INPUT: irq" in output:
+                    irq=until(rb"INPUT: summary keyboard_irq=(\d+) mouse_irq=(\d+) empty_irq=(\d+) polls=(\d+) waits=(\d+) timer_only=(\d+) events=(\d+)")
+                    assert int(irq[1])>0 and int(irq[7])>0
+                else:
+                    assert int(summary[5])>=1
+                assert int(summary[6])>=14 and int(summary[7])>=6 and int(summary[9])==4
                 assert int(summary[8])==(mode in ("write","reboot"))
                 probe=until(rb"PERSIST: vfs_calls=(\d+) denied=(\d+) fault=(\d+) range=(\d+)")
                 assert int(probe[2]) >= (2 if mode=="readonly" else 1)

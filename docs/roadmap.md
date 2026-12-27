@@ -35,7 +35,7 @@ La placa física queda por acordar.
 |---|---|---|
 | 17a Rendimiento | Benchmark A/B reproducible, reducción I/O, regresiones y 8 MiB | Verificado en [CI #77](https://github.com/Dekeitt/nano-os/actions/runs/52162452300) |
 | 17b Integración | Apps gráficas con backend FAT persistente y aislamiento | Verificado en [CI #79](https://github.com/Dekeitt/nano-os/actions/runs/52169265289), 8/32/64 MiB |
-| 18 IRQ y latencia | Entrada por interrupción, medir latencia evento→aplicación y repintado | Siguiente (propuesto) |
+| 18 IRQ y latencia | Entrada por interrupción, medir latencia evento→aplicación y repintado | Implementado en rama, pendiente de CI |
 
 ## Portabilidad
 

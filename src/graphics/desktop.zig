@@ -230,10 +230,13 @@ fn runDesktop(backing: ?*suite.FatStore) !void {
     try mouse.configure();
     var number: u64 = 0;
     if (options.apps) {
+        if (options.apps_disk) try events.start(&keyboard, &mouse);
+        defer if (options.apps_disk) events.stop();
         uart.write("APPS: dma_pages=78 initial=");
         uart.writeDecimal(initial);
         uart.write("\n");
         try suite.run(&surface, &gpu, &keyboard, &mouse, &.{ fb, fb + (pages - 1) * 4096, queue, kq, mq, base, devices.keyboard, devices.mouse }, backing);
+        if (options.apps_disk) events.report();
     } else {
     const image: [*]const u8 = @ptrCast(&nano_desktop_image);
     try proc.prepare(&p, image[0..@intFromPtr(&nano_desktop_image_end) - @intFromPtr(image)], null);

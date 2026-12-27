@@ -55,3 +55,13 @@ jobs:
           python3 tests/apps_smoke.py zig-out/bin/nano-apps.elf 8
           zig build persistent-image
           python3 tests/persistent_smoke.py zig-out/bin/nano-persistent.elf 8
+
+      - name: Latencia de entrada A/B (QEMU TCG)
+        run: |
+          for mode in ReleaseSmall Debug; do
+            for irq in false true; do
+              zig build persistent-image -Doptimize="$mode" -Dinput-irq="$irq" -Dinput-benchmark=true --prefix "$RUNNER_TEMP/nano-input-$mode-$irq"
+            done
+            if [ "$mode" = ReleaseSmall ]; then memory="8 32 64"; else memory="32 64"; fi
+            python3 tests/input_latency.py --poll "$RUNNER_TEMP/nano-input-$mode-false/bin/nano-persistent.elf" --irq "$RUNNER_TEMP/nano-input-$mode-true/bin/nano-persistent.elf" --label "$mode" --memory $memory
+          done

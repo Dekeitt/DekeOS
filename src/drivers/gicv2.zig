@@ -68,3 +68,31 @@ pub fn end(token: u32) void {
     iface(0x010).* = token; // GICC_EOIR: conservar token completo.
     cpu.nano_dsb();
 }
+
+/// Configurar únicamente un SPI de un transporte validado por DTB, IRQ
+/// enmascaradas; no tocar temporizador, grupo ni otras líneas habilitadas.
+pub fn enableInput(id: u32, edge: bool) !void {
+    const banks = (dist(0x004).* & 0x1f) + 1;
+    if (!cpu.irqsMasked() or id < 48 or id >= 80 or id >= banks * 32) return error.InputIntid;
+    const bank: usize = id / 32;
+    const mask = @as(u32, 1) << @as(u5, @truncate(id));
+    dist(0x180 + 4 * bank).* = mask;
+    dist(0x080 + 4 * bank).* &= ~mask; // grupo 0
+    const config = dist(0xc00 + 4 * (id / 16));
+    const edge_bit = @as(u32, 2) << @as(u5, @truncate((id % 16) * 2));
+    config.* = if (edge) config.* | edge_bit else config.* & ~edge_bit;
+    const target: *volatile u8 = @ptrFromInt(distributor + 0x800 + @as(usize,id));
+    target.* = 1; // CPU0 (único CPU)
+    priority(id).* = 0x80;
+    cpu.nano_dsb();
+    // No borrar pending: puede haberse producido un evento desde DRIVER_OK.
+    dist(0x100 + 4 * bank).* = mask;
+    cpu.nano_dsb();
+}
+
+pub fn disableInput(id: u32) void {
+    dist(0x180 + 4 * (id / 32)).* = @as(u32, 1) << @as(u5, @truncate(id));
+    cpu.nano_dsb();
+    dist(0x280 + 4 * (id / 32)).* = @as(u32, 1) << @as(u5, @truncate(id));
+    cpu.nano_dsb();
+}

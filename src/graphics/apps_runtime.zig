@@ -378,6 +378,7 @@ fn resumeSlot(id: usize, hardware: []const u64) !void {
 fn present(gpu: *gpu_driver.Gpu) !u64 {
     const r = surface.dirty orelse return 0;
     try gpu.present(r);
+    if (options.input_benchmark) events.presented();
     surface.clearDirty();
     frame_num += 1;
     uart.write("APPS: frame=");

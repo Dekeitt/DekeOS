@@ -54,6 +54,8 @@ Escritorio persistente (hito 17b, verificado): `zig build persistent` arranca cu
 
 Aún no hay asignaciones de heap multipágina, scheduler EL0 general con creación dinámica, integración IPC en la shell, ABI estable, sincronización general entre hilos, creación/extensión FAT, creación gráfica dinámica ni ventanas móviles en el perfil apps. La RAM de la VM no representa la RAM mínima necesaria. El tiempo de arranque y la latencia todavía no se han medido.
 
+Entrada IRQ (H18, pendiente de CI): `-Dinput-irq=false` conserva el sondeo de referencia del perfil persistente; `-Dinput-benchmark=true` activa marcas de latencia. Ver [hito 18](docs/18-input-irq.md).
+
 ## Objetivos de diseño
 
 | Decisión | NanoOS |

@@ -11,6 +11,7 @@ const sched_probe = @import("../../scheduler/probe.zig");
 const user_probe = @import("../../user/probe.zig");
 const process = @import("../../user/process.zig");
 const storage = @import("../../fs/storage_runtime.zig");
+const input_events = @import("../../graphics/input_events.zig");
 const suite = @import("../../graphics/apps_runtime.zig");
 const desktop = @import("../../graphics/desktop.zig");
 const ipc = @import("../../ipc/runtime.zig");
@@ -134,6 +135,10 @@ export fn nano_handle_exception(frame: *Frame) callconv(.c) *Frame {
                 const token = gic.acknowledge();
                 const id = gic.interruptId(token);
                 if (gic.isSpecial(id)) return frame;
+                if (options.input_irq and input_events.onInterrupt(id)) {
+                    gic.end(token);
+                    return frame;
+                }
                 if (id == gic.timer_intid and timer.onInterrupt()) {
                     gic.end(token);
                     if (options.storage and storage.isActive()) {
@@ -159,6 +164,10 @@ export fn nano_handle_exception(frame: *Frame) callconv(.c) *Frame {
             const token = gic.acknowledge();
             const id = gic.interruptId(token);
             if (gic.isSpecial(id)) return frame;
+            if (options.input_irq and input_events.onInterrupt(id)) {
+                gic.end(token);
+                return frame;
+            }
             if (id == gic.timer_intid and timer.onInterrupt()) {
                 gic.end(token);
                 if (options.probes) sched_probe.observe(frame) catch |err| fatal(frame, @errorName(err));

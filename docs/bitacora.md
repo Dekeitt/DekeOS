@@ -351,3 +351,8 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
   (no comparar absoluto entre runners). No hardware real, demo manual,
   tiempo de escritura/IPC/FPS, IRQ ni fallo eléctrico.
 - H17 cerrado: siguiente H18, IRQ de entrada y medición de latencias.
+
+## H18 — IRQ de entrada (en verificación)
+
+- Rutas SPI del DTB validado y GICv2, ACK/EOI fuera de procesamiento de eventos, WFI sin carrera en perfil persistente.
+- A/B de latencia con reloj invitado y host, ráfagas y píxeles exactos. 39/39 Python local; Zig/QEMU pendientes de CI.
