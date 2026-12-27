@@ -104,3 +104,11 @@ Hito 01 cerrado como verificado para QEMU. No hay prueba en hardware físico.
 - ELF normal con boot únicamente; ELF probe con dos bucles assembly CPU-bound, patrones GPR/SIMD/FP y pila, verificación por quantum, retirada desde boot y recuperación de 4 marcos. No se cambia MMU ni se añade EL0.
 - 21 pruebas del validador Python pasan localmente; Zig y QEMU se verifican en CI porque no están instalados aquí.
 - [CI #26](https://github.com/Dekeitt/nano-os/actions/runs/52087533050), commit 7fb1e06: el compilador detectó una constante local que ocultaba la función thread. Se renombra a item; no se ejecutaron aún pruebas de Zig/QEMU.
+
+
+### CI #27 — preempción EL1 verificada en QEMU
+
+- [Ejecución 52087653043](https://github.com/Dekeitt/nano-os/actions/runs/52087653043), 383516b: success. Resuelto el sombreado de nombre Zig. 21 Python, 19 Zig, 21/21 pasos en ambos modos, seis arranques verdes.
+- Normal ReleaseSmall ELF 25.120 B (+16), PT_LOAD 40.416 B (+1392); probe 37.504 B / 50.008 B. Debug normal 1.241.232 B / 192.948 B; probe 1.304.504 B / 227.476 B. El normal sigue sin páginas de pilas dinámicas; 7919/7881 páginas libres en ReleaseSmall/Debug.
+- Los cuatro probes: orden circular 0→1→2 repetido, seis cambios reales, dos quanta por cada trabajador sin yield; contexto comprobado en IRQ y bucles, canarios, pilas disjuntas, rechazo de tercera creación, 4 páginas recuperadas. ReleaseSmall 7913/16105 y Debug 7870/16062 libres antes y después; se verifica una séptima IRQ tras recuperar pilas. Contadores individuales de progreso en docs/06-multitarea.md.
+- Hito 07: ejecutar código original en EL0 usando mapeos de usuario controlados, SP_EL0 separado, vectores de EL inferior y recuperación de fallos con FAR/ESR/ELR auditables. No dar acceso EL0 al mapa identidad del kernel/MMIO. No hay todavía ABI de aplicaciones ni pruebas de hardware. Mantener el contrato de IRQ del scheduler y decidir antes de introducir un espacio por proceso.

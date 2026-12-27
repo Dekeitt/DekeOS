@@ -61,7 +61,39 @@ El reloj conserva 10 Hz nominales. El quantum nominal de un tick es 100 ms; no s
 - Se verifica el recorrido 0→1→2→0, se retiran los trabajadores y se recuperan las cuatro páginas. Después se espera al menos una IRQ adicional para confirmar que el reloj sigue funcionando sin otros hilos.
 - El host valida orden, direcciones y contabilidad, además de los hitos antiguos. Las pruebas se ejecutan en ReleaseSmall y Debug, normal 32 MiB y probe 32/64 MiB.
 
-Resultados de CI pendientes. No se mide aún coste en ciclos, uso máximo de pila, velocidad de arranque o funcionamiento en placa física.
+## Resultados verificados
+
+[CI #27, commit 383516b](https://github.com/Dekeitt/nano-os/actions/runs/52087653043): success. 21 pruebas Python, 19 pruebas Zig (21/21 pasos del build test en cada modo), seis arranques QEMU. Zig 0.15.2, QEMU virt-8.2.
+
+| Modo | ELF normal | PT_LOAD normal | ELF pruebas | PT_LOAD pruebas |
+|---|---:|---:|---:|---:|
+| ReleaseSmall | 25.120 B | 40.416 B | 37.504 B | 50.008 B |
+| Debug | 1.241.232 B | 192.948 B | 1.304.504 B | 227.476 B |
+
+Frente a hito 05 normal (ReleaseSmall): +16 B de archivo y +1392 B de PT_LOAD; sigue con 6 marcos de tablas, 7919 marcos libres y 0 páginas de heap/pilas dinámicas. El ELF de prueba ejercita la creación, retiro y trabajadores que no existen en el normal.
+
+| Modo / RAM | Cambios | Quanta A/B | Contador A | Contador B | PMM antes/durante/después |
+|---|---:|---:|---:|---:|---|
+| ReleaseSmall / 32 MiB | 6 | 2/2 | 1208636 | 1507551 | 7913 / 7909 / 7913 |
+| ReleaseSmall / 64 MiB | 6 | 2/2 | 1078268 | 1752036 | 16105 / 16101 / 16105 |
+| Debug / 32 MiB | 6 | 2/2 | 3884897 | 3950165 | 7870 / 7866 / 7870 |
+| Debug / 64 MiB | 6 | 2/2 | 3916487 | 3916058 | 16062 / 16058 / 16062 |
+
+Los contadores son iteraciones observadas, no benchmarks de rendimiento; la carga del host y QEMU afecta sus valores. Solo se exige progreso nuevo en cada quantum. En los cuatro casos se registran 7 IRQ, la última después de recuperar pilas.
+
+Salida real, ReleaseSmall 32 MiB:
+
+~~~text
+SCHED: slots=3 stack_pages=2 frame=816
+NANO_SCHED_READY
+SCHED: stack_a=0x0000000040117000 stack_b=0x0000000040119000 allocated=4 free=7909
+SCHED: switches=6 quanta_a=2 quanta_b=2 count_a=1208636 count_b=1507551 restored=7913
+NANO_SCHED_OK
+TIMER: IRQ count=7
+NANO_TIMER_OK
+~~~
+
+El arranque normal de 32 MiB conserva 7919 marcos libres (ReleaseSmall) o 7881 (Debug). El perfil de la CI no proporciona garantía de tiempo real ni de stack arbitrario. No se mide aún coste en ciclos, uso máximo de pila, velocidad de arranque o funcionamiento en placa física.
 
 ## Alcance
 
