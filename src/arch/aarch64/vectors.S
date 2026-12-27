@@ -112,6 +112,8 @@ nano_exception_common:
     // x0 = frame a restaurar; puede estar en la pila de otro hilo EL1.
     mov sp, x0
 
+.global nano_restore_exception_frame
+nano_restore_exception_frame:
     ldp q0, q1, [sp, #304]
     ldp q2, q3, [sp, #336]
     ldp q4, q5, [sp, #368]

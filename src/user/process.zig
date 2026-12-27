@@ -22,13 +22,13 @@ extern const nano_process_image_end: u8;
 extern fn nano_enter_user(u64, u64, u64, u64, u64, u64, u64, u64) u64;
 extern fn nano_user_return() void;
 extern var __stack_bottom: u8;
-const canary_value: u64 = 0x4e414e4f5354414b;
+pub const canary_value: u64 = 0x4e414e4f5354414b;
 
-fn bootCanary() *volatile u64 {
+pub fn bootCanary() *volatile u64 {
     return @ptrFromInt(@intFromPtr(&__stack_bottom));
 }
 
-fn checkStack() !void {
+pub fn checkStack() !void {
     if (bootCanary().* != canary_value or cpu.nano_read_sp() < @intFromPtr(&__stack_bottom) + 256)
         return error.ProcessBootStack;
 }
@@ -43,7 +43,7 @@ const Fault = struct { esr: u64, pc: u64, far: u64 };
 const Completion = union(enum) { exited: u8, fault: Fault, exec: void };
 const Role = enum { probe, shell, demo };
 const State = enum { ready, running, stopped };
-const Process = struct {
+pub const Process = struct {
     branch: paging.ProcessBranch,
     window: sys.Window,
     files: vfs.Table,
@@ -103,7 +103,7 @@ fn kind(k: elf.Kind) paging.Kind {
     return switch (k) { .rx => .user_code, .ro => .user_rodata, .rw => .user_data };
 }
 
-fn load(process: *Process, image: []const u8, budget: ?usize) !void {
+pub fn prepare(process: *Process, image: []const u8, budget: ?usize) !void {
     try checkStack();
     if (isActive()) return error.ProcessAlreadyActive;
     if (!cpu.irqsMasked()) return error.ProcessIrqUnmasked;
@@ -126,7 +126,7 @@ fn load(process: *Process, image: []const u8, budget: ?usize) !void {
         }
     }
     try checkStack();
-    try virtual.publishProcess(branch);
+    try virtual.sealProcess(branch);
     process.window.initProcess(branch);
     process.files = .{};
     process.entry = plan.entry;
@@ -136,12 +136,18 @@ fn load(process: *Process, image: []const u8, budget: ?usize) !void {
     process.irqs = 0;
 }
 
-fn denied(va: u64) !void {
+fn load(process: *Process, image: []const u8, budget: ?usize) !void {
+    try prepare(process, image, budget);
+    errdefer virtual.discardProcess(&process.branch);
+    try virtual.activateProcess(&process.branch);
+}
+
+pub fn denied(va: u64) !void {
     if (cpu.nano_translate_user_read(va) & 1 == 0 or cpu.nano_translate_user_write(va) & 1 == 0)
         return error.ProcessAccessAllowed;
 }
 
-fn checkMaps(process: *const Process) !void {
+pub fn checkMaps(process: *const Process) !void {
     for (process.branch.mappings[0..process.branch.count]) |mapping| {
         const read = cpu.nano_translate_user_read(mapping.va);
         const write = cpu.nano_translate_user_write(mapping.va);
@@ -163,7 +169,7 @@ fn checkMaps(process: *const Process) !void {
     for (process.branch.frames[0..2]) |pa| try denied(pa);
 }
 
-fn checkRetired(addresses: []const paging.ImageMapping, frames: []const u64, initial: usize) !void {
+pub fn checkRetired(addresses: []const paging.ImageMapping, frames: []const u64, initial: usize) !void {
     if (physical.allocator.free_pages != initial) return error.ProcessPageLeak;
     for (addresses) |mapping| {
         try denied(mapping.va);

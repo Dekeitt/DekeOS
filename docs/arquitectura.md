@@ -85,3 +85,7 @@ Hito 10: normal ReleaseSmall 25.120 B ELF / 40.860 B PT_LOAD sin cambio; 7919 ma
 ## Perfil operativo de shell (hito 11, verificado)
 
 Además de los perfiles mínimo y de pruebas existe `nano-shell.elf`. La shell y demo son programas independientes en EL0; PL011 RX/TX, VFS, mapas y reaper siguen en EL1. El rol shell concede tres operaciones acotadas (stdin, list, exec). Solo el catálogo fijo de imágenes embebidas puede ejecutarse: cambiar shell por demo y volver a crear shell usa un único espacio de usuario activo. No hay fork ni IPC. [Detalle](11-shell.md). [CI #49](https://github.com/Dekeitt/nano-os/actions/runs/52129172128): ReleaseSmall 66.120 B ELF / 83.400 B PT_LOAD, 7908/16100 marcos libres tras arranque y cada reaper, siete marcos por shell y seis por demo. Debug 1.387.328 B / 283.244 B; 7859/16051 marcos libres. El perfil mínimo ReleaseSmall conserva exactamente su tamaño y RAM libre.
+
+
+## Perfil IPC (hito 12, CI pendiente)
+Dos ramas privadas desconectables, reanudación por frame completo/SP_EL0 y planificación round robin de dos contextos. Mensajes acotados, receive bloqueante con despertar por mensaje/cierre y grant fijo de una página (RW/NX para A, RO/NX para B). Reaper fuera de IRQ, revocación del grant al primer retiro. La shell sigue siendo secuencial. [Detalle](12-ipc.md).

@@ -287,36 +287,86 @@ fn unseal(branch: *paging.ProcessBranch) void {
 /// Todas las páginas deben estar copiadas y la rama desconectada.
 /// Sellar los alias de las hojas RX/RO para no tener PA escribibles mientras
 /// el usuario las usa. Si falta una hoja de identidad, revertir todo.
-pub fn publishProcess(branch: *paging.ProcessBranch) !void {
+pub fn sealProcess(branch: *paging.ProcessBranch) !void {
     if (!cpu.irqsMasked()) return error.IrqMustBeMasked;
     var storage: Storage = .{};
-    const slot = userRootSlot(&storage);
-    if (slot.* != 0 or branch.count == 0 or branch.frame_count != branch.count + 2)
+    if (userRootSlot(&storage).* != 0 or branch.count == 0 or branch.frame_count != branch.count + 2)
         return error.InvalidProcessBranch;
     errdefer unseal(branch);
     for (branch.mappings[0..branch.count]) |*mapping| {
         if (mapping.kind != .user_data) {
+            if (mapping.sealed) return error.AlreadySealed;
             if (mapping.kind == .user_code) cpu.nano_sync_instruction_page(mapping.pa);
             try changeIdentity(mapping.pa, .data, .rodata);
             mapping.sealed = true;
             if (cpu.nano_translate_write(mapping.pa) & 1 == 0) return error.IdentityStillWritable;
         }
     }
+}
+
+/// Publicar solo una rama preparada y sellada. Todas las conmutaciones pasan
+/// por una raíz inválida y TLBI completo (sin ASID ni SMP todavía).
+pub fn activateProcess(branch: *const paging.ProcessBranch) !void {
+    if (!cpu.irqsMasked()) return error.IrqMustBeMasked;
+    var storage: Storage = .{};
+    const slot = userRootSlot(&storage);
+    if (slot.* != 0 or branch.count == 0 or branch.frame_count != branch.count + 2)
+        return error.InvalidProcessBranch;
+    for (branch.mappings[0..branch.count]) |mapping| {
+        if (mapping.kind != .user_data and !mapping.sealed) return error.UnsealedProcess;
+    }
     cpu.nano_dsb();
     slot.* = branch.rootEntry();
     cpu.nano_sync_tlb();
 }
 
-/// Retirada transaccional desde EL1, nunca desde el manejador de excepción.
-pub fn detachProcess(branch: *paging.ProcessBranch) !void {
+pub fn publishProcess(branch: *paging.ProcessBranch) !void {
+    try sealProcess(branch);
+    errdefer unseal(branch);
+    try activateProcess(branch);
+}
+
+pub fn deactivateProcess(branch: *const paging.ProcessBranch) !void {
     if (!cpu.irqsMasked()) return error.IrqMustBeMasked;
     var storage: Storage = .{};
     const slot = userRootSlot(&storage);
     if (branch.frame_count == 0 or slot.* != branch.rootEntry()) return error.InvalidProcessBranch;
     slot.* = 0;
     cpu.nano_sync_tlb();
-    unseal(branch);
-    branch.destroy(&storage);
+}
+
+/// Retirada transaccional desde EL1, nunca desde el manejador de excepción.
+pub fn detachProcess(branch: *paging.ProcessBranch) !void {
+    try deactivateProcess(branch);
+    discardProcess(branch);
+}
+
+/// Hoja compartida opcional no poseída por ProcessBranch; la sesión IPC
+/// es dueña del marco y lo revoca antes de liberar. No forma parte de Window.
+pub const shared_va: u64 = paging.process_guard_va - paging.page_size;
+pub fn mapShared(branch: *const paging.ProcessBranch, pa: u64, writable: bool) !void {
+    if (!cpu.irqsMasked()) return error.IrqMustBeMasked;
+    var storage: Storage = .{};
+    if (userRootSlot(&storage).* != 0 or branch.frame_count < 2 or
+        physical.allocator.state(pa) != .allocated or !isWritableIdentityFrame(pa))
+        return error.InvalidSharedFrame;
+    for (branch.frames[0..branch.frame_count]) |frame| {
+        if (pa == frame) return error.SharedOwnedFrame;
+    }
+    const slot = &storage.table(branch.frames[1])[(shared_va >> 12) & 511];
+    if (slot.* != 0) return error.SharedMappingConflict;
+    slot.* = try paging.descriptor(pa, .page, if (writable) .user_data else .user_rodata);
+}
+
+pub fn unmapShared(branch: *const paging.ProcessBranch, pa: u64, writable: bool) !void {
+    if (!cpu.irqsMasked()) return error.IrqMustBeMasked;
+    var storage: Storage = .{};
+    if (userRootSlot(&storage).* != 0 or branch.frame_count < 2) return error.InvalidSharedFrame;
+    const slot = &storage.table(branch.frames[1])[(shared_va >> 12) & 511];
+    if (slot.* != try paging.descriptor(pa, .page, if (writable) .user_data else .user_rodata))
+        return error.InvalidSharedFrame;
+    slot.* = 0;
+    cpu.nano_sync_tlb();
 }
 
 pub fn discardProcess(branch: *paging.ProcessBranch) void {

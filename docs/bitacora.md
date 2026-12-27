@@ -172,3 +172,7 @@ Hito 01 cerrado como verificado para QEMU. No hay prueba en hardware físico.
 - ReleaseSmall: mínimo 25.120 B ELF / 40.860 B PT_LOAD, probe 82.712 / 102.468 B, shell 66.120 / 83.400 B. Debug: mínimo 1.242.720 / 193.876 B, probe 1.491.184 / 335.436 B, shell 1.387.328 / 283.244 B.
 - Shell libre al arrancar/retirar: 7908/16100 marcos ReleaseSmall y 7859/16051 Debug. Activa shell: 7 marcos (5 hojas + 2 tablas); demo: 6 (4 hojas + 2 tablas); ninguna simultaneidad. Cada sesión recupera cinco contextos, dos handles de demo, 0 restantes, status demo 7 y shell 0. La lectura inválida de stdin no consume RX (test nativo); demo denegada para stdin/list/exec (QEMU).
 - Siguiente hito 12: IPC acotado y planificación de espera por evento; decidir cómo coexistir contextos sin romper W^X ni reaper. Sin test humano de terminal o instalación shell-image, ni medidas de latencia/consumo, ni validación en placa física.
+
+
+## 2026-12-27 — Hito 12 IPC
+Implementación experimental de dos contextos EL0 y un grant fijo revocable. Perfil IPC separado para no modificar el uso de shell y kernel mínimo. Mailbox FIFO de dos mensajes por extremo, 64 B, send no bloqueante y receive bloqueante; IRQ devuelve al coordinador. Reaper fuera de excepción. Pruebas Python existentes 32/32 locales; Zig/QEMU pendientes en CI. ADR 0012: TTBR0 común/BBM-TLBI, sin ASID ni SMP, sin espera UART por IRQ ni integración shell multiproceso todavía.

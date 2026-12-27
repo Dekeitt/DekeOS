@@ -5,9 +5,7 @@
  */
 .section .text.user_bridge,"ax",%progbits
 .balign 4
-.global nano_enter_user
-.type nano_enter_user,%function
-nano_enter_user:
+.macro SAVE_BOOT_CONTEXT
     sub sp, sp, #272
     stp x19,x20,[sp,#0]
     stp x21,x22,[sp,#16]
@@ -28,6 +26,11 @@ nano_enter_user:
     // Comprobar el SP_EL1 de la continuación con un valor conocido.
     mov x8,sp
     str x8,[sp,#256]
+.endm
+.global nano_enter_user
+.type nano_enter_user,%function
+nano_enter_user:
+    SAVE_BOOT_CONTEXT
     msr elr_el1,x0
     msr sp_el0,x1
     mov x8,#0x340 // EL0t, D/A/F masked, I=0.
@@ -101,6 +104,29 @@ nano_enter_user:
     isb
     eret
 .size nano_enter_user,.-nano_enter_user
+
+/* Reanudar frame EL0 guardado sin dejar SP_EL1 apuntando a memoria estática.
+ * x0=Frame de kernel, x1=SP_EL0 guardado. Copiar al stack real del puente
+ * y reutilizar el restaurador completo de los vectores.
+ */
+.section .text.user_resume,"ax",%progbits
+.balign 4
+.global nano_resume_user
+.type nano_resume_user,%function
+nano_resume_user:
+    SAVE_BOOT_CONTEXT
+    msr sp_el0,x1
+    sub sp,sp,#816
+    mov x2,sp
+    mov x3,#51
+1:
+    ldp x4,x5,[x0],#16
+    stp x4,x5,[x2],#16
+    subs x3,x3,#1
+    b.ne 1b
+    b nano_restore_exception_frame
+.size nano_resume_user,.-nano_resume_user
+.section .text.user_bridge,"ax",%progbits
 
 /* Solo el despacho de finalización validado puede redirigir aquí con EL1h.
  * ERET ha devuelto SP_EL1 exactamente a la base del marco del puente.
