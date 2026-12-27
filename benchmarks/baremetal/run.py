@@ -10,7 +10,9 @@ def main():
     for _ in range(100000):
         expected=(expected*6364136223846793005+1)&((1<<64)-1)
     cmd=["qemu-system-aarch64","-machine","virt-8.2,gic-version=2","-cpu","cortex-a53","-accel","tcg","-smp","1","-m","32M","-display","none","-monitor","none","-serial","stdio","-kernel",sys.argv[1]]
-    p=subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+    nano=len(sys.argv)>2 and sys.argv[2]=="nano"
+    p=subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+    sent=False
     samples=[]; freq=None; buf=b""; done=False
     try:
         with selectors.DefaultSelector() as sel:
@@ -21,8 +23,11 @@ def main():
                 chunk=p.stdout.read1(4096)
                 if not chunk: break
                 buf+=chunk
+                if nano and not sent and b"nano> " in buf:
+                    p.stdin.write(b"run demo\r"); p.stdin.flush(); sent=True
                 while b"\n" in buf:
                     line,buf=buf.split(b"\n",1)
+                    line=line.strip()
                     if line.startswith(b"NB FREQ "): freq=int(line.split()[2])
                     elif line.startswith(b"NB SAMPLE "):
                         _,_,ticks,result=line.split()
@@ -30,7 +35,7 @@ def main():
                         samples.append(int(ticks))
                     elif line==b"NB DONE": done=True
         if not done or not freq or len(samples)!=11 or min(samples)<=0: raise ValueError("incomplete benchmark")
-        print(json.dumps(dict(system="baremetal-arm64",frequency=freq,warmup=samples[0],samples_ticks=samples[1:],samples_us=[x*1e6/freq for x in samples[1:]],checksum=expected,iterations=100000)))
+        print(json.dumps(dict(system="NanoOS-EL0" if nano else "baremetal-arm64",frequency=freq,warmup=samples[0],samples_ticks=samples[1:],samples_us=[x*1e6/freq for x in samples[1:]],checksum=expected,iterations=100000)))
     finally:
         p.kill(); p.wait()
 

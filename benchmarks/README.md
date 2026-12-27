@@ -26,3 +26,7 @@ CI busca el último informe disponible de un push exitoso anterior en main (hast
 ## Referencia bare metal ARM64 (experimental)
 
 CI compila un ELF independiente con zig cc -O2, sin libc ni NanoOS. QEMU virt-8.2, Cortex-A53, TCG, 32 MiB, un núcleo. Once lotes de 100000 iteraciones de una recurrencia entera de 64 bits, primer lote calentamiento, checksum validado por Python. Se guardan ticks originales y microsegundos del contador arquitectónico, no ciclos de CPU. UART fuera del intervalo medido. El perfil no configura MMU ni scheduler. Pendiente ejecutar la misma carga en EL0 de NanoOS con configuración de caché equivalente; todavía no permite calcular sobrecarga del SO. El informe baremetal.json se conserva separado hasta validar el adaptador.
+
+## EL0 compute experiment
+
+Both executables now link the same work.S recurrence. CI builds an isolated source copy with EL0 physical counter access enabled (CNTKCTL_EL1.EL0PCTEN); normal production boot is untouched. The shell demo is replaced only with -Dcompute-benchmark=true. Reports remain separate: bare metal has MMU off and NanoOS has MMU/caches on and periodic IRQs. This is a compute comparison under different execution environments, not an isolated syscall overhead measurement. No ratio is claimed before validation.
