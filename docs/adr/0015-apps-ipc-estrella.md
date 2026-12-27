@@ -1,6 +1,6 @@
 # ADR 0015 — Sesión gráfica de cuatro procesos con IPC estrella
 
-**Estado:** experimental, CI pendiente.
+**Estado:** experimental, verificado en [CI #69](https://github.com/Dekeitt/nano-os/actions/runs/52136776310).
 
 - Perfil separado `nano-apps.elf`: un compositor y tres ELF originales
   cada uno con rama privada, reutilizar cargador, reaper, GPU, input y VFS.

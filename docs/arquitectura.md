@@ -105,10 +105,19 @@ antes/después, 7824/16016 durante; Debug 1.479.008 B / 329.500 B,
 7847/16039 antes/después, 7763/15955 durante. 78 DMA + 6 proceso = 336 KiB dinámicos.
 28 capturas QMP exactas; kernel mínimo y otros perfiles ReleaseSmall sin cambio.
 
-## Perfil aplicaciones (hito 15, experimental)
+## Perfil aplicaciones (hito 15, verificado)
 Cuatro ELF: compositor, editor, calculadora y explorador aislados. IPC
 estrella con tres pares de mailboxes existentes; mensajes de vista de
 64 B, teclas de 2 B, permisos por rol. Compositor exclusivo de GPU y
 entrada; VFS temporal del editor y explorador con permisos distintos;
 conmutación por frame y preempción por tick, reaper individual.
 [Detalle](15-aplicaciones.md).
+
+[CI #69](https://github.com/Dekeitt/nano-os/actions/runs/52136776310):
+ReleaseSmall 111.216 B ELF / 138.204 B PT_LOAD, Debug 1.554.864 B /
+395.068 B. 25 marcos privados (7 compositor y 6 por cliente), 78 DMA;
+103 páginas (412 KiB) recuperadas. Mailboxes estáticos 984 B.
+ReleaseSmall 7894/16086 páginas libres antes/después, 7791/15983 durante;
+Debug 7830/16022 libres antes/después, 7727/15919 durante.
+80 capturas exactas y cuatro abortos MMIO del cliente calculadora;
+compositor, editor y explorador salen con status 0 y sin handles abiertos.

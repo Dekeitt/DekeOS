@@ -40,7 +40,11 @@ Escritorio original (hito 14, verificado): `zig build desktop` arranca el compos
 
 ![Captura real QEMU del escritorio EL0](docs/capturas/hito-14-qemu.png)
 
-Aún no hay asignaciones de heap multipágina, scheduler EL0 general con creación dinámica, integración IPC en la shell, ABI estable, sincronización general entre hilos, almacenamiento persistente ni ventanas de aplicaciones independientes. La RAM de la VM no representa la RAM mínima necesaria. El tiempo de arranque y la latencia todavía no se han medido.
+Aplicaciones gráficas (hito 15, verificado): `zig build apps` arranca cuatro ELF aislados: compositor, editor de texto, calculadora y explorador del RAM disk. IPC estrella de tres canales privados, permisos por rol, preempción y reaper selectivo. `zig build apps-image` instala el perfil. ReleaseSmall 111.216 B ELF / 138.204 B PT_LOAD, 103 marcos dinámicos (412 KiB) recuperados; 80 capturas QMP exactas; seis perfiles anteriores sin cambio en ReleaseSmall. [Hito 15](docs/15-aplicaciones.md).
+
+![Captura real QEMU: editor, cálculo y fichero](docs/capturas/hito-15-qemu.png)
+
+Aún no hay asignaciones de heap multipágina, scheduler EL0 general con creación dinámica, integración IPC en la shell, ABI estable, sincronización general entre hilos, almacenamiento persistente, creación gráfica dinámica ni ventanas móviles en el perfil apps. La RAM de la VM no representa la RAM mínima necesaria. El tiempo de arranque y la latencia todavía no se han medido.
 
 ## Objetivos de diseño
 
@@ -155,7 +159,7 @@ docs/                         Diseño, decisiones, hitos y bitácora
 - [Hito 12: IPC](docs/12-ipc.md).
 - [Hito 13: gráficos 2D](docs/13-graficos.md).
 - [Hito 14: escritorio EL0](docs/14-ventanas.md).
-- [Hito 15: aplicaciones gráficas independientes](docs/15-aplicaciones.md) (experimental).
+- [Hito 15: aplicaciones gráficas independientes](docs/15-aplicaciones.md).
 - [Decisión ADR-015: IPC estrella](docs/adr/0015-apps-ipc-estrella.md).
 - [Decisión ADR-014: compositor EL0](docs/adr/0014-compositor-el0.md).
 - [Decisión ADR-010: RAM disk acotado](docs/adr/0010-vfs-ram.md).

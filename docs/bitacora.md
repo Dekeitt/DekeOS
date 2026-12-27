@@ -238,3 +238,23 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
 - CI #68: otra comprobación de compilador detecta que variable event
   oculta el método event del modelo. Renombrada key_message, 65 nativas
   siguen verdes; no se integra hasta smoke completo.
+- [CI #69](https://github.com/Dekeitt/nano-os/actions/runs/52136776310)
+  de3dff3672bd5002139ac1e2b86d56fa9a3f8b46: success, 32 Python, 65/65
+  Zig y 88/88 pasos por modo, 26 QEMU arranques (4 apps). 80 capturas
+  exactas en apps (116 incluyendo H13/H14), PNG real 1698 B idéntico
+  ReleaseSmall/Debug. 26 mensajes, 28 bloqueos, 95 reanudaciones, una
+  IRQ preventiva, 14 denegaciones, seis EFAULT por sesión, un fallo
+  real del cliente calculadora ESR 0x9200000f/FAR 0xa000000. 3 procesos
+  restantes sin fallo, salidas 0, cero FD o mensajes pendientes; note.txt
+  guardada en RAM y leída por el explorador.
+- Perfil apps ReleaseSmall 111.216 B ELF / 138.204 B PT_LOAD,
+  7894/16086 libres antes y después, 7791/15983 durante. Debug
+  1.554.864 B / 395.068 B, 7830/16022 antes/después, 7727/15919 durante.
+  25 marcos privados (7+6+6+6) + 78 DMA = 103 (412 KiB) recuperados;
+  router 984 B estático. Seis perfiles anteriores sin cambio ReleaseSmall.
+- 19 transferencias parciales 2075648 B vs 5836800 B, ahorro de región
+  64,44%; cursor 4032 B. No latencia/FPS/consumo medidos, no hardware
+  físico ni paso apps-image probado. Mosaico fijo y texto 5×7: no
+  confundir con el arrastre de ventanas del perfil H14. Entrada por tick.
+- Siguiente: Hito 16 VirtIO Block y FAT sobre imágenes desechables,
+  validar persistencia tras reinicio y política de acceso desde VFS.
