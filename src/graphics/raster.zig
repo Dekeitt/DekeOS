@@ -50,6 +50,23 @@ pub const Surface = struct {
         if (x1 <= x0 or y1 <= y0) return null;
         return .{ .x = @intCast(x0), .y = @intCast(y0), .w = @intCast(x1 - x0), .h = @intCast(y1 - y0) };
     }
+    /// Fila horizontal: bloques alineados de 16 bytes. ReleaseSmall traduce
+    /// @memset de u32 a un bucle por píxel, el camino más caro del relleno.
+    fn span(row: []u32, value: u32) void {
+        const Block = @Vector(4, u32);
+        var i: usize = 0;
+        while (i < row.len and @intFromPtr(&row[i]) % 16 != 0) : (i += 1) row[i] = value;
+        const block: Block = @splat(value);
+        while (row.len - i >= 16) : (i += 16) {
+            const blocks: *[4]Block = @ptrCast(@alignCast(row[i..][0..16]));
+            blocks.* = .{ block, block, block, block };
+        }
+        while (row.len - i >= 4) : (i += 4) {
+            const single: *Block = @ptrCast(@alignCast(row[i..][0..4]));
+            single.* = block;
+        }
+        while (i < row.len) : (i += 1) row[i] = value;
+    }
     pub fn pixel(self: *Surface, p: Point, value: u32) void {
         self.fill(.{ .x = p.x, .y = p.y, .w = 1, .h = 1 }, value);
     }
@@ -57,7 +74,7 @@ pub const Surface = struct {
         const r = self.clip(rect) orelse return;
         for (r.y..r.y + r.h) |y| {
             const start = self.offset(r.x, @intCast(y));
-            @memset(self.pixels[start..][0..r.w], color(value));
+            span(self.pixels[start..][0..r.w], color(value));
         }
         self.mark(r);
     }
@@ -202,4 +219,17 @@ test "copias solapadas en dos ejes y recorte simultáneo" {
     s.copy(.{ .x = -1, .y = 2, .w = 4, .h = 1 }, .{ .x = 0, .y = 0 });
     try t.expectEqualSlices(u32, &.{1,5,6,7}, data[0..4]);
     try t.expectEqual(Region{ .x = 1, .y = 0, .w = 3, .h = 1 }, s.dirty.?);
+}
+test "relleno por bloques: todas las alineaciones y anchos, vecinos intactos" {
+    const t = std.testing;
+    var data: [64]u32 align(16) = undefined;
+    for (0..8) |x| {
+        for (1..50) |w| {
+            @memset(&data, 0xdeadbeef);
+            var s = try Surface.init(&data, 64, 1, 64);
+            s.fill(.{ .x = @intCast(x), .y = 0, .w = @intCast(w), .h = 1 }, 0xff123456);
+            for (data, 0..) |p, i|
+                try t.expectEqual(@as(u32, if (i >= x and i < x + w) 0x123456 else 0xdeadbeef), p);
+        }
+    }
 }

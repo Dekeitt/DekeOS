@@ -1,5 +1,5 @@
 //! Perfil de almacenamiento: un ELF en EL0, I/O de disco fuera de excepción.
-//! Reutiliza ABI VFS (syscalls 3..6) con backend FAT16; UART bloqueante por tick.
+//! Reutiliza ABI VFS (syscalls 3..6) con backend FAT16; UART bloqueante por IRQ de RX.
 const std = @import("std");
 const options = @import("boot_options");
 const block = @import("../drivers/virtio_block.zig");
@@ -56,13 +56,12 @@ fn input(address: u64, cap: u64) i64 {
     if (cap == 0) return 0;
     const dest = bounce[0..@intCast(cap)];
     p.window.validateToUser(address,dest.len) catch return -14;
-    cpu.nano_enable_irq();
-    var n: usize = 0;
-    while (n == 0) {
-        n = uart.readAvailable(dest);
-        if (n == 0) cpu.nano_wait_irq();
+    var n = uart.readAvailable(dest);
+    while (n == 0) : (n = uart.readAvailable(dest)) {
+        uart.waitReadable(); // despierta con el byte, no con el siguiente tick
+        cpu.nano_enable_irq(); // atender el reloj si fue quien despertó
+        cpu.nano_mask_all();
     }
-    cpu.nano_mask_all();
     p.window.copyToUser(address,dest[0..n],dest.len) catch unreachable;
     return @intCast(n);
 }

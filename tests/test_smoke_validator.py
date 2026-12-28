@@ -9,6 +9,8 @@ NANO_BOOT_OK
 VECTORS: VBAR=0x0000000040100800
 EXC: BRK slot=4 ESR=0x00000000f2004e41 ELR=0x0000000040101400 FAR=0x0000000000000000 SPSR=0x00000000000003c5
 NANO_EXCEPTION_OK
+MEM: probe cases=10032
+NANO_MEM_OK
 DTB: size=104857 ram_regions=1 reserved_regions=0
 BOOTMEM: reclaim=0 pages=0
 PMM: total=8192 reserved=270 free=7922 bitmap=2048 capacity=4096
@@ -163,7 +165,7 @@ class TestValidator(unittest.TestCase):
 
     def test_normal(self):
         normal = b"\n".join(line for line in VALID.splitlines() if not line.startswith((
-            b"EXC: ", b"NANO_EXCEPTION_OK", b"PMM: probe_pages=", b"NANO_PMM_OK",
+            b"EXC: ", b"NANO_EXCEPTION_OK", b"MEM: probe", b"NANO_MEM_OK", b"PMM: probe_pages=", b"NANO_PMM_OK",
             b"BOOTMEM: mappings verified", b"BOOTMEM: scrub verified", b"MMU: alias=", b"MMU: rodata=", b"NANO_MMU_OK", b"HEAP: packed=", b"NANO_HEAP_OK", b"SCHED: stack_a=", b"SCHED: switches=", b"NANO_SCHED_OK", b"USER: ", b"USER stdout:", b"SYSCALL: ", b"NANO_USER_READY", b"NANO_USER_OK", b"NANO_SYSCALL_OK", b"PROC: ", b"ELF stdout:", b"ELF cross:", b"NANO_PROCESS_OK", b"VFS:", b"VFS user:", b"NANO_VFS_OK", b"TIMER: IRQ count=", b"NANO_TIMER_OK",
         ))) + b"\nNANO_IDLE_READY\n"
         normal = normal.replace(b"tables=8 pages=260 blocks=15 scratch=1 free=7913",

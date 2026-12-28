@@ -22,7 +22,7 @@ _start:
 1:
     cmp x1, x2
     b.hs 2f
-    str xzr, [x1], #8
+    stp xzr, xzr, [x1], #16        // ambos extremos alineados a 16
     b 1b
 2:
     mrs x0, CurrentEL

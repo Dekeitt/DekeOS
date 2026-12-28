@@ -6,6 +6,7 @@ const gic = @import("drivers/gicv2.zig");
 const physical = @import("memory/physical.zig");
 const virtual = @import("memory/virtual.zig");
 const heap = @import("memory/kernel_heap.zig");
+const bytes_probe = @import("memory/bytes_probe.zig");
 const options = @import("boot_options");
 const timer = @import("drivers/generic_timer.zig");
 const scheduler = @import("scheduler/kernel.zig");
@@ -41,6 +42,7 @@ export fn kernel_main(exception_level: u64) callconv(.c) noreturn {
     if (options.probes) {
         if (!exceptions.probe()) bootError("BRK/context/ERET probe");
         uart.write("NANO_EXCEPTION_OK\n");
+        bytes_probe.run() catch |err| bootError(@errorName(err));
     }
 
     physical.init() catch |err| bootError(@errorName(err));
@@ -54,6 +56,7 @@ export fn kernel_main(exception_level: u64) callconv(.c) noreturn {
 
     const frequency = timer.prepare() orelse bootError("invalid CNTFRQ");
     gic.init();
+    if (options.shell or options.storage) gic.enableConsoleWake(uart.intid);
     uart.write("GICv2: timer INTID=");
     uart.writeDecimal(gic.timer_intid);
     uart.write("\nTIMER: frequency=");

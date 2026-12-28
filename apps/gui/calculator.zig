@@ -1,13 +1,17 @@
 const client = @import("client.zig");
 const protocol = @import("protocol.zig");
 const calc = @import("calc_model.zig");
+const options = @import("gui_options");
 const App = struct {
     state: calc.Calc = .{},
     pub fn init(s: *App, v: *protocol.View) void {
-        // Forzar al menos una IRQ preventiva real al inicio; no se repite.
         if (client.nano_call(3, 0, 0, 0) != -13) client.exit(5);
-        const tick = client.nano_call(0, 1, 0, 0);
-        while (client.nano_call(0, 1, 0, 0) == tick) {}
+        if (options.preempt_probe) {
+            // Forzar al menos una IRQ preventiva real al inicio; no se repite.
+            // Autoprueba: retrasa el primer frame hasta 100 ms de CPU activa.
+            const tick = client.nano_call(0, 1, 0, 0);
+            while (client.nano_call(0, 1, 0, 0) == tick) {}
+        }
         s.state.view(v);
     }
     pub fn key(s: *App, code: u16, v: *protocol.View) void {

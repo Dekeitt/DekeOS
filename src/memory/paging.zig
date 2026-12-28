@@ -18,7 +18,7 @@ pub const Kind = enum {
     user_rodata,
     user_data,
 
-    fn attributes(self: Kind) u64 {
+    fn compute(self: Kind) u64 {
         const af: u64 = 1 << 10;
         const uxn: u64 = 1 << 54;
         const pxn: u64 = 1 << 53;
@@ -35,6 +35,18 @@ pub const Kind = enum {
             .user_rodata => normal | ro | user | pxn | uxn | ng,
             .user_data => normal | user | pxn | uxn | ng, // AP=01, RW/NX
         };
+    }
+
+    // Tabla calculada en compilación: descriptor() está en la ruta de cada SVC.
+    const table = blk: {
+        const kinds = @typeInfo(Kind).@"enum".fields;
+        var values: [kinds.len]u64 = undefined;
+        for (kinds) |field| values[field.value] = @as(Kind, @enumFromInt(field.value)).compute();
+        break :blk values;
+    };
+
+    fn attributes(self: Kind) u64 {
+        return table[@intFromEnum(self)];
     }
 };
 

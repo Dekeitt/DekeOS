@@ -80,6 +80,15 @@ fn fatal(frame: *const Frame, reason: []const u8) noreturn {
     while (true) cpu.nano_wait_event();
 }
 
+/// La consola solo despierta WFI con la fuente ya enmascarada al salir. Un GIC
+/// que aún no haya muestreado la bajada de nivel puede entregar una IRQ tardía:
+/// basta con cerrarla.
+fn consoleWake(id: u32, token: u32) bool {
+    if (!(options.shell or options.storage) or id != uart.intid) return false;
+    gic.end(token);
+    return true;
+}
+
 /// Llamada desde ensamblador con IRQ enmascaradas; no permitir reentrada.
 export fn nano_handle_exception(frame: *Frame) callconv(.c) *Frame {
     switch (frame.slot) {
@@ -137,6 +146,7 @@ export fn nano_handle_exception(frame: *Frame) callconv(.c) *Frame {
                 const token = gic.acknowledge();
                 const id = gic.interruptId(token);
                 if (gic.isSpecial(id)) return frame;
+                if (consoleWake(id, token)) return frame;
                 if ((options.block_irq and block_irq.onInterrupt(id)) or (options.gpu_irq and gpu_irq.onInterrupt(id))) {
                     gic.end(token);
                     return frame;
@@ -170,6 +180,7 @@ export fn nano_handle_exception(frame: *Frame) callconv(.c) *Frame {
             const token = gic.acknowledge();
             const id = gic.interruptId(token);
             if (gic.isSpecial(id)) return frame;
+            if (consoleWake(id, token)) return frame;
             if ((options.block_irq and block_irq.onInterrupt(id)) or (options.gpu_irq and gpu_irq.onInterrupt(id))) {
                 gic.end(token);
                 return frame;
