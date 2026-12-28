@@ -461,3 +461,32 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
   [Resultados y límites](22-gpu-wait.md). Integrar B por defecto; no
   hardware real ni garantías de latencia/consumo. Propuesta H23: auditar
   recuperación segura del DTB, hasta 255 páginas posibles, no medidas.
+
+## H23 — Recuperar memoria de arranque (28-12-2026)
+
+- Se distingue guarda y kernel de reservas reales del DTB; el PMM
+  reutiliza sus dos bitmaps (sin estado nuevo ni API de desreserva).
+  Se valida todo antes de limpiar páginas libres; no consultar DTB
+  tras physical.init. No initrd, firmware extra ni cambio del ELF/ABI.
+- [CI #138](https://github.com/Dekeitt/nano-os/actions/runs/52309748318):
+  success, 47 Python, 83 Zig, 124/124 pasos por modo y regresiones H01–H22.
+  Cuatro probes verifican saneado previo, agotamiento, reuso y hojas
+  EL1 RW/NX, EL0 denegado y guarda sin traducción; casos Zig de reservas
+  parciales, adyacentes, mapa lleno, conflicto, initrd y desbordamiento.
+- A/B H23 20 sesiones/180 capturas exactas, FAT16 completo idéntico
+  tras escritura, 7 lecturas/1 write/1 flush cada una, 104 marcos
+  dinámicos recuperados. Ganancia neta idéntica en los 10 pares:
+  255 páginas/1020 KiB; 7 tablas MMU sin aumento, 39/112 páginas
+  estáticas Small/Debug sin aumento. Raíz B 0x40001000.
+- 8 MiB Small persistente 1746→2001 libres restauradas, 1642→1897
+  durante sesión. Memoria no libre en sesión 1624→604 KiB.
+  Normal mínimo 25120/41376 B ELF/PT_LOAD; persistente Small
+  127600/151868 B, Debug 1673888/456092 B.
+- Medianas A/B saneado Small 0,008→7,375 ms, Debug 0,015→0,484 ms;
+  map Small 1,985→2,027 ms, Debug 7,420→7,737 ms; host primer frame
+  Small 144,612→151,866 ms, Debug 163,556→165,783 ms. Coste una vez,
+  aceptar B por ahorro de RAM, no afirmar boot más rápido. Sin hardware
+  físico ni medición de energía. [Informe y datos](23-boot-memory.md).
+- H24 propuesto: auditar la diferencia Small/Debug de saneado y probar
+  escrituras por palabra, después consulta de bloque MMU sobre bitmap
+  sin estado duplicado. Medir ambas mejoras independientemente.

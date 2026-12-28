@@ -6,7 +6,7 @@ Inspirado en la filosofía educativa de Nand2Tetris y la sencillez de KolibriOS,
 
 ## Estado
 
-**Hitos 01–22 verificados.** El estado actual está respaldado por [CI #130](https://github.com/Dekeitt/nano-os/actions/runs/52300076698). En la fase inicial, [CI #58](https://github.com/Dekeitt/nano-os/actions/runs/52132369069) pasa 32 pruebas Python, 52 Zig, 56/56 pasos en ambos modos y dieciocho arranques QEMU. Kernel AArch64 Zig 0.15.2: PMM, MMU EL1, cachés, protección, heap, reloj con IRQ, multitarea preventiva EL1, EL0, SVC, ELF64 estático y VFS temporal. Los cuatro probes conservan hitos anteriores y ejecutan el ELF seis veces: dos exit 23, cuatro abortos, ocho rollback de reservas, dos ELF rechazados, recuperación de ocho marcos por ejecución y ocho descriptores cerrados en total; quedan cuatro archivos en RAM y cero handles. Consulta [Actions](../../actions) y [bitácora](docs/bitacora.md).
+**Hitos 01–23 verificados.** El estado actual está respaldado por [CI #138](https://github.com/Dekeitt/nano-os/actions/runs/52309748318). En la fase inicial, [CI #58](https://github.com/Dekeitt/nano-os/actions/runs/52132369069) pasa 32 pruebas Python, 52 Zig, 56/56 pasos en ambos modos y dieciocho arranques QEMU. Kernel AArch64 Zig 0.15.2: PMM, MMU EL1, cachés, protección, heap, reloj con IRQ, multitarea preventiva EL1, EL0, SVC, ELF64 estático y VFS temporal. Los cuatro probes conservan hitos anteriores y ejecutan el ELF seis veces: dos exit 23, cuatro abortos, ocho rollback de reservas, dos ELF rechazados, recuperación de ocho marcos por ejecución y ocho descriptores cerrados en total; quedan cuatro archivos en RAM y cero handles. Consulta [Actions](../../actions) y [bitácora](docs/bitacora.md).
 
 | Medición (ReleaseSmall) | Hito 01 | Hito 02 | Hito 03 | Hito 04 normal | Hito 05 normal | Hito 06 normal | Hito 07 normal (CI #32) | Hito 08 normal (CI #36) | Hito 09 normal (CI #41) | Hito 10 normal (CI #45) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -14,7 +14,7 @@ Inspirado en la filosofía educativa de Nand2Tetris y la sencillez de KolibriOS,
 | Suma memoria PT_LOAD, incluida pila | 16.897 B | 23.587 B | 36.164 B | 38.832 B | 39.024 B | 40.416 B | 40.692 B | 40.692 B | 40.860 B | 40.860 B |
 | RAM configurada en la VM | 32 MiB | 32 MiB | 32/64 MiB | 32/64 MiB en pruebas; 32 MiB normal | 32/64 MiB en pruebas; 32 MiB normal | 32/64 MiB en pruebas; 32 MiB normal | 32/64 MiB en pruebas; 32 MiB normal | 32/64 MiB en pruebas; 32 MiB normal | 32/64 MiB en pruebas; 32 MiB normal | 32/64 MiB en pruebas; 32 MiB normal |
 
-El arranque normal usa seis páginas PMM de tablas (24 KiB); el ELF de pruebas usa ocho (32 KiB) y un marco de prueba adicional (4 KiB). El DTB de 1 MiB continúa reservado pero sin traducción. Los bitmaps ocupan 4096 bytes estáticos de BSS. La tabla de vectores ocupa 2048 bytes y cada excepción reserva un frame de 816 bytes. El temporizador funciona a 10 Hz nominales.
+El arranque normal usa seis páginas PMM de tablas (24 KiB); el ELF de pruebas usa ocho (32 KiB) y un marco de prueba adicional (4 KiB). Hasta H22, el DTB de 1 MiB permanecía reservado sin traducción; H23 conserva solo la guarda y reservas reales y recupera 255 páginas en QEMU directo. Los bitmaps ocupan 4096 bytes estáticos de BSS. La tabla de vectores ocupa 2048 bytes y cada excepción reserva un frame de 816 bytes. El temporizador funciona a 10 Hz nominales.
 
 El heap reserva páginas de forma perezosa: 0 marcos iniciales, cabecera de 80 B por página usada, granularidad de 16 B y máximo de 4016 B por objeto con alineación de 16 B. Se verifican seis arranques y recuperación exacta de memoria. El ELF normal todavía no tiene clientes del heap; las autopruebas viven en el ELF separado.
 
@@ -64,7 +64,7 @@ Espera de disco (H21, verificado): IRQ + WFI con plazo físico de 3 s, `-Dblock-
 
 Espera de GPU (H22, verificado): IRQ + WFI con plazo físico de 3 s, `-Dgpu-irq=false` conserva el sondeo. En CI #129, 24.323.114→1.113 consultas y 146,40→51,50 ms de tiempo invitado acumulado; P95 1810→176 µs, mediana 55→74 µs, 104 páginas dinámicas intactas. [Resultados, coste y límites](docs/22-gpu-wait.md), [CI #129](https://github.com/Dekeitt/nano-os/actions/runs/52254179756) y [CI #130](https://github.com/Dekeitt/nano-os/actions/runs/52300076698).
 
-Recuperación de memoria de arranque (H23, rama en verificación): `-Dreclaim-boot=false` conserva el comportamiento anterior. Se mantiene una guarda y todas las reservas del firmware; [diseño y pruebas](docs/23-boot-memory.md).
+Recuperación de memoria de arranque (H23, verificado): **1020 KiB netos** recuperados en todos los A/B Small 8/32/64 MiB y Debug 32/64 MiB. En 8 MiB persistente, páginas libres durante sesión 1642→1897, 104 dinámicas intactas. Sin crecimiento de páginas estáticas ni tablas. Saneado Small mediana 7,375 ms, Debug 0,484 ms; primer frame host Small 144,612→151,866 ms. `-Dreclaim-boot=false` conserva reserva completa. [Diseño, CI y muestras](docs/23-boot-memory.md).
 
 ## Objetivos de diseño
 
@@ -197,6 +197,7 @@ docs/                         Diseño, decisiones, hitos y bitácora
 - [Hito 21: espera IRQ del disco](docs/21-block-irq.md).
 - [Decisión ADR-022: espera IRQ y plazo físico](docs/adr/0022-block-irq.md).
 - [Hito 22: espera GPU y plazo físico](docs/22-gpu-wait.md).
+- [Hito 23: recuperar memoria de arranque](docs/23-boot-memory.md).
 - [Decisión ADR-023: plazo GPU y backend IRQ](docs/adr/0023-gpu-wait.md).
 - [Hoja de ruta](docs/roadmap.md).
 - [Decisión ADR-001: AArch64, Zig y QEMU](docs/adr/0001-aarch64-zig-qemu.md).

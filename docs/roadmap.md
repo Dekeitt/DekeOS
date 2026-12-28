@@ -27,8 +27,9 @@ Los 16 hitos iniciales están verificados en QEMU, todavía como perfiles
 de experimentación separados. No equivalen a un sistema completo de
 uso general. Integrados almacenamiento, entrada IRQ, daño GPU preciso, reposo
 tickless y espera IRQ de disco/GPU, la siguiente prioridad propuesta
-es recuperar espacio de arranque que no sea necesario tras consumir
-el DTB, sin liberar reservas reales ni debilitar aislamiento.
+es acelerar el saneado de RAM de arranque y el recorrido de mapeo
+MMU, tras recuperar 1020 KiB netos en H23, sin liberar reservas reales
+ni debilitar aislamiento.
 La placa física queda por acordar.
 
 | Subhito | Criterio | Estado |
@@ -40,7 +41,8 @@ La placa física queda por acordar.
 | 20 Reposo eficiente | Comparar reposo periódico/tickless, despertar IRQ sin pérdidas, plazos y reloj coherentes, sin ampliar RAM dinámica | Verificado en [CI #110](https://github.com/Dekeitt/nano-os/actions/runs/52248334589), 8/32/64 MiB Small y 32/64 MiB Debug |
 | 21 Espera de disco | IRQ de VirtIO Block, deadline y WFI, comparar sondeos/CPU y conservar integridad/FLUSH | Verificado en [CI #120](https://github.com/Dekeitt/nano-os/actions/runs/52252138072), 8/32/64 MiB Small y 32/64 MiB Debug |
 | 22 Espera de GPU | Sondeo/IRQ con plazo, preservar píxeles, fences, protección DMA y huella dinámica | Verificado en [CI #129](https://github.com/Dekeitt/nano-os/actions/runs/52254179756) y [CI #130](https://github.com/Dekeitt/nano-os/actions/runs/52300076698), 8/32/64 MiB Small y 32/64 MiB Debug |
-| 23 Memoria de arranque | Auditar vida del DTB, recuperar hueco reclamable, preservar reservas reales, guardas y W^X, medir ganancia neta | Implementado en rama H23, pendiente de CI ([issue #23](https://github.com/Dekeitt/nano-os/issues/23)) |
+| 23 Memoria de arranque | Auditar vida del DTB, recuperar hueco reclamable, preservar reservas reales, guardas y W^X, medir ganancia neta | Verificado en [CI #138](https://github.com/Dekeitt/nano-os/actions/runs/52309748318): 255 páginas netas, 20 sesiones A/B |
+| 24 Arranque rápido | Medir saneado por palabra y consultas de mapa por bitmap, conservar huella y permisos | [Propuesto](https://github.com/Dekeitt/nano-os/issues/24) |
 
 ## Portabilidad
 
