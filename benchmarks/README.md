@@ -111,3 +111,5 @@ Run `python3 benchmarks/history.py --output history` for offline index.html and 
 RTOS v2: the first v1 campaign (52310920513) compiled but FreeRTOS raised a runtime assertion; the implicit shell masked the error after tee. The failure artifact contains only a partial marker, not measurements. v2 uses explicit bash pipefail, complete assertion diagnostics, early FreeRTOS/ThreadX smoke and separate idle/CPU-saturation profiles, with a verified low-priority worker. No v1 latency numbers should be used.
 
 IPC direct-send test run 52311958147 passed Zig mailbox tests and validated guest runs. Control/candidate p95 56.528/52.592 us (8 B), 64.752/62.352 us (64 B); median paired time ratios 1.004556 and 1.004982. Keep candidate isolated pending repeated tail evidence.
+
+Early v2 smoke diagnosed the FreeRTOS assertion precisely against the pinned upstream port.c:415 (DAIF.I must be set at Tick_Handler entry). The adapter now explicitly restores CPU IRQ masking after the FromISR semaphore API and before Tick_Handler; all upstream assertions remain enabled. The RTOS measurements are still pending until a complete successful run.

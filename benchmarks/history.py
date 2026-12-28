@@ -165,7 +165,7 @@ def main():
     p.add_argument("--limit",type=int,default=3)
     a=p.parse_args()
     archives=[archive(f) for f in sorted(a.archives.glob("*.json"))]
-    if not archives or len({r["run"] for r in archives})!=len(archives): raise ValueError("empty or duplicate archive")
+    if not archives or len({(r["run"],r["artifact"]) for r in archives})!=len(archives): raise ValueError("empty or duplicate archive artifact")
     statuses,records,unavailable=collect(a.repo,a.branch,a.limit) if a.live else ([],[],[])
     data=dict(schema=1,branch=a.branch,archives=archives,live=records,statuses=statuses,unavailable=unavailable)
     a.output.mkdir(parents=True,exist_ok=True)

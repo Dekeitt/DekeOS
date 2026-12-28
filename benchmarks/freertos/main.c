@@ -75,6 +75,10 @@ void vApplicationIRQHandler(uint32_t token) {
     if(id==30) {
 #ifdef NB_RTOS_LATENCY
         nb_irq_event();
+        /* The port's FromISR helper temporarily unmasks CPU IRQs while
+           restoring the GIC priority mask. Tick_Handler requires DAIF.I=1
+           at entry (port.c:415); restore the exception-entry invariant. */
+        __asm__ volatile("msr daifset,#2; isb":::"memory");
 #endif
         FreeRTOS_Tick_Handler();
     }
