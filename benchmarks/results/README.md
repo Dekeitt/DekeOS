@@ -35,3 +35,7 @@ Second [CI 52252364331](https://github.com/Dekeitt/nano-os/actions/runs/52252364
 ## First verified independent x86_64 reference
 
 [CI 52300656778](https://github.com/Dekeitt/nano-os/actions/runs/52300656778) passed 6 protocol tests and 5 independent boots per clock model (50 measured samples each). TCG icount median/p95 400015/400015 virtual TSC ticks; TCG wall median/p95 247819/405548 ticks. [Artifact 18052586230](https://github.com/Dekeitt/nano-os/actions/runs/52300656778/artifacts/18052586230). These clock models are not interchangeable, nor comparable to ARM64 timings.
+
+## First verified BareMetal OS x86_64 paired campaign
+
+[CI 52301349310](https://github.com/Dekeitt/nano-os/actions/runs/52301349310) passed; Pure64 and kernel exact revisions fixed. Original shared payload entered from the running BareMetal kernel, and an independent Multiboot reference on the same q35/Westmere/256 MiB runner. Six paired rounds per clock mode, all checksums valid. Median paired time ratio BareMetal OS/bare 1.000000 (TCG icount), 1.001532 (TCG wall). Kernel binary 20480 B, loader 4096 B. [Artifact 18050249910](https://github.com/Dekeitt/nano-os/actions/runs/52301349310/artifacts/18050249910). Privileged compute, masked IRQ, different machine initialization and page tables; no direct comparison to NanoOS ARM64.
