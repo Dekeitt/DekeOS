@@ -11,7 +11,7 @@ pub fn build(b: *std.Build) void {
 
     const gpu_optimized = b.option(bool, "gpu-optimized", "Daño gráfico preciso en escritorio persistente") orelse true;
     const gpu_benchmark = b.option(bool, "gpu-benchmark", "Instrumentar raster y transferencias GPU") orelse false;
-    const gpu_irq = b.option(bool, "gpu-irq", "Espera experimental GPU por IRQ") orelse false;
+    const gpu_irq = b.option(bool, "gpu-irq", "Espera GPU por IRQ con plazo en escritorio persistente") orelse true;
     const gpu_wait_benchmark = b.option(bool, "gpu-wait-benchmark", "Instrumentar espera de cada comando GPU") orelse false;
     const gpu_timeout_probe = b.option(bool, "gpu-timeout-probe", "Probe GPU: publicar transferencia sin notificar") orelse false;
     if (gpu_timeout_probe and !gpu_irq) @panic("gpu-timeout-probe requires gpu-irq");
