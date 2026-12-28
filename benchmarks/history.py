@@ -10,11 +10,14 @@ import subprocess
 import tempfile
 
 WORKFLOWS={
-    "nanobench-compute.yml":("nanobench-compute","compute-regression.json","NanoOS-compute-trends-v1"),
-    "nanobench-kernel.yml":("nanobench-kernel","kernel-campaign.json","NanoOS-kernel-campaign-v1"),
+    "nanobench-compute.yml":("nanobench-compute",(("compute-regression.json","NanoOS-compute-trends-v1"),)),
+    "nanobench-kernel.yml":("nanobench-kernel",(("kernel-campaign.json","NanoOS-kernel-campaign-v1"),)),
     "nanobench-freertos.yml":None,"nanobench-zephyr.yml":None,"nanobench-threadx.yml":None,
     "nanobench-x86.yml":None,"nanobench-baremetal-os.yml":None,"nanobench-ipc-ab.yml":None,
-    "nanobench-ia32.yml":None,"nanobench-menuet64.yml":None,"nanobench-rtos-latency.yml":None,
+    "nanobench-ia32.yml":("nanobench-ia32", (("ia32-trends/icount.json","NanoBench-IA32-icount-v1"),("ia32-trends/wall.json","NanoBench-IA32-wall-v1"))),
+    "nanobench-menuet64.yml":None,
+    "nanobench-rtos-latency.yml":("nanobench-rtos-latency", (("rtos-latency-trend-idle.json","NanoBench-RTOS-latency-idle-v2"),("rtos-latency-trend-cpu.json","NanoBench-RTOS-latency-cpu-v2"))),
+    "nanobench-ipc-phase.yml":None,
 }
 REPO_PATTERN=re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 SHA_PATTERN=re.compile(r"[0-9a-f]{40}")
@@ -55,6 +58,11 @@ def archive(path):
     for size,variants in d.get("ipc_ab",{}).items():
         for variant,stats in variants.items():
             for key in ("median","p95"): add(f"IPC {size} {variant} {key}",stats[key],"us")
+    for profile,systems in d.get("rtos_latency",{}).items():
+        for system,measures in systems.items():
+            for name,stats in measures.items():
+                if name=="periods_above_150ms": add(f"{profile}/{system}/{name}",stats,"events"); continue
+                for stat in ("median","p95","p99","max"): add(f"{profile}/{system}/{name}/{stat}",stats[stat],"us")
     for key in ("kernel_bytes","loader_bytes"):
         if key in d: add(key,d[key],"bytes")
     if not metrics: raise ValueError(f"unrecognized archive {path.name}")
@@ -91,7 +99,7 @@ def collect(repo,branch,limit):
             identity(run["id"],run["head_sha"])
             statuses.append(dict(workflow=wf,run=run["id"],sha=run["head_sha"],created=run["created_at"],status=run["status"],conclusion=run["conclusion"]))
             if not config or run["conclusion"]!="success" or successful>=limit: continue
-            artifact,filename,system=config
+            artifact,files=config
             artifacts=json.loads(gh("api",f"repos/{repo}/actions/runs/{run['id']}/artifacts"))["artifacts"]
             choices=[a for a in artifacts if a["name"]==artifact and not a["expired"]]
             if len(choices)!=1:
@@ -103,13 +111,27 @@ def collect(repo,branch,limit):
                 continue
             with tempfile.TemporaryDirectory() as tmp:
                 gh("run","download",str(run["id"]),"--repo",repo,"--name",artifact,"--dir",tmp)
-                p=Path(tmp)/filename
-                if not p.is_file() or p.is_symlink() or p.stat().st_size>10_000_000:
-                    unavailable.append(dict(run=run["id"],workflow=wf,reason="report missing or oversized"))
-                    continue
-                records.append(live_report(json.loads(p.read_text()),run,system))
-                successful+=1
+                found=False
+                for filename,system in files:
+                    p=Path(tmp)/filename
+                    if not p.is_file() or p.is_symlink() or p.stat().st_size>10_000_000:
+                        unavailable.append(dict(run=run["id"],workflow=wf,reason=filename+": report missing or oversized"))
+                        continue
+                    records.append(live_report(json.loads(p.read_text()),run,system))
+                    found=True
+                if found: successful+=1
     return statuses,records,unavailable
+
+def coverage(records):
+    """Count distinct verified report SHAs with identical system, platform and metric signature.
+    This is availability, not approval of any commit or a calibrated policy."""
+    groups={}
+    for r in records:
+        signature=tuple(sorted((m["metric"],m["unit"]) for m in r["metrics"]))
+        key=(r["system"],r["platform"],signature)
+        groups.setdefault(key,set()).add(r["sha"])
+    return [dict(system=s,platform=p,metrics=len(m),commits=len(shas),missing=max(0,10-len(shas)),
+                 eligible_for_review=len(shas)>=10) for (s,p,m),shas in sorted(groups.items())]
 
 def render(data,repo):
     if not REPO_PATTERN.fullmatch(repo): raise ValueError("invalid repository")
@@ -147,6 +169,8 @@ def render(data,repo):
             pieces.append(f'<h3>{esc(name)} <small>({esc(unit)})</small></h3>'+table(["UTC","Commit","Run","Median","p95"],rows))
         pieces.append("</details>")
     if not groups: pieces.append("<p>Live CI history was not available at generation time.</p>")
+    pieces.append("<h2>Calibration data availability</h2><p>Exact platform and metric signature, distinct commits only. Ten reports make a group eligible for review, not an approved baseline.</p>")
+    pieces.append(table(["System","Exact platform","Metrics","Distinct commits","Missing to 10"],[cell(r["system"])+cell(r["platform"])+cell(r["metrics"])+cell(r["commits"])+cell(r["missing"]) for r in coverage(data["live"])]))
     pieces.append("<h2>CI coverage and status</h2>")
     pieces.append(table(["Workflow","Commit","Run","UTC","Status"],
         [cell(r["workflow"])+f'<td>{commit(r["sha"])}</td><td>{link(r["run"])}</td>'+cell(r["created"])+cell(r["conclusion"] or r["status"])
@@ -167,7 +191,7 @@ def main():
     archives=[archive(f) for f in sorted(a.archives.glob("*.json"))]
     if not archives or len({(r["run"],r["artifact"]) for r in archives})!=len(archives): raise ValueError("empty or duplicate archive artifact")
     statuses,records,unavailable=collect(a.repo,a.branch,a.limit) if a.live else ([],[],[])
-    data=dict(schema=1,branch=a.branch,archives=archives,live=records,statuses=statuses,unavailable=unavailable)
+    data=dict(schema=1,branch=a.branch,archives=archives,live=records,statuses=statuses,unavailable=unavailable,calibration_coverage=coverage(records))
     a.output.mkdir(parents=True,exist_ok=True)
     (a.output/"history.json").write_text(json.dumps(data,indent=2,allow_nan=False)+"\n")
     (a.output/"index.html").write_text(render(data,a.repo))

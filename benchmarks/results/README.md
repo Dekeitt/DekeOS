@@ -49,3 +49,7 @@ Second [IPC A/B CI 52302680232](https://github.com/Dekeitt/nano-os/actions/runs/
 ## IA-32 and KolibriOS
 
 [CI 52309652780](https://github.com/Dekeitt/nano-os/actions/runs/52309652780) passed, including verified SHA256 of official 0.7.7.0-9286-g3bab28f5 image and native CPL3 proof. Four paired rounds per clock: Kolibri/bare median time ratio 1.000000 (TCG icount), 1.116712 (TCG wall). [Artifact 18055872370](https://github.com/Dekeitt/nano-os/actions/runs/52309652780/artifacts/18055872370). Menuet64 app and parser [CI 52310058062](https://github.com/Dekeitt/nano-os/actions/runs/52310058062) passed; no OS guest execution. Original app [artifact 18056081818](https://github.com/Dekeitt/nano-os/actions/runs/52310058062/artifacts/18056081818).
+
+## First verified RTOS timer and semaphore latency campaign
+
+[CI 52312988710](https://github.com/Dekeitt/nano-os/actions/runs/52312988710) passed all steps, with 36 validated serial logs (three OS × two profiles × six independent boots). The archived summary was independently regenerated from those logs and reconciled with the raw reports. [Artifact 18059035048](https://github.com/Dekeitt/nano-os/actions/runs/52312988710/artifacts/18059035048). TCG observations only; timer-service-to-thread windows are not identical vector-entry latency, configurations differ, and semaphore RTT is not NanoOS isolated IPC. Under CPU load p95 service-to-thread: FreeRTOS 84.368 us, ThreadX 44.480 us, Zephyr 37.280 us. Maximum absolute timer period errors: 3307.984, 1347.760, 736.912 us respectively.

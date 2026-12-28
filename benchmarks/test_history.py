@@ -2,7 +2,7 @@ import unittest
 from pathlib import Path
 import tempfile
 import json
-from history import archive,live_report,render
+from history import archive,live_report,render,coverage
 
 class History(unittest.TestCase):
     def test_archives(self):
@@ -14,6 +14,13 @@ class History(unittest.TestCase):
         self.assertEqual(live_report(d,run,"test")["metrics"][0]["median"],2)
         d["commit"]="b"*40
         with self.assertRaises(ValueError): live_report(d,run,"test")
+    def test_coverage(self):
+        base=dict(system="s",platform="p",metrics=[dict(metric="m",unit="us")])
+        rows=[dict(base,sha=str(i)) for i in range(10)]
+        rows += [rows[0],dict(base,sha="10",platform="other")]
+        report=coverage(rows)
+        self.assertEqual([(r["commits"],r["missing"]) for r in report],[(1,9),(10,0)])
+        self.assertTrue(report[1]["eligible_for_review"])
     def test_escape(self):
         d=dict(archives=[dict(file="<script>",run=1,sha="a"*40,artifact=None,limitations="<img>",metrics=[dict(name="x",unit="us",value=1)])],live=[],statuses=[],unavailable=[])
         output=render(d,"Dekeitt/nano-os")

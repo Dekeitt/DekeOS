@@ -17,21 +17,21 @@
       "name": "FreeRTOS",
       "architecture": "aarch64",
       "status": "verified",
-      "notes": "V11.1.0 dbf70559b27d39c1fdb68dfb9a32140b6a6777a0; ARM_AARCH64 GUEST port, independent GICv2 timer and static tasks; balanced matrix run 52253397825 passed",
+      "notes": "V11.1.0 dbf70559b27d39c1fdb68dfb9a32140b6a6777a0; ARM_AARCH64 GUEST port, independent GICv2 timer and static tasks; balanced matrix run 52253397825 passed; RTOS latency idle + CPU load and all 36 guest serial logs verified in run 52312988710.",
       "source": "https://github.com/FreeRTOS/FreeRTOS-Kernel"
     },
     {
       "name": "Zephyr",
       "architecture": "aarch64",
       "status": "verified",
-      "notes": "v4.1.0; native GICv3/128 MiB; build, boot and 12-round same-runner compute matrix passed in 52253802258",
+      "notes": "v4.1.0; native GICv3/128 MiB; build, boot and 12-round same-runner compute matrix passed in 52253802258; RTOS latency idle + CPU load and all 36 guest serial logs verified in run 52312988710.",
       "source": "https://github.com/zephyrproject-rtos/zephyr"
     },
     {
       "name": "ThreadX",
       "architecture": "aarch64",
       "status": "verified",
-      "notes": "6.4.2 commit 06dabb0ad0403f59889ce85eeb3d48dbd9d3759b; EL1 static threads and timer proof; 12-round matrix passed 52300292505",
+      "notes": "6.4.2 commit 06dabb0ad0403f59889ce85eeb3d48dbd9d3759b; EL1 static threads and timer proof; 12-round matrix passed 52300292505; RTOS latency idle + CPU load and all 36 guest serial logs verified in run 52312988710.",
       "source": "https://github.com/eclipse-threadx/threadx"
     },
     {
