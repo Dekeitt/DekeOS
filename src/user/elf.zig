@@ -36,8 +36,10 @@ fn add(a: u64, b: u64) !u64 {
     return sum[0];
 }
 
-/// Subconjunto intencional: ET_EXEC, AArch64, LE, PT_LOAD alineados
+/// Subconjunto intencional: ET_EXEC, AArch64, LE, PT_LOAD con VA alineada
 /// a 4 KiB, sin intérprete, segmentos dinámicos ni páginas solapadas.
+/// Los segmentos se copian, no se mapean desde el archivo: el offset solo debe
+/// cumplir p_align (potencia de dos entre 16 y 4096), congruente con la VA.
 pub fn parse(bytes: []const u8) !Plan {
     if (bytes.len < 64 or bytes.len > max_file) return error.InvalidFileSize;
     if (!std.mem.eql(u8, bytes[0..7], "\x7fELF\x02\x01\x01") or
@@ -68,7 +70,9 @@ pub fn parse(bytes: []const u8) !Plan {
         const va = read(u64, ph, 16);
         const filesz = read(u64, ph, 32);
         const memsz = read(u64, ph, 40);
-        if (read(u64, ph, 48) != page_size or va % page_size != 0 or file_off % page_size != 0 or
+        const alignment = read(u64, ph, 48);
+        if (alignment < 16 or alignment > page_size or !std.math.isPowerOfTwo(alignment) or
+            va % page_size != 0 or file_off % alignment != 0 or
             va < image_base or va >= guard_va or memsz == 0 or filesz > memsz)
             return error.InvalidSegment;
         const file_end = try add(file_off, filesz);
@@ -192,4 +196,25 @@ test "ELF W^X, intérprete/dinámico, solapamiento, guardia, tamaños y entry" {
     try t.expectError(error.InvalidEntry, parse(&bytes));
     put(u64, &bytes, 24, image_base + 1);
     try t.expectError(error.InvalidEntry, parse(&bytes));
+}
+
+test "ELF compacto: p_align entre 16 y 4096, offset congruente" {
+    const t = std.testing;
+    var bytes = fixture();
+    put(u64, &bytes, 168, 16);
+    put(u64, &bytes, 128, 4096 + 16); // offset no alineado a página
+    const plan = try parse(&bytes);
+    try t.expectEqual(@as(usize, 4096 + 16), plan.segments[1].offset);
+    try t.expectEqual(image_base + 8192, plan.segments[1].va);
+    put(u64, &bytes, 128, 4096 + 8);
+    try t.expectError(error.InvalidSegment, parse(&bytes));
+    put(u64, &bytes, 128, 4096 + 16);
+    for ([_]u64{ 0, 1, 8, 24, 8192, 1 << 63 }) |bad| {
+        put(u64, &bytes, 168, bad);
+        try t.expectError(error.InvalidSegment, parse(&bytes));
+    }
+    // La VA sigue exigiendo página completa: es lo que protege W^X.
+    put(u64, &bytes, 168, 16);
+    put(u64, &bytes, 136, image_base + 8192 + 16);
+    try t.expectError(error.InvalidSegment, parse(&bytes));
 }

@@ -82,7 +82,7 @@ pub fn onSync(frame: *Frame) !void {
         },
         else => {},
     };
-    switch (try sys.handle(frame, &p.window)) {
+    switch (try sys.handleContext(frame, &p.window, null)) {
         .value => {},
         .exit_code => |status| {
             code = status;

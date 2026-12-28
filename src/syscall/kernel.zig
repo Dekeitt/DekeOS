@@ -95,8 +95,9 @@ pub const Window = struct {
         for (plan.chunks[0..plan.count]) |chunk| try self.validatePage(chunk.page, false);
         var copied: usize = 0;
         for (plan.chunks[0..plan.count]) |chunk| {
-            const source: [*]const volatile u8 = @ptrFromInt(chunk.page.pa + chunk.offset);
-            for (0..chunk.len) |i| destination[copied + i] = source[i];
+            // Un solo CPU con IRQ enmascaradas: EL0 no puede modificar el marco.
+            const source: [*]const u8 = @ptrFromInt(chunk.page.pa + chunk.offset);
+            @memcpy(destination[copied..][0..chunk.len], source[0..chunk.len]);
             copied += chunk.len;
         }
         if (copied != destination.len) return error.CopyAccounting;
@@ -108,7 +109,12 @@ pub const Window = struct {
         for (plan.chunks[0..plan.count]) |chunk| try self.validatePage(chunk.page, true);
     }
 
+    /// Sin datos, dormir como máximo hasta el siguiente tick y devolver 0: EL0
+    /// recibe EAGAIN igual que antes, pero su bucle ya no ocupa la CPU.
     pub fn readConsole(_: *Window, bytes: []u8) usize {
+        const count = uart.readAvailable(bytes);
+        if (count != 0 or bytes.len == 0) return count;
+        uart.waitReadable();
         return uart.readAvailable(bytes);
     }
 
@@ -122,8 +128,8 @@ pub const Window = struct {
         var copied: usize = 0;
         for (plan.chunks[0..plan.count]) |chunk| {
             const n = @min(chunk.len, source.len - copied);
-            const dest: [*]volatile u8 = @ptrFromInt(chunk.page.pa + chunk.offset);
-            for (0..n) |i_byte| dest[i_byte] = source[copied + i_byte];
+            const dest: [*]u8 = @ptrFromInt(chunk.page.pa + chunk.offset);
+            @memcpy(dest[0..n], source[copied..][0..n]);
             copied += n;
         }
         if (copied != source.len) unreachable;
@@ -143,13 +149,15 @@ pub const Window = struct {
 pub const Files = struct { disk: *vfs.Store, table: *vfs.Table, shell: bool = false };
 
 pub fn handle(frame: *Frame, window: *Window) !abi.Reply {
+    if (frame.elr < 4 or !window.executable(frame.elr - 4)) return error.InvalidSyscallOrigin;
     return handleContext(frame, window, null);
 }
 
+/// El llamador ya comprobó window.executable(elr - 4) para distinguir SVC de
+/// aborto; repetir aquí el recorrido de tablas duplicaba el coste de cada SVC.
 pub fn handleContext(frame: *Frame, window: *Window, files: ?Files) !abi.Reply {
     if (!cpu.irqsMasked() or frame.slot != 8 or !protocol.userOrigin(frame.spsr) or
-        frame.esr & ~@as(u64, 0xffff) != 0x56000000 or
-        frame.elr < 4 or !window.executable(frame.elr - 4))
+        frame.esr & ~@as(u64, 0xffff) != 0x56000000)
         return error.InvalidSyscallOrigin;
     const reply: abi.Reply = if (frame.esr & 0xffff == 0)
         if (files) |f| (if (options.shell and f.shell) abi.dispatchShell(frame.gpr[8], frame.gpr[0..6].*, window, f.disk, f.table) else

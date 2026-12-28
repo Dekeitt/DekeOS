@@ -81,7 +81,7 @@ def validate(output: bytes, memory_mib: int = 32, probes: bool = True) -> int:
         b"VECTORS: VBAR=",
     ]
     if probes:
-        markers += [b"EXC: BRK ", b"NANO_EXCEPTION_OK"]
+        markers += [b"EXC: BRK ", b"NANO_EXCEPTION_OK", b"MEM: probe cases=10032", b"NANO_MEM_OK"]
     markers += [b"DTB: size=", b"BOOTMEM: reclaim=", b"PMM: total=", b"NANO_PMM_READY"]
     if probes:
         markers += [b"PMM: probe_pages=", b"NANO_PMM_OK"]
@@ -109,7 +109,7 @@ def validate(output: bytes, memory_mib: int = 32, probes: bool = True) -> int:
                     b"ELF cross: OK", b"VFS user: OK", b"PROC: exit mode=0 ", b"NANO_PROCESS_OK", b"VFS: final ", b"NANO_VFS_OK", b"TIMER: IRQ count=", b"NANO_TIMER_OK"]
     else:
         markers += [b"NANO_IDLE_READY"]
-        if any(m in output for m in (b"EXC: BRK ", b"EXC: DATA_ABORT ", b"PMM: probe_pages=",
+        if any(m in output for m in (b"EXC: BRK ", b"MEM: probe", b"NANO_MEM_OK", b"EXC: DATA_ABORT ", b"PMM: probe_pages=",
                                     b"BOOTMEM: scrub verified", b"BOOTMEM: mappings verified", b"MMU: alias=", b"HEAP: packed=", b"NANO_HEAP_OK", b"SCHED: stack_a=", b"SCHED: switches=",
                                     b"NANO_SCHED_OK", b"USER: ", b"USER stdout:", b"SYSCALL: ", b"NANO_USER_READY", b"NANO_USER_OK",
                                     b"NANO_SYSCALL_OK", b"PROC: ", b"ELF stdout:", b"ELF cross:", b"NANO_PROCESS_OK", b"VFS:", b"VFS user:", b"NANO_VFS_OK", b"NANO_TIMER_OK")):

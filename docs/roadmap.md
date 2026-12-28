@@ -44,6 +44,7 @@ La placa física queda por acordar.
 | 23 Memoria de arranque | Auditar vida del DTB, recuperar hueco reclamable, preservar reservas reales, guardas y W^X, medir ganancia neta | Verificado en [CI #138](https://github.com/Dekeitt/nano-os/actions/runs/52309748318): 255 páginas netas, 20 sesiones A/B |
 | 24 Arranque rápido | Medir saneado por palabra y consultas de mapa por bitmap, conservar huella y permisos | Verificado en [CI #147](https://github.com/Dekeitt/nano-os/actions/runs/52353379564), 40 sesiones factoriales y regresión H23 |
 | 25 PMM contiguo | Optimizar allocateRun/freeRun por palabra, conservar first-fit, atomicidad y huella | Propuesto ([issue #25](https://github.com/Dekeitt/nano-os/issues/25)) |
+| 26 Rutas calientes | Perfilar el sistema completo y corregir lo dominante sin cambiar ABI ni aislamiento | Verificado en [CI #152](https://github.com/Dekeitt/nano-os/actions/runs/52356916262) ([informe](26-hot-paths.md)) |
 
 ## Portabilidad
 

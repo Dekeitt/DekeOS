@@ -11,7 +11,7 @@ def main():
     data = source.read_bytes()
     if not data.startswith(b"\x7fELF\x02\x01\x01") or not 64 <= len(data) <= 128 * 1024:
         raise ValueError("ELF de aplicación inválido o demasiado grande")
-    lines = [f'.section .rodata.{symbol},"a",%progbits', ".balign 8",
+    lines = [f'.section .rodata.{symbol},"a",%progbits', ".balign 16",
              f".global {symbol}", f"{symbol}:"]
     for i in range(0, len(data), 24):
         lines.append(".byte " + ",".join(str(byte) for byte in data[i:i+24]))

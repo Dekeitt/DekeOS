@@ -516,3 +516,30 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
   [Informe](24-boot-speed.md), [datos](benchmarks/h24-boot-speed.json).
 - H25: optimizar allocateRun/freeRun por palabra, conservar first-fit
   y errores/rollback sin nueva estructura ([issue #25](https://github.com/Dekeitt/nano-os/issues/25)).
+
+
+## H26 — Auditoría de rutas calientes
+
+- Perfil de instrucciones de invitado del sistema completo (plugin TCG,
+  `tests/tcg_profile.py`). Dominaban una espera activa de hasta 100 ms en
+  la calculadora, heredada como autoprueba de preempción, y el memset byte a
+  byte de compiler_rt en Small; ningún subsistema ya optimizado.
+- Cambios: `mem.S`, consola por IRQ+WFI, ELF embebidos compactos, una sola
+  validación de origen por SVC, relleno gráfico por bloques, autoprueba
+  de preempción opcional. Sin cambio de ABI ni de W^X.
+- Frente a H24, Small 32 MiB: primer frame 19,92→1,20 M instrucciones y
+  158,9→77,8 ms host; sesión 24,44→2,08 M. Shell en reposo 100→0,5 % de
+  un núcleo; shell de disco 50,27→0,46 ms por respuesta. ELF persistente
+  127.600→86.640 B, +10 páginas libres.
+- Se invierte el defecto u64 de H24 en Small: con `mem.S` memset gana. El
+  factorial H24 de CI usa `-Dmem-asm=false` para conservar su sentido.
+- Fallo durante el trabajo: el validador rechazaba los marcadores nuevos en
+  el arranque normal de su fixture; corregido el filtro de la prueba.
+- Local: 126/126 pasos y 88/88 pruebas Zig en Small y Debug, 52 Python,
+  humo a 8 MiB y benchmarks H17–H24 completos. Mismo conjunto en verde en
+  [CI #152](https://github.com/Dekeitt/nano-os/actions/runs/52356916262). TCG, no
+  hardware. [Informe](26-hot-paths.md).
+- El paso de CI de consola usaba `| tee` sin `pipefail`: un fallo habría
+  quedado oculto. #152 midió bien, pero no podía fallar por esa prueba;
+  corregido con `shell: bash`.
+- H25 pierde prioridad: allocateRun/freeRun no aparecen en los perfiles.

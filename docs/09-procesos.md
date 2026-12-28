@@ -23,7 +23,7 @@ El cargador no depende del sistema de archivos. Zig compila `apps/hello/main.zig
 
 ## Subconjunto ELF
 
-ELF header de 64 B y hasta ocho program headers de 56 B. Se verifican magic, clase/endianness/version, ET_EXEC, EM_AARCH64, límites de tabla y archivo, overflow, p_align=4 KiB, VA y offsets alineados, tamaños, permisos, no solapamiento de hojas, entrada alineada en bytes RX respaldados por archivo. PT_NULL se ignora; salvo PT_LOAD se rechaza todo lo demás. No se interpreta section header ni p_paddr. Ficheros de hasta 128 KiB, máximo 16 páginas imagen, pila adicional.
+ELF header de 64 B y hasta ocho program headers de 56 B. Se verifican magic, clase/endianness/version, ET_EXEC, EM_AARCH64, límites de tabla y archivo, overflow, p_align=4 KiB (desde H26, 16 B..4 KiB en el archivo; la VA sigue alineada a página), VA y offsets alineados, tamaños, permisos, no solapamiento de hojas, entrada alineada en bytes RX respaldados por archivo. PT_NULL se ignora; salvo PT_LOAD se rechaza todo lo demás. No se interpreta section header ni p_paddr. Ficheros de hasta 128 KiB, máximo 16 páginas imagen, pila adicional.
 
 | Rango/naturaleza | Permisos EL0 | Alias EL1 |
 |---|---|---|

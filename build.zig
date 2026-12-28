@@ -26,10 +26,13 @@ pub fn build(b: *std.Build) void {
     const storage_benchmark = b.option(bool, "storage-benchmark", "Instrumentar solo el perfil FAT16 para el benchmark A/B") orelse false;
     const reclaim_boot = b.option(bool, "reclaim-boot", "Reutilizar el hueco DTB del arranque directo QEMU") orelse true;
     const boot_benchmark = b.option(bool, "boot-benchmark", "Medir saneado y construcción de tablas iniciales") orelse false;
-    // Small limita tamaño y puede elegir un memset byte a byte; los otros
-    // modos conservan el memset hasta medir una alternativa mejor.
-    const boot_scrub_words = b.option(bool, "boot-scrub-words", "Sanear DTB con stores alineados de 64 bits") orelse (optimize == .ReleaseSmall);
+    // El memset de compiler_rt en Small escribe byte a byte; mem.S, bloques de 64 B.
+    const mem_asm = b.option(bool, "mem-asm", "memset/memcpy por bloques en ensamblador; false usa compiler_rt (referencia A/B)") orelse true;
+    // Solo compensa sin mem.S: medido en H24 contra el memset de compiler_rt.
+    const boot_scrub_words = b.option(bool, "boot-scrub-words", "Sanear DTB con stores alineados de 64 bits") orelse (optimize == .ReleaseSmall and !mem_asm);
     const boot_map_bitmap = b.option(bool, "boot-map-bitmap", "Comprobar continuidad y reservas por palabras del bitmap") orelse true;
+    const preempt_probe = b.option(bool, "preempt-probe", "La calculadora espera un tick al arrancar para forzar una preempción (autoprueba)") orelse (!input_irq or idle_benchmark);
+    const symbols = b.option(bool, "symbols", "Conservar símbolos del kernel para perfilar o desensamblar") orelse false;
     const kernel = makeKernel(b, target, optimize, reclaim_boot, boot_benchmark, boot_scrub_words, boot_map_bitmap, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false);
     const probe_kernel = makeKernel(b, target, optimize, reclaim_boot, boot_benchmark, boot_scrub_words, boot_map_bitmap, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false);
     // Compilar un ELF de usuario real, independiente del kernel.
@@ -103,6 +106,7 @@ pub fn build(b: *std.Build) void {
             const executable = makeProgram(b, target, if (persistent) b.fmt("{s}-disk", .{program.name}) else program.name, program.source, "apps/shell/linker.ld");
             const app_options = b.addOptions();
             app_options.addOption(bool, "persistent", persistent);
+            app_options.addOption(bool, "preempt_probe", !persistent or preempt_probe);
             app_options.addOption(bool, "gpu_optimized", persistent and gpu_optimized);
             app_options.addOption(bool, "idle_benchmark", persistent and input_irq and idle_benchmark);
             if (std.mem.eql(u8, program.name, "gui")) executable.root_module.addImport("damage", b.createModule(.{.root_source_file=b.path("src/graphics/damage.zig"), .target=target, .optimize=.ReleaseSmall}));
@@ -155,6 +159,11 @@ pub fn build(b: *std.Build) void {
     shell_run.addArtifactArg(shell_kernel);
     b.step("shell", "Arrancar la shell EL0 por consola serie").dependOn(&shell_run.step);
 
+
+    for ([_]*std.Build.Step.Compile{ kernel, probe_kernel, shell_kernel, ipc_kernel, gfx_kernel, desktop_kernel, apps_kernel, persistent_kernel, storage_kernel }) |image| {
+        if (mem_asm) image.root_module.addAssemblyFile(b.path("src/arch/aarch64/mem.S"));
+        if (symbols) image.root_module.strip = false;
+    }
 
     const run = b.addSystemCommand(&.{
         "qemu-system-aarch64",
@@ -335,6 +344,7 @@ fn makeProgram(b: *std.Build, target: std.Build.ResolvedTarget, name: []const u8
         .unwind_tables = .none,
     });
     module.addAssemblyFile(b.path("apps/hello/syscall.S"));
+    module.addAssemblyFile(b.path("src/arch/aarch64/mem.S"));
     const app = b.addExecutable(.{
         .name = b.fmt("{s}.elf", .{name}),
         .root_module = module,
@@ -343,7 +353,9 @@ fn makeProgram(b: *std.Build, target: std.Build.ResolvedTarget, name: []const u8
     app.entry = .{ .symbol_name = "_start" };
     app.pie = false;
     app.link_gc_sections = true;
-    app.link_z_max_page_size = 4096;
+    // El cargador copia cada segmento a marcos propios: basta alinear a 16 los
+    // offsets del archivo. Con 4096 el relleno triplicaba la imagen embebida.
+    app.link_z_max_page_size = 16;
     app.setLinkerScript(b.path(linker));
     return app;
 }

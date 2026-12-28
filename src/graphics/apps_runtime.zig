@@ -126,12 +126,13 @@ fn receive(id: usize, frame: *const Frame) ?i64 {
     const address = frame.gpr[1];
     const cap = frame.gpr[2];
     const bytes = boxes.peek(id, from, cap) catch |err| return errno(err);
-    slots[id].p.window.validateToUser(address, @intCast(cap)) catch return pointerError();
     if (bytes) |msg| {
+        // copyToUser valida toda la capacidad pedida antes de escribir.
         slots[id].p.window.copyToUser(address, msg, @intCast(cap)) catch return pointerError();
         boxes.consume(id, from);
         return @intCast(msg.len);
     }
+    slots[id].p.window.validateToUser(address, @intCast(cap)) catch return pointerError();
     return null;
 }
 var gpu_damage: damage.Damage = .{};

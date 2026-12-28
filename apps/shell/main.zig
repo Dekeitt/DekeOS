@@ -64,9 +64,16 @@ fn cat(path: []const u8) void {
             output("error: read\r\n");
             break;
         }
-        for (buf[0..@intCast(n)]) |c| {
-            if (c == '\n') output("\r");
-            output(&.{c});
+        // Una escritura por tramo entre saltos de línea, no una por carácter.
+        var rest: []const u8 = buf[0..@intCast(n)];
+        while (rest.len != 0) {
+            const end = for (rest, 0..) |c, i| {
+                if (c == '\n') break i;
+            } else rest.len;
+            if (end != 0) output(rest[0..end]);
+            if (end == rest.len) break;
+            output("\r\n");
+            rest = rest[end + 1 ..];
         }
     }
 }

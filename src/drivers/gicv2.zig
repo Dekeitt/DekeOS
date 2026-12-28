@@ -48,6 +48,20 @@ pub fn init() void {
     cpu.nano_dsb();
 }
 
+/// SPI de nivel de la consola, solo como fuente de despertar de WFI. El
+/// dispositivo la mantiene enmascarada fuera de pl011.waitReadable().
+pub fn enableConsoleWake(id: u32) void {
+    const bank: usize = id / 32;
+    const mask = @as(u32, 1) << @as(u5, @truncate(id));
+    dist(0x080 + 4 * bank).* &= ~mask; // grupo 0
+    dist(0xc00 + 4 * (id / 16)).* &= ~(@as(u32, 2) << @as(u5, @truncate((id % 16) * 2)));
+    const target: *volatile u8 = @ptrFromInt(distributor + 0x800 + @as(usize, id));
+    target.* = 1;
+    priority(id).* = 0x80;
+    dist(0x100 + 4 * bank).* = mask;
+    cpu.nano_dsb();
+}
+
 /// Leer IAR cambia una interrupción pendiente a activa.
 pub fn acknowledge() u32 {
     return iface(0x00c).*;
