@@ -39,6 +39,11 @@ void nb_assert(unsigned line) {
 #define NB_CHECK(c) NB_ASSERT(c)
 #include "../rtos_latency/probe.h"
 static TX_SEMAPHORE req,reply,irq_sem;
+#ifdef NB_RTOS_STRESS
+static TX_THREAD load_tcb;
+static _Alignas(16) unsigned char load_stack[4096];
+static void load(ULONG arg) { (void)arg; nb_background(); }
+#endif
 static void nb_give_request(void) { NB_ASSERT(tx_semaphore_put(&req)==TX_SUCCESS); }
 static void nb_take_request(void) { NB_ASSERT(tx_semaphore_get(&req,TX_WAIT_FOREVER)==TX_SUCCESS); }
 static void nb_give_reply(void) { NB_ASSERT(tx_semaphore_put(&reply)==TX_SUCCESS); }
@@ -119,6 +124,9 @@ void tx_application_define(void *unused) {
     NB_ASSERT(tx_semaphore_create(&req,"req",0)==TX_SUCCESS);
     NB_ASSERT(tx_semaphore_create(&reply,"reply",0)==TX_SUCCESS);
     NB_ASSERT(tx_semaphore_create(&irq_sem,"irq",0)==TX_SUCCESS);
+#ifdef NB_RTOS_STRESS
+    NB_ASSERT(tx_thread_create(&load_tcb,"load",load,0,load_stack,sizeof load_stack,3,3,TX_NO_TIME_SLICE,TX_AUTO_START)==TX_SUCCESS);
+#endif
 #endif
     NB_ASSERT(tx_thread_create(&peer_tcb,"peer",peer,0,peer_stack,sizeof peer_stack,2,2,TX_NO_TIME_SLICE,TX_AUTO_START)==TX_SUCCESS);
     NB_ASSERT(tx_thread_create(&bench_tcb,"bench",benchmark,0,bench_stack,sizeof bench_stack,1,1,TX_NO_TIME_SLICE,TX_AUTO_START)==TX_SUCCESS);

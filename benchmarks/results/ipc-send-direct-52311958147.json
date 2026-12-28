@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "run_id": 52311958147,
+  "artifact_id": 18058305084,
+  "head_sha": "e2d05b140b59691894afb09c9f52ecd4febc2eef",
+  "architecture": "aarch64",
+  "workload": "ipc-rtt-per-message-v1",
+  "experiment": "send-direct",
+  "rounds": 8,
+  "samples_per_variant_per_size": 320,
+  "reference": "control",
+  "paired_median_time_ratio": {
+    "8B": 1.004556,
+    "64B": 1.004982
+  },
+  "paired_p95_ratio": {
+    "8B": 0.942866,
+    "64B": 0.986984
+  },
+  "ipc_ab": {
+    "8B": {
+      "control": {
+        "median": 45.896,
+        "p95": 56.528
+      },
+      "candidate": {
+        "median": 45.792,
+        "p95": 52.592
+      }
+    },
+    "64B": {
+      "control": {
+        "median": 46.344,
+        "p95": 64.752
+      },
+      "candidate": {
+        "median": 46.352,
+        "p95": 62.352
+      }
+    }
+  },
+  "tick_crossed_count": 0,
+  "limitations": "Candidate unit tests and validated IPC boot passed; lower aggregate p95 on one runner, median paired ratios slightly above 1; keep experimental."
+}

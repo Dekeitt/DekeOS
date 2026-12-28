@@ -3,9 +3,16 @@
 #define FREERTOS_CONFIG_H
 #include <stdint.h>
 void nb_assert(unsigned line);
+#ifdef NB_RTOS_LATENCY
+void nb_assert_at(const char *file,unsigned line);
+#endif
 void nb_tick_setup(void);
 void nb_tick_clear(void);
+#ifdef NB_RTOS_LATENCY
+#define configASSERT(x) do { if (!(x)) nb_assert_at(__FILE__,__LINE__); } while (0)
+#else
 #define configASSERT(x) do { if (!(x)) nb_assert(__LINE__); } while (0)
+#endif
 #define configUSE_PREEMPTION 1
 #define configUSE_TIME_SLICING 1
 #define configUSE_PORT_OPTIMISED_TASK_SELECTION 0

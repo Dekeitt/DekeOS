@@ -6,6 +6,15 @@
 #define NB_RTT_COUNT 129u
 #define NB_IRQ_COUNT 21u
 static volatile unsigned nb_armed,nb_irq_count,nb_peer_count;
+static volatile uint64_t nb_background_laps;
+#ifdef NB_RTOS_STRESS
+static void nb_background(void) {
+    for (;;) {
+        NB_CHECK(work(1)==UINT64_C(8189327137530073953));
+        nb_background_laps++;
+    }
+}
+#endif
 static volatile uint64_t nb_irq_stamp[NB_IRQ_COUNT];
 static uint64_t nb_rtt[NB_RTT_COUNT],nb_wake[NB_IRQ_COUNT];
 static void nb_give_request(void);
@@ -54,6 +63,7 @@ static void nb_latency(void) {
     for(unsigned i=0;i<NB_IRQ_COUNT;i++) {
         str("NB LAT IRQ ");num(i);put(' ');num(nb_irq_stamp[i]);put(' ');num(nb_wake[i]);put('\n');
     }
+    str("NB LAT LOAD ");num(nb_background_laps);put('\n');
     str("NB LAT DONE ");num(nb_peer_count);put('\n');
 }
 #endif

@@ -23,7 +23,10 @@ permissions:
 jobs:
   compare:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Install tools and host protocol tests
@@ -47,11 +50,15 @@ jobs:
         run: |
           k="$RUNNER_TEMP/freertos"
           port="$k/portable/GCC/ARM_AARCH64"
-          aarch64-linux-gnu-gcc -O2 -DGUEST -DNB_RTOS_LATENCY -ffreestanding -fno-builtin -fno-stack-protector -mgeneral-regs-only -fno-pie -ffunction-sections -fdata-sections -nostdlib -static -no-pie -Ibenchmarks/freertos -I"$k/include" -I"$port" \
+          for profile in idle cpu; do
+            flags=()
+            if [ "$profile" = cpu ]; then flags=(-DNB_RTOS_STRESS); fi
+            aarch64-linux-gnu-gcc -O2 -DGUEST -DNB_RTOS_LATENCY "${flags[@]}" -ffreestanding -fno-builtin -fno-stack-protector -mgeneral-regs-only -fno-pie -ffunction-sections -fdata-sections -nostdlib -static -no-pie -Ibenchmarks/freertos -I"$k/include" -I"$port" \
             -Wl,--gc-sections,-T,benchmarks/freertos/link.ld \
             benchmarks/freertos/start.S benchmarks/freertos/main.c benchmarks/baremetal/work.S \
             "$k/tasks.c" "$k/list.c" "$k/queue.c" "$port/port.c" "$port/portASM.S" \
-            -lgcc -o "$RUNNER_TEMP/freertos.elf"
+            -lgcc -o "$RUNNER_TEMP/freertos-$profile.elf"
+          done
       - name: Fetch pinned ThreadX kernel
         shell: bash
         run: |
@@ -66,11 +73,29 @@ jobs:
         run: |
           k="$RUNNER_TEMP/threadx"
           port="$k/ports/cortex_a53/gnu"
-          aarch64-linux-gnu-gcc -O2 -DEL1 -DNB_RTOS_LATENCY -DTX_ENABLE_WFI -DTX_TIMER_TICKS_PER_SECOND=10 -ffreestanding -fno-builtin -fno-stack-protector -mgeneral-regs-only -mno-outline-atomics -fno-pie -ffunction-sections -fdata-sections -nostdlib -static -no-pie -I"$k/common/inc" -I"$port/inc" \
+          for profile in idle cpu; do
+            flags=()
+            if [ "$profile" = cpu ]; then flags=(-DNB_RTOS_STRESS); fi
+            aarch64-linux-gnu-gcc -O2 -DEL1 -DNB_RTOS_LATENCY "${flags[@]}" -DTX_ENABLE_WFI -DTX_TIMER_TICKS_PER_SECOND=10 -ffreestanding -fno-builtin -fno-stack-protector -mgeneral-regs-only -mno-outline-atomics -fno-pie -ffunction-sections -fdata-sections -nostdlib -static -no-pie -I"$k/common/inc" -I"$port/inc" \
             -Wl,--gc-sections,-T,benchmarks/threadx/link.ld \
             benchmarks/threadx/start.S benchmarks/threadx/main.c benchmarks/baremetal/work.S \
             "$k"/common/src/*.c "$port"/src/*.S "$port"/src/*.c \
-            -lgcc -o "$RUNNER_TEMP/threadx.elf"
+            -lgcc -o "$RUNNER_TEMP/threadx-$profile.elf"
+          done
+      - name: Early timer and synchronization smoke for FreeRTOS and ThreadX
+        run: |
+          mkdir -p "$RUNNER_TEMP/rtos-smoke-logs"
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0,"benchmarks/rtos_latency")
+          from run import boot
+          root=Path(sys.argv[1])
+          for profile in ("idle","cpu"):
+              for name in ("freertos","threadx"):
+                  r=boot(name,root/f"{name}-{profile}.elf",root/"rtos-smoke-logs"/f"{name}-{profile}.log",profile)
+                  print("SMOKE",name,profile,"frequency",r["frequency"],"background laps",r["background_laps"],flush=True)
+          PY
       - name: Fetch Zephyr v4.1.0 and manifest modules
         run: |
           pip install west==1.3.0
@@ -91,21 +116,28 @@ jobs:
         run: |
           app="$GITHUB_WORKSPACE/benchmarks/zephyr"
           cd "$RUNNER_TEMP/zws"
-          west build -b qemu_cortex_a53 "$app" -d "$RUNNER_TEMP/zbuild" -- -DEXTRA_CFLAGS="-mno-outline-atomics -DNB_RTOS_LATENCY" -DEXTRA_CONF_FILE="$app/latency.conf"
-      - name: Balanced same-runner six-round campaign
+          for profile in idle cpu; do
+            flags="-mno-outline-atomics -DNB_RTOS_LATENCY"
+            if [ "$profile" = cpu ]; then flags+=" -DNB_RTOS_STRESS"; fi
+            west build -b qemu_cortex_a53 "$app" -d "$RUNNER_TEMP/zbuild-$profile" -- -DEXTRA_CFLAGS="$flags" -DEXTRA_CONF_FILE="$app/latency.conf"
+          done
+      - name: Balanced same-runner idle and CPU-load campaigns
         run: |
-          python3 benchmarks/rtos_latency/run.py --freertos "$RUNNER_TEMP/freertos.elf" --threadx "$RUNNER_TEMP/threadx.elf" --zephyr "$RUNNER_TEMP/zbuild/zephyr/zephyr.elf" --logs "$RUNNER_TEMP/rtos-latency-logs" --output "$RUNNER_TEMP/rtos-latency.json" --trend "$RUNNER_TEMP/rtos-latency-trend.json" --zephyr-revisions "$RUNNER_TEMP/zephyr-revisions.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          for profile in idle cpu; do
+            python3 benchmarks/rtos_latency/run.py --load "$profile" --freertos "$RUNNER_TEMP/freertos-$profile.elf" --threadx "$RUNNER_TEMP/threadx-$profile.elf" --zephyr "$RUNNER_TEMP/zbuild-$profile/zephyr/zephyr.elf" --logs "$RUNNER_TEMP/rtos-latency-logs-$profile" --output "$RUNNER_TEMP/rtos-latency-$profile.json" --trend "$RUNNER_TEMP/rtos-latency-trend-$profile.json" --zephyr-revisions "$RUNNER_TEMP/zephyr-revisions.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
       - name: Check frozen RTOS latency policy
-        run: python3 benchmarks/regression_policy.py check --report "$RUNNER_TEMP/rtos-latency-trend.json"
+        run: |
+          for profile in idle cpu; do python3 benchmarks/regression_policy.py check --report "$RUNNER_TEMP/rtos-latency-trend-$profile.json"; done
       - name: Preserve data, logs and provenance
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: nanobench-rtos-latency
           path: |
-            ${{ runner.temp }}/rtos-latency.json
-            ${{ runner.temp }}/rtos-latency-trend.json
-            ${{ runner.temp }}/rtos-latency-logs/
+            ${{ runner.temp }}/rtos-latency-*.json
+            ${{ runner.temp }}/rtos-latency-logs-*/
+            ${{ runner.temp }}/rtos-smoke-logs/
             ${{ runner.temp }}/freertos-revision.txt
             ${{ runner.temp }}/freertos-toolchain.txt
             ${{ runner.temp }}/threadx-revision.txt
@@ -113,6 +145,6 @@ jobs:
             ${{ runner.temp }}/zephyr-revisions.json
             ${{ runner.temp }}/zephyr-manifest.yml
             ${{ runner.temp }}/zephyr-python.txt
-            ${{ runner.temp }}/zbuild/zephyr/.config
+            ${{ runner.temp }}/zbuild-*/zephyr/.config
           include-hidden-files: true
           retention-days: 90

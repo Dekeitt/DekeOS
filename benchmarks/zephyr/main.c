@@ -30,6 +30,10 @@ K_TIMER_DEFINE(nb_timer,expiry,NULL);
 static void nb_start_periodic(void) { k_timer_start(&nb_timer,K_MSEC(100),K_MSEC(100)); }
 static void peer(void *x,void *y,void *z) { (void)x;(void)y;(void)z;nb_peer(); }
 K_THREAD_DEFINE(nb_peer_id,4096,peer,NULL,NULL,NULL,1,0,0);
+#ifdef NB_RTOS_STRESS
+static void load(void *x,void *y,void *z) { (void)x;(void)y;(void)z;nb_background(); }
+K_THREAD_DEFINE(nb_load_id,4096,load,NULL,NULL,NULL,2,0,0);
+#endif
 #endif
 int main(void)
 {

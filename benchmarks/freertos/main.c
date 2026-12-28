@@ -36,8 +36,18 @@ void nb_assert(unsigned line) {
 }
 #ifdef NB_RTOS_LATENCY
 #define NB_CHECK(c) configASSERT(c)
+void nb_assert_at(const char *file,unsigned line) {
+    __asm__ volatile("msr daifset,#0xf":::"memory");
+    str("NB RTOS FAIL ");str(file);put(' ');num(line);put('\n');
+    for (;;) __asm__ volatile("wfi");
+}
 #include "../rtos_latency/probe.h"
 static StaticSemaphore_t req_buf,reply_buf,irq_buf;
+#ifdef NB_RTOS_STRESS
+static StaticTask_t load_tcb;
+static StackType_t load_stack[512];
+static void load(void *arg) { (void)arg; nb_background(); }
+#endif
 static SemaphoreHandle_t req,reply,irq_sem;
 static void nb_give_request(void) { configASSERT(xSemaphoreGive(req)==pdTRUE); }
 static void nb_take_request(void) { configASSERT(xSemaphoreTake(req,portMAX_DELAY)==pdTRUE); }
@@ -122,8 +132,16 @@ void nb_main(void) {
     req=xSemaphoreCreateBinaryStatic(&req_buf);reply=xSemaphoreCreateBinaryStatic(&reply_buf);irq_sem=xSemaphoreCreateBinaryStatic(&irq_buf);
     configASSERT(req && reply && irq_sem);
 #endif
+    #ifdef NB_RTOS_LATENCY
+    #ifdef NB_RTOS_STRESS
+    configASSERT(xTaskCreateStatic(load,"load",512,0,1,load_stack,&load_tcb)!=0);
+    #endif
+    configASSERT(xTaskCreateStatic(peer,"peer",512,0,2,peer_stack,&peer_tcb)!=0);
+    configASSERT(xTaskCreateStatic(benchmark,"bench",512,0,3,bench_stack,&bench_tcb)!=0);
+    #else
     configASSERT(xTaskCreateStatic(peer,"peer",512,0,1,peer_stack,&peer_tcb)!=0);
     configASSERT(xTaskCreateStatic(benchmark,"bench",512,0,2,bench_stack,&bench_tcb)!=0);
+    #endif
     vTaskStartScheduler();
     nb_assert(997);
 }
