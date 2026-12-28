@@ -1,0 +1,89 @@
+"""Balanced same-runner compute campaign; independent boots, no dropped samples."""
+import argparse
+import itertools
+import json
+import platform
+import statistics
+import subprocess
+import sys
+from pathlib import Path
+from nanobench import distribution
+
+SYSTEMS = {"bare": "baremetal-arm64", "bare-mmu": "baremetal-arm64-mmu",
+           "nano": "NanoOS-EL0", "zephyr": "Zephyr"}
+EXPECTED = 8189327137530073953
+
+def validate(report, mode):
+    if (report["system"], report["iterations"], report["checksum"]) != (SYSTEMS[mode], 100000, EXPECTED):
+        raise ValueError("workload identity mismatch")
+    ticks, freq = report["samples_ticks"], report["frequency"]
+    if type(freq) is not int or freq <= 0 or len(ticks) != 10 or any(type(t) is not int or t <= 0 for t in ticks):
+        raise ValueError("invalid samples")
+    return [t*1e6/freq for t in ticks]
+
+def orders(modes, repeats):
+    # All permutations for the three-profile experiment; balance order and position.
+    if len(modes) not in (2, 3) or len(set(modes)) != len(modes) or repeats < 1:
+        raise ValueError("expected two or three distinct profiles and positive repeats")
+    return list(itertools.permutations(modes)) * repeats
+
+def summarize(rounds, modes):
+    ref = modes[0]
+    all_samples = {mode: [] for mode in modes}
+    ratios = {mode: [] for mode in modes[1:]}
+    frequencies = set()
+    for entry in rounds:
+        reports = entry["reports"]
+        if set(reports) != set(modes) or sorted(entry["order"]) != sorted(modes):
+            raise ValueError("incomplete round")
+        medians = {}
+        for mode in modes:
+            sample = validate(reports[mode], mode)
+            frequencies.add(reports[mode]["frequency"])
+            all_samples[mode].extend(sample)
+            medians[mode] = statistics.median(sample)
+        for mode in modes[1:]:
+            ratios[mode].append(medians[mode] / medians[ref])
+    if len(frequencies) != 1:
+        raise ValueError("counter frequency mismatch")
+    return {
+        "frequency": frequencies.pop(),
+        "reference": ref,
+        "rounds": rounds,
+        "aggregate_us": {m: distribution(v) for m,v in all_samples.items()},
+        "ratios": {m: {"per_round": v, "median": statistics.median(v),
+                        "relative_throughput": 1/statistics.median(v)} for m,v in ratios.items()},
+    }
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--profile", action="append", required=True, help="mode=ELF; first mode is reference")
+    p.add_argument("--repeats", type=int, default=2)
+    p.add_argument("--output", type=Path, required=True)
+    args = p.parse_args()
+    pairs = [p.split("=", 1) for p in args.profile]
+    profiles = dict(pairs)
+    if len(profiles) != len(pairs) or not set(profiles) <= SYSTEMS.keys():
+        raise ValueError("unknown or duplicate profile")
+    modes = list(profiles)
+    rounds = []
+    for order in orders(modes, args.repeats):
+        reports = {}
+        for mode in order:
+            reports[mode] = json.loads(subprocess.check_output(
+                [sys.executable, str(Path(__file__).parent/"baremetal/run.py"), profiles[mode], mode], text=True))
+            validate(reports[mode], mode)
+        rounds.append(dict(order=list(order), reports=reports))
+        print("Round", len(rounds), ",".join(order), flush=True)
+    summary = summarize(rounds, modes)
+    summary.update(schema=1, workload="arm64-lcg-100000-v1", repeats=args.repeats,
+                   host=dict(machine=platform.machine(),
+                             cpu=next((x for x in Path("/proc/cpuinfo").read_text().splitlines() if x.startswith("model name")), "unknown"),
+                             qemu=subprocess.check_output(["qemu-system-aarch64","--version"],text=True).splitlines()[0]),
+                   limitations="TCG; differing exception levels, IRQ policy and translation granularity; not hardware cycles; samples per boot correlated")
+    args.output.write_text(json.dumps(summary, indent=2, allow_nan=False)+"\n")
+    for mode, ratio in summary["ratios"].items():
+        print(f"{mode}/{summary['reference']} median paired time ratio: {ratio['median']:.6f}")
+
+if __name__ == "__main__":
+    main()

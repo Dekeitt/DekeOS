@@ -46,3 +46,9 @@ Adaptador para v4.1.0, board qemu_cortex_a53, mismo work.S, contador físico y c
 ## Campaña de arranques alternos
 
 Diez pares de arranques independientes, cinco AB y cinco BA, diez muestras medidas por arranque (100 por sistema, más diez calentamientos por sistema). Se conservan todos los ticks y ratios por par, mediana de ratios, distribución agregada y metadatos de CPU/QEMU. Las muestras dentro de un arranque no son independientes. No se descartan outliers ni se equiparan todavía MMU/caché/IRQ. La campaña falla si cualquier ejecución es incompleta.
+
+## Referencia bare metal con MMU (v11, experimental)
+
+Se conserva el ELF original. El nuevo ELF configura EL1, MAIR=0xff00, TCR=0xb5993519, M/C/I/WXN, UART Device-nGnRnE y RAM Normal WB/WA inner-shareable, con bloques de 2 MiB RO/X y RW/NX. El informe verifica los registros reales SCTLR, MAIR, TCR, DAIF y CurrentEL antes de aceptar muestras. El bare metal mantiene IRQ enmascaradas; NanoOS usa EL0 y timer activo, con páginas de usuario de 4 KiB. No se afirma equivalencia de IRQ, tablas, privilegios ni caché física (TCG).
+
+compute_matrix.py ejecuta las seis permutaciones de tres perfiles dos veces, 12 arranques y 120 muestras medidas por perfil (más 12 calentamientos), en el mismo runner. Conserva cada ronda, contadores y ratios respecto a bare-metal MMU; la mediana es sobre ratios de medianas por arranque, no sobre muestras individuales. El formato admite también campañas de dos perfiles (incluido Zephyr una vez validado). Sin umbral temporal de bloqueo por ruido de CI.

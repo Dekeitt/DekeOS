@@ -11,7 +11,7 @@ permissions:
 jobs:
   compute:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -61,6 +61,11 @@ jobs:
         shell: bash
         run: |
           python3 benchmarks/compute_campaign.py "$RUNNER_TEMP/baremetal.elf" "$RUNNER_TEMP/nano-compute-src/zig-out/bin/nano-shell.elf" "$RUNNER_TEMP/compute-campaign.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: MMU-enabled bare-metal reference and balanced matrix
+        shell: bash
+        run: |
+          zig cc -target aarch64-freestanding-none -O2 -DNB_MMU -ffreestanding -fno-stack-protector -nostdlib -Wl,-T,benchmarks/baremetal/link_mmu.ld benchmarks/baremetal/start_mmu.S benchmarks/baremetal/main.c benchmarks/baremetal/work.S -o "$RUNNER_TEMP/baremetal-mmu.elf"
+          python3 benchmarks/compute_matrix.py --profile "bare-mmu=$RUNNER_TEMP/baremetal-mmu.elf" --profile "bare=$RUNNER_TEMP/baremetal.elf" --profile "nano=$RUNNER_TEMP/nano-compute-src/zig-out/bin/nano-shell.elf" --output "$RUNNER_TEMP/compute-matrix.json" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Preserve compute reports
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -71,4 +76,5 @@ jobs:
             ${{ runner.temp }}/nano-el0.json
             ${{ runner.temp }}/compute-comparison.json
             ${{ runner.temp }}/compute-campaign.json
+            ${{ runner.temp }}/compute-matrix.json
           retention-days: 90

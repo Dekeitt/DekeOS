@@ -10,8 +10,8 @@
     {
       "name": "Bare metal ARM64",
       "architecture": "aarch64",
-      "status": "pending",
-      "notes": "reference without OS"
+      "status": "verified",
+      "notes": "Original no-OS reference verified in run 52191973195; MMU-enabled variant experimental"
     },
     {
       "name": "FreeRTOS",
@@ -22,8 +22,8 @@
     {
       "name": "Zephyr",
       "architecture": "aarch64",
-      "status": "pending",
-      "notes": "qemu_cortex_a53"
+      "status": "experimental",
+      "notes": "qemu_cortex_a53 adapter implemented; CI validation pending"
     },
     {
       "name": "ThreadX",
