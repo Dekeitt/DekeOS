@@ -51,8 +51,9 @@
     {
       "name": "MenuetOS",
       "architecture": "x86_64",
-      "status": "pending",
-      "notes": "https://www.menuetos.net/"
+      "status": "experimental",
+      "notes": "Menuet64 original native app and data collector. User obtains licensed image directly; no automated download, redistribution, or guest validation yet.",
+      "source": "https://www.menuetos.net/download.htm"
     },
     {
       "name": "Bare metal x86",
