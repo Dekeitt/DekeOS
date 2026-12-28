@@ -14,6 +14,7 @@ WORKFLOWS={
     "nanobench-kernel.yml":("nanobench-kernel","kernel-campaign.json","NanoOS-kernel-campaign-v1"),
     "nanobench-freertos.yml":None,"nanobench-zephyr.yml":None,"nanobench-threadx.yml":None,
     "nanobench-x86.yml":None,"nanobench-baremetal-os.yml":None,"nanobench-ipc-ab.yml":None,
+    "nanobench-ia32.yml":None,"nanobench-menuet64.yml":None,"nanobench-rtos-latency.yml":None,
 }
 REPO_PATTERN=re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 SHA_PATTERN=re.compile(r"[0-9a-f]{40}")

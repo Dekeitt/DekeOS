@@ -1,6 +1,7 @@
 """Same-runner RTOS synchronization and timer-service latency campaigns."""
 import argparse
 import itertools
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -66,7 +67,10 @@ def main():
     for s in SYSTEMS: p.add_argument("--"+s,type=Path,required=True)
     p.add_argument("--logs",type=Path,required=True)
     p.add_argument("--output",type=Path,required=True)
+    p.add_argument("--trend",type=Path)
+    p.add_argument("--zephyr-revisions",type=Path)
     a=p.parse_args()
+    if a.trend and not a.zephyr_revisions: raise ValueError("trend requires pinned actual Zephyr revisions")
     a.logs.mkdir(parents=True,exist_ok=True)
     rounds=[]
     for i,order in enumerate(itertools.permutations(SYSTEMS)):
@@ -78,7 +82,13 @@ def main():
     for s,metrics in results.items():
         for name,value in metrics.items():
             if isinstance(value,dict): print(f"NB LAT {s} {name} n={len(value['samples'])} median={value['median']:.3f} p95={value['p95']:.3f} p99={value['p99']:.3f} max={value['max']:.3f}")
-    a.output.write_text(json.dumps(dict(schema=1,workload="rtos-semaphore-timer-10hz-v1",commit=os.environ.get("GITHUB_SHA","local"),profiles={s:dict(gic=3 if s=="zephyr" else 2,memory_mib=128 if s=="zephyr" else 32) for s in SYSTEMS},
+    report=dict(schema=1,workload="rtos-semaphore-timer-10hz-v1",commit=os.environ.get("GITHUB_SHA","local"),profiles={s:dict(gic=3 if s=="zephyr" else 2,memory_mib=128 if s=="zephyr" else 32) for s in SYSTEMS},
         host=dict(machine=platform.machine(),cpu=next((x for x in Path("/proc/cpuinfo").read_text().splitlines() if x.startswith("model name")),"unknown"),qemu=subprocess.check_output(["qemu-system-aarch64","--version"],text=True).splitlines()[0]),
-        rounds=rounds,metrics=results,limitations="Six balanced same-runner rounds. Timer event is board IRQ dispatch for FreeRTOS/ThreadX and timer callback in interrupt context for Zephyr, not common vector entry. RTT includes semaphore operations and two handoffs; no bare scheduler-switch-only claim. Differences in GIC/RAM/MMU; TCG jitter does not certify physical deadlines. Observed maxima only."),indent=2,allow_nan=False)+"\n")
+        rounds=rounds,metrics=results,limitations="Six balanced same-runner rounds. Timer event is board IRQ dispatch for FreeRTOS/ThreadX and timer callback in interrupt context for Zephyr, not common vector entry. RTT includes semaphore operations and two handoffs; no bare scheduler-switch-only claim. Differences in GIC/RAM/MMU; TCG jitter does not certify physical deadlines. Observed maxima only.")
+    a.output.write_text(json.dumps(report,indent=2,allow_nan=False)+"\n")
+    if a.trend:
+        metrics={s+"/"+k:dict(unit="us",deterministic=False,**d) for s,m in results.items() for k,d in m.items() if isinstance(d,dict) and k!="timer_period_us"}
+        build=dict(freertos="dbf70559b27d39c1fdb68dfb9a32140b6a6777a0",threadx="06dabb0ad0403f59889ce85eeb3d48dbd9d3759b",zephyr=hashlib.sha256(a.zephyr_revisions.read_bytes()).hexdigest(),gcc=subprocess.check_output(["aarch64-linux-gnu-gcc","--version"],text=True).splitlines()[0])
+        trend=dict(schema=1,system="NanoBench-RTOS-latency-v1",commit=report["commit"],platform=json.dumps(dict(host=report["host"],profiles=report["profiles"],build=build,workload=report["workload"],accel="tcg",cpu="cortex-a53"),sort_keys=True),metrics=metrics)
+        a.trend.write_text(json.dumps(trend,indent=2,allow_nan=False)+"\n")
 if __name__=="__main__": main()

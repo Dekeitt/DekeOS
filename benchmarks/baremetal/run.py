@@ -12,13 +12,22 @@ def main():
     for _ in range(100000):
         expected=(expected*6364136223846793005+1)&((1<<64)-1)
     mode=sys.argv[2] if len(sys.argv)>2 else "bare"
-    if mode not in ("bare","bare-mmu","nano","nano-syscall","zephyr","freertos","threadx"): raise ValueError("unknown system")
+    if mode not in ("bare","bare-mmu","nano","nano-syscall","zephyr","freertos"): raise ValueError("unknown system")
     # Zephyr v4.1.0 board DTS describes 128 MiB and GICv3. Do not boot
     # a GICv3 guest against NanoOS's GICv2 machine.
     gic=3 if mode=="zephyr" else 2
     memory=128 if mode=="zephyr" else 32
     machine=f"virt-8.2,virtualization=off,secure=off,gic-version={gic}"
     cmd=["qemu-system-aarch64","-machine",machine,"-cpu","cortex-a53","-accel","tcg","-smp","1","-m",f"{memory}M","-nic","none","-no-reboot","-display","none","-monitor","none","-serial","stdio","-kernel",sys.argv[1]]
+    accel="tcg"; cpu="cortex-a53"
+    if len(sys.argv)>3:
+        if sys.argv[3:]!=["--kvm"] or mode not in ("bare","bare-mmu","nano"): raise ValueError("unsupported accelerator profile")
+        sys.path.insert(0,str(__import__("pathlib").Path(__file__).resolve().parents[1]))
+        from hardware_arm64 import host_identity
+        host_identity()
+        accel="kvm"; cpu="host"
+        cmd[cmd.index("-accel")+1]=accel
+        cmd[cmd.index("-cpu")+1]=cpu
     syscalls=mode=="nano-syscall"
     nano=mode in ("nano","nano-syscall")
     p=subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
@@ -43,7 +52,7 @@ def main():
                     line=line.strip()
                     tail.append(line.decode("utf-8",errors="replace")[:512])
                     if line.startswith(b"NB FREQ "): freq=int(line.split()[2])
-                    elif line.startswith(b"NB RTOS FAIL"): raise ValueError("RTOS assertion")
+                    elif line.startswith(b"NB RTOS FAIL"): raise ValueError("FreeRTOS assertion")
                     elif line.startswith(b"NB RTOS READY "):
                         if rtos is not None: raise ValueError("duplicate RTOS proof")
                         ticks,peer,el,sctlr=map(int,line.split()[3:])
@@ -73,11 +82,11 @@ def main():
         if syscalls:
             print(json.dumps(svc_report(svc_samples,freq)))
             return
-        if mode in ("freertos","threadx") and rtos is None: raise ValueError("missing RTOS scheduler proof")
+        if mode=="freertos" and rtos is None: raise ValueError("missing RTOS scheduler proof")
         if mode=="bare-mmu":
             if state is None or state["sctlr"] & 0x81005 != 0x81005 or state["tcr"] != 0xb5993519 or state["mair"] != 0xff00 or state["daif"] & 0x3c0 != 0x3c0 or state["current_el"] != 4:
                 raise ValueError("MMU reference state mismatch")
-        print(json.dumps(dict(state=state,rtos=rtos,machine=machine,memory_mib=memory,cpu="cortex-a53",accel="tcg",system={"nano":"NanoOS-EL0","bare":"baremetal-arm64","bare-mmu":"baremetal-arm64-mmu","zephyr":"Zephyr","freertos":"FreeRTOS","threadx":"ThreadX"}[mode],frequency=freq,warmup=samples[0],samples_ticks=samples[1:],samples_us=[x*1e6/freq for x in samples[1:]],checksum=expected,iterations=100000)))
+        print(json.dumps(dict(state=state,rtos=rtos,machine=machine,memory_mib=memory,cpu=cpu,accel=accel,system={"nano":"NanoOS-EL0","bare":"baremetal-arm64","bare-mmu":"baremetal-arm64-mmu","zephyr":"Zephyr","freertos":"FreeRTOS"}[mode],frequency=freq,warmup=samples[0],samples_ticks=samples[1:],samples_us=[x*1e6/freq for x in samples[1:]],checksum=expected,iterations=100000)))
     except Exception:
         print("Last guest serial lines:",*tail,buf.decode("utf-8",errors="replace")[-512:],sep="\n",file=sys.stderr)
         raise

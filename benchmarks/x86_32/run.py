@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import os
+import platform
 from pathlib import Path
 import re
 import selectors
@@ -61,7 +62,7 @@ def boot(path,system,clock,log):
             p.wait()
             log.write_bytes(raw)
 
-def campaign(bare,kolibri,logs,output,rounds):
+def campaign(bare,kolibri,logs,output,rounds,trend_directory=None):
     if rounds<4 or rounds%2: raise ValueError("even rounds >=4")
     logs.mkdir(parents=True,exist_ok=True)
     systems={"bare":bare}
@@ -79,15 +80,26 @@ def campaign(bare,kolibri,logs,output,rounds):
         if ratios:
             result[clock]["paired_ratios"]=ratios
             print(f"NB IA32 {clock} paired_ratio={statistics.median(ratios):.6f}")
-    output.write_text(json.dumps(dict(schema=1,workload="ia32-lcg64-100000-v1",machine="pc-i440fx-8.2 Westmere 1CPU 32MiB TCG",
+    report=dict(schema=1,workload="ia32-lcg64-100000-v1",machine="pc-i440fx-8.2 Westmere 1CPU 32MiB TCG",
         commit=os.environ.get("GITHUB_SHA","local"),qemu=subprocess.check_output(["qemu-system-i386","--version"],text=True).splitlines()[0],
         images={s:hashlib.sha256(p.read_bytes()).hexdigest() for s,p in systems.items()},results=result,
-        limitations="32-bit code uses 64-bit arithmetic via two registers; bare interrupts masked, Kolibri native user app CPL3 and preemption enabled; TSC ticks, never hardware cycles or cross-ISA ranking."),indent=2,allow_nan=False)+"\n")
+        limitations="32-bit code uses 64-bit arithmetic via two registers; bare interrupts masked, Kolibri native user app CPL3 and preemption enabled; TSC ticks, never hardware cycles or cross-ISA ranking.")
+    output.write_text(json.dumps(report,indent=2,allow_nan=False)+"\n")
+    if trend_directory:
+        trend_directory.mkdir(parents=True,exist_ok=True)
+        host=dict(machine=platform.machine(),cpu=next((x for x in Path("/proc/cpuinfo").read_text().splitlines() if x.startswith("model name")),"unknown"))
+        for clock,record in result.items():
+            metrics={s+"/tsc":dict(unit="guest TSC ticks",deterministic=False,**m) for s,m in record["metrics"].items()}
+            if "paired_ratios" in record: metrics["kolibri/bare/paired-ratio"]=dict(unit="ratio",deterministic=False,**distribution(record["paired_ratios"]))
+            profile=dict(host=host,qemu=report["qemu"],machine=report["machine"],clock=clock,workload=report["workload"],kolibri="0.7.7.0-9286-g3bab28f5" if kolibri else None)
+            trend=dict(schema=1,system="NanoBench-IA32-"+clock+"-v1",commit=report["commit"],platform=json.dumps(profile,sort_keys=True),metrics=metrics)
+            (trend_directory/(clock+".json")).write_text(json.dumps(trend,indent=2,allow_nan=False)+"\n")
 
 if __name__=="__main__":
     p=argparse.ArgumentParser()
     for name in ("bare","logs","output"): p.add_argument("--"+name,type=Path,required=True)
     p.add_argument("--kolibri",type=Path)
     p.add_argument("--rounds",type=int,default=4)
+    p.add_argument("--trend-directory",type=Path)
     a=p.parse_args()
-    campaign(a.bare,a.kolibri,a.logs,a.output,a.rounds)
+    campaign(a.bare,a.kolibri,a.logs,a.output,a.rounds,a.trend_directory)

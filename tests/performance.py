@@ -19,9 +19,10 @@ SAMPLE = re.compile(rb"BENCH sample=(\d+) cache=(\d+) mount_ticks=(\d+) mount_io
 META = re.compile(rb"BENCH freq=(\d+) mounts=(\d+) reads=(\d+)")
 
 
-def capture(args, marker, timeout=30):
+def capture(args, marker, timeout=30, *, accel="tcg"):
+    if accel not in ("tcg","kvm"): raise ValueError("unsupported accelerator")
     begin = time.monotonic_ns()
-    proc = subprocess.Popen([args[0], "-accel", "tcg", *args[1:]], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+    proc = subprocess.Popen([args[0], "-accel", accel, *args[1:]], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, bufsize=0)
     data = bytearray()
     try:

@@ -30,15 +30,26 @@ NEW="""    if (bytes) |msg| {
     slots[id].p.window.validateToUser(address, @intCast(cap)) catch return -14;
     if (flags == 0) return -11;"""
 
-def prepare(root,candidate):
+SEND_OLD = "    boxes.canSend(id, dest, len) catch |err| return code(err);\n    var buffer: [mailbox.max_message]u8 = undefined;\n    const bytes = buffer[0..@intCast(len)];\n    slots[id].p.window.copyFromUser(frame.gpr[1], bytes) catch return -14;\n    boxes.send(id, dest, bytes) catch unreachable;"
+SEND_NEW = "    boxes.sendFromUser(id, dest, len, &slots[id].p.window, frame.gpr[1]) catch |err| {\n        if (err == error.Fault) return -14;\n        return code(@errorCast(err));\n    };"
+DIRECT = "\n    // EL1 only: caller has masked IRQs and exclusive access to both queues.\n    // The slot remains invisible to peek until the validated copy completes.\n    pub fn sendFromUser(self: *Mailboxes, sender: usize, destination: u64, len: u64, window: anytype, address: u64) (Error || error{Fault})!void {\n        try self.canSend(sender, destination, len);\n        const queue = &self.inbox[@intCast(destination - 1)];\n        const message = &queue.messages[(queue.head + queue.count) % capacity];\n        const n: usize = @intCast(len);\n        window.copyFromUser(address, message.data[0..n]) catch {\n            message.* = .{};\n            return error.Fault;\n        };\n        message.len = n;\n        queue.count += 1;\n    }\n"
+DIRECT_TEST = "\ntest \"direct send: failed partial copy does not publish or damage queued data\" {\n    const t = std.testing;\n    const Mock = struct {\n        fn copyFromUser(_: *@This(), address: u64, dest: []u8) !void {\n            @memset(dest, 0x41);\n            if (address != 1) return error.BadAddress;\n        }\n    };\n    var window: Mock = .{};\n    var boxes: Mailboxes = .{};\n    try boxes.send(0, 2, \"first\");\n    try t.expectError(error.Fault, boxes.sendFromUser(0, 2, 8, &window, 0));\n    try t.expectEqual(@as(usize, 1), boxes.inbox[1].count);\n    try t.expectEqual(@as(usize, 0), boxes.inbox[1].messages[1].len);\n    try t.expectEqualSlices(u8, &([_]u8{0} ** max_message), &boxes.inbox[1].messages[1].data);\n    try t.expectEqualStrings(\"first\", (try boxes.peek(1, max_message)).?);\n    try boxes.sendFromUser(0, 2, max_message, &window, 1);\n    try t.expectError(error.Full, boxes.sendFromUser(0, 2, 1, &window, 1));\n    boxes.consume(1);\n    try t.expectEqualSlices(u8, &([_]u8{0x41} ** max_message), (try boxes.peek(1, max_message)).?);\n    boxes.consume(1);\n    try t.expect((try boxes.peek(1, max_message)) == null);\n    try t.expectError(error.Access, boxes.sendFromUser(0, 1, 1, &window, 1));\n    try t.expectError(error.TooLarge, boxes.sendFromUser(0, 2, max_message + 1, &window, 1));\n    try t.expectError(error.Invalid, boxes.sendFromUser(0, 2, 0, &window, 1));\n}\n"
+EXPERIMENTS = ("receive-validation", "send-direct")
+
+def prepare(root,candidate,experiment="receive-validation"):
     instrument(root)
     runtime=(root/"src/ipc/runtime.zig").read_text()
     if runtime.count(OLD)==1 and NEW not in runtime:
-        if candidate: patch(root,"src/ipc/runtime.zig",OLD,NEW)
+        if candidate or experiment=="send-direct": patch(root,"src/ipc/runtime.zig",OLD,NEW)
     elif runtime.count(NEW)==1 and OLD not in runtime:
-        if not candidate: patch(root,"src/ipc/runtime.zig",NEW,OLD)
+        if not candidate and experiment=="receive-validation": patch(root,"src/ipc/runtime.zig",NEW,OLD)
     else:
         raise ValueError("IPC A/B experiment requires an exact recognized receive path")
+    if experiment=="send-direct" and candidate:
+        patch(root,"src/ipc/runtime.zig",SEND_OLD,SEND_NEW)
+        patch(root,"src/ipc/mailbox.zig","    // Peek no consume",DIRECT+"\n    // Peek no consume")
+        mailbox=root/"src/ipc/mailbox.zig"
+        mailbox.write_text(mailbox.read_text()+DIRECT_TEST)
     p=root/"apps/ipc/main.zig"
     text=p.read_text()
     a=text.index("fn nbPing(id: u64) void {")
@@ -127,7 +138,7 @@ def summarize(pairs):
             median_ratio=statistics.median(median_ratios),p95_ratio=statistics.median(p95_ratios))
     return result
 
-def campaign(control,candidate,output,logs,rounds):
+def campaign(control,candidate,output,logs,rounds,experiment="receive-validation"):
     if rounds<4 or rounds%2: raise ValueError("rounds must be even and >=4")
     logs.mkdir(parents=True,exist_ok=True)
     pairs=[]
@@ -144,7 +155,7 @@ def campaign(control,candidate,output,logs,rounds):
     report=dict(schema=1,workload="ipc-rtt-per-message-v1",commit=os.environ.get("GITHUB_SHA","local"),
         platform=dict(machine=platform.machine(),cpu=next((x for x in Path("/proc/cpuinfo").read_text().splitlines() if x.startswith("model name")),"unknown"),
         qemu=subprocess.check_output(["qemu-system-aarch64","--version"],text=True).splitlines()[0]),
-        candidate="remove duplicate full destination validation only on nonempty receive path",rounds=pairs,metrics=metrics,
+        candidate={"receive-validation":"remove duplicate full destination validation only on nonempty receive path","send-direct":"validated copy directly into unpublished mailbox slot; publish only on success"}[experiment],experiment=experiment,rounds=pairs,metrics=metrics,
         limitations="QEMU TCG; timer reads bracket but are outside the timed interval, crossing is approximate; host scheduling can affect any sample. Per-RTT instrumented protocol is distinct from previous four-RTT batch averages.")
     output.write_text(json.dumps(report,indent=2,allow_nan=False)+"\n")
     for size,m in metrics.items():
@@ -159,7 +170,8 @@ def main():
     c=sub.add_parser("campaign")
     for flag in ("control","candidate","output","logs"): c.add_argument("--"+flag,type=Path,required=True)
     c.add_argument("--rounds",type=int,default=8)
+    for cmd in (t,c): cmd.add_argument("--experiment",choices=EXPERIMENTS,default="receive-validation")
     a=p.parse_args()
-    if a.action=="prepare": prepare(a.archive,a.candidate)
-    else: campaign(a.control,a.candidate,a.output,a.logs,a.rounds)
+    if a.action=="prepare": prepare(a.archive,a.candidate,a.experiment)
+    else: campaign(a.control,a.candidate,a.output,a.logs,a.rounds,a.experiment)
 if __name__=="__main__": main()

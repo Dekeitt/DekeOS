@@ -24,6 +24,14 @@ jobs:
   experiment:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - experiment: receive-validation
+            artifact: nanobench-ipc-ab
+          - experiment: send-direct
+            artifact: nanobench-ipc-send-direct
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Install pinned Zig and QEMU
@@ -43,17 +51,18 @@ jobs:
             git archive HEAD | tar -x -C "$RUNNER_TEMP/$name"
             flag=()
             if [ "$name" = candidate ]; then flag=(--candidate); fi
-            python3 benchmarks/ipc_diagnostic.py prepare "$RUNNER_TEMP/$name" "${flag[@]}"
+            python3 benchmarks/ipc_diagnostic.py prepare "$RUNNER_TEMP/$name" --experiment "${{ matrix.experiment }}" "${flag[@]}"
+            (cd "$RUNNER_TEMP/$name" && zig test src/ipc/mailbox.zig)
             (cd "$RUNNER_TEMP/$name" && zig build ipc-image)
           done
       - name: Eight paired independent boots
         run: |
-          python3 benchmarks/ipc_diagnostic.py campaign --control "$RUNNER_TEMP/control/zig-out/bin/nano-ipc.elf" --candidate "$RUNNER_TEMP/candidate/zig-out/bin/nano-ipc.elf" --output "$RUNNER_TEMP/ipc-ab.json" --logs "$RUNNER_TEMP/ipc-ab-logs" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 benchmarks/ipc_diagnostic.py campaign --experiment "${{ matrix.experiment }}" --control "$RUNNER_TEMP/control/zig-out/bin/nano-ipc.elf" --candidate "$RUNNER_TEMP/candidate/zig-out/bin/nano-ipc.elf" --output "$RUNNER_TEMP/ipc-ab.json" --logs "$RUNNER_TEMP/ipc-ab-logs" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Preserve reports and validated boot logs
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: nanobench-ipc-ab
+          name: ${{ matrix.artifact }}
           path: |
             ${{ runner.temp }}/ipc-ab.json
             ${{ runner.temp }}/ipc-ab-logs/

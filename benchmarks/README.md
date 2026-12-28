@@ -13,7 +13,7 @@ Añadir --baseline report-anterior.json para comparar. Se rechazan plataformas d
 
 ## Comparativa externa
 
-systems.json es el inventario de objetivos, no una tabla de resultados. Los adaptadores externos aún no están implementados. No se atribuyen mediciones a sistemas no ejecutados.
+systems.json es el inventario de objetivos, no una tabla de resultados. El estado y la procedencia de los adaptadores se documentan allí y en results/. No se atribuyen mediciones a sistemas no ejecutados.
 
 Grupo ARM64: bare metal, NanoOS, FreeRTOS, Zephyr y ThreadX; Cortex-A53, un núcleo, misma máquina y versión de emulador. Grupo x86: bare metal, BareMetal OS, KolibriOS, MenuetOS; misma CPU virtual y dispositivos cuando sea posible. No comparar tiempos absolutos entre arquitecturas. Fijar revisiones, hashes de imágenes y herramientas antes de ejecutar. MenuetOS: comprobar licencia y no redistribuir binarios sin autorización.
 
@@ -98,3 +98,12 @@ nanobench-ipc-ab.yml measures individual validated RTTs (8/64 B) on alternating 
 ## Historical dashboard
 
 Run `python3 benchmarks/history.py --output history` for offline index.html and history.json from the archived verified campaigns. Add `--live --repo Dekeitt/nano-os --branch feat/nanobench` with authenticated gh for the latest successful compute/kernel reports and CI statuses (three available reports per workflow by default). Reports are grouped by exact platform, system, metric and unit. The history workflow publishes an artifact on commit/PR and can be dispatched after comparisons finish; after integration into main it also runs after completed main compute/kernel workflows. Expired artifacts are identified, not imputed. No GitHub Pages publication is assumed.
+
+## IA-32, Menuet64, RTOS latency, KVM and frozen policies
+
+- IA-32 reference and KolibriOS: verified same-runner two-clock workload, [run 52309652780](https://github.com/Dekeitt/nano-os/actions/runs/52309652780); see x86_32 and results archive. x86 is not directly compared with AArch64.
+- Menuet64: original application/collector validated, no proprietary OS image fetched or redistributed; locally licensed installation and guest measurements remain pending. See menuet64/README.md.
+- RTOS latency: six permutations, same runner; FreeRTOS, ThreadX and Zephyr, semaphore ping-pong and 10-Hz timer service-to-high-priority thread; raw samples, p95/p99/max and absolute 100-ms period error. The measurement starts in board IRQ service or Zephyr timer callback, not vector arrival. GIC/RAM/MMU differ; observed TCG maxima are not WCET.
+- IPC: send-direct A/B candidate only in disposable archives. No change in production send path. Failed copies must scrub unpublished slots; FIFO, capacity and user-memory validation retained. Separate result from receive-validation A/B.
+- Physical ARM64: dedicated manual GitHub Actions workflow on main, runner labels self-hosted/Linux/ARM64/nanobench-kvm; set repository variable NANOBENCH_HARDWARE_ID to a stable nonsecret hardware/config identifier. Preinstall Zig 0.15.2, Python 3, QEMU with KVM and virt-8.2/GICv2 support; runner account needs /dev/kvm access. No fallback to TCG or package installation. Use an isolated, trusted runner (restrict who may change main and dispatch). KVM uses a physical CPU but virtual devices; direct board boot requires a board-specific BSP and serial access. No physical run is claimed until artifacts exist.
+- Frozen policy calibration: see policies/README.md. Exact system+platform matching, 8 training commits + 2 held out, no retry duplicates, no automatic approval. Existing 25% combined provisional timing warning remains active until reviewed calibration; new policies record separate median/p95/p99/max. No approved empirical policy is asserted.

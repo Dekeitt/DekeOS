@@ -69,9 +69,12 @@ def process_cpu_ticks(pid):
     tail=Path(f"/proc/{pid}/stat").read_text().rsplit(")",1)[1].split()
     return int(tail[11])+int(tail[12])
 
-def idle_sample(elf,logs,index):
+def idle_sample(elf,logs,index,accel="tcg"):
     cmd=normal_command(str(elf),32)
-    p=subprocess.Popen([cmd[0],"-accel","tcg",*cmd[1:]],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,bufsize=0)
+    if accel=="kvm":
+        from hardware_arm64 import kvm_command
+        cmd=kvm_command(cmd)
+    p=subprocess.Popen([cmd[0],"-accel",accel,*cmd[1:]],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,bufsize=0)
     data=bytearray()
     try:
         deadline=time.monotonic()+10
@@ -103,9 +106,13 @@ def idle_sample(elf,logs,index):
         except subprocess.TimeoutExpired: p.kill();p.wait()
         (logs/f"idle-{index}.log").write_bytes(data)
 
-def run_boot(elf,memory,marker,validator,logfile,timeout=15):
+def run_boot(elf,memory,marker,validator,logfile,timeout=15,accel="tcg"):
     try:
-        data,ms=capture(normal_command(str(elf),memory),marker,timeout)
+        cmd=normal_command(str(elf),memory)
+        if accel=="kvm":
+            from hardware_arm64 import kvm_command
+            cmd=kvm_command(cmd)
+        data,ms=capture(cmd,marker,timeout,accel=accel)
         logfile.write_bytes(data)
         validator(data)
         return data,ms
@@ -119,16 +126,21 @@ def main():
     p.add_argument("--output",required=True,type=Path)
     p.add_argument("--logs",required=True,type=Path)
     p.add_argument("--baseline",type=Path)
+    p.add_argument("--kvm",action="store_true")
     a=p.parse_args()
+    accel="kvm" if a.kvm else "tcg"
+    if a.kvm:
+        from hardware_arm64 import host_identity
+        hardware=host_identity()
     a.logs.mkdir(parents=True,exist_ok=True)
     metrics={}
     def add(key,values,unit,deterministic=False):
         metrics[key]=dict(unit=unit,deterministic=deterministic,**distribution(values))
     raw={"scheduler":[],"ipc":[],"footprint":{},"idle":[]}
     for i in range(5):
-        d,_=run_boot(a.probe,32,SCHED_MARKER,lambda data: validate_boot(data,32,True),a.logs/f"scheduler-{i}.log")
+        d,_=run_boot(a.probe,32,SCHED_MARKER,lambda data: validate_boot(data,32,True),a.logs/f"scheduler-{i}.log",accel=accel)
         raw["scheduler"].append(scheduler_samples(d))
-        d,_=run_boot(a.ipc_bench,32,IPC_MARKER,validate_ipc,a.logs/f"ipc-bench-{i}.log")
+        d,_=run_boot(a.ipc_bench,32,IPC_MARKER,validate_ipc,a.logs/f"ipc-bench-{i}.log",accel=accel)
         raw["ipc"].append(ipc_samples(d))
     freqs={row["frequency"] for row in raw["scheduler"]+raw["ipc"]}
     if len(freqs)!=1: raise ValueError("guest frequency mismatch")
@@ -144,7 +156,7 @@ def main():
             for i in range(2):
                 try:
                     validator=(lambda data: validate_boot(data,memory,False)) if profile=="normal" else validate_ipc
-                    d,ms=run_boot(elf,memory,marker,validator,a.logs/f"ram-{profile}-{memory}-{i}.log",timeout=8)
+                    d,ms=run_boot(elf,memory,marker,validator,a.logs/f"ram-{profile}-{memory}-{i}.log",timeout=8,accel=accel)
                     trials.append(dict(status="passed",elapsed_ms=ms,**boot_counts(d,memory)))
                 except (RuntimeError,ValueError,AssertionError) as error:
                     trials.append(dict(status="failed",reason=str(error)[-512:]))
@@ -156,7 +168,7 @@ def main():
         add(f"footprint/{profile}/minimum_tested_ram",[minimum],"MiB",True)
         add(f"footprint/{profile}/reserved_pages_32m",[r["reserved_pages"] for r in runs[-1]["trials"]],"pages",True)
         raw["footprint"][profile]=dict(sizes=sizes,runs=runs,minimum_tested_ram_mib=minimum)
-    for i in range(5): raw["idle"].append(idle_sample(a.normal,a.logs,i))
+    for i in range(5): raw["idle"].append(idle_sample(a.normal,a.logs,i,accel))
     add("idle/host_cpu",[r["core_percent"] for r in raw["idle"]],"percent of one host core")
     host=dict(machine=platform.machine(),
               cpu=next((x for x in Path("/proc/cpuinfo").read_text().splitlines() if x.startswith("model name")),"unknown"),
@@ -164,6 +176,8 @@ def main():
     report=dict(schema=1,system="NanoOS-kernel-campaign-v1",platform=json.dumps(host,sort_keys=True)+"/virt-8.2 cortex-a53 TCG Zig 0.15.2 ReleaseSmall",
                 commit=os.environ.get("GITHUB_SHA") or subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip(),
                 metrics=metrics,raw=raw,limitations="instrumented vector interval excludes initial and final GPR operations/ERET; scheduler probe checks included; IPC batch average includes branch switches and validation; idle CPU is host QEMU process duty, not guest energy")
+    if a.kvm:
+        report.update(system="NanoOS-ARM64-KVM-kernel-v1",platform=json.dumps(hardware,sort_keys=True),limitations=report["limitations"]+"; physical ARM64 via KVM, virtual devices; not direct board boot or real-time certification")
     a.output.write_text(json.dumps(report,indent=2,allow_nan=False)+"\n")
     for key,m in metrics.items(): print(f"NB KERNEL {key} median={m['median']:.6f} p95={m['p95']:.6f} {m['unit']}",flush=True)
     for profile,r in raw["footprint"].items(): print("RAM",profile,[(rr["memory_mib"],[t["status"] for t in rr["trials"]]) for rr in r["runs"]],flush=True)
