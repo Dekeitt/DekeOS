@@ -20,3 +20,18 @@ Menuet64 is available for personal and educational use under its own license; co
    ```
 
 Only the new benchmark application and numerical output are eligible for CI artifacts. The collector validates CPL3, positive elapsed timestamps, and every workload checksum. The output is marked user-attested data, not a CI-verified boot. No speed claim until the guest has been run.
+
+## Paired private campaign against the same bare-metal reference
+
+On Linux with QEMU and mtools installed, `private_campaign.py` automates alternating bare/Menuet rounds on the same host, Q35/Westmere/256 MiB/one vCPU. It starts the Menuet graphical guest manually (you launch NANOBEN and close QEMU after the report is flushed), copies only numerical data, verifies the original input hashes are unchanged, and removes all temporary guest images. It must not be used on an image unless the license permits this private copy and execution. CI tests the collector and the QEMU device configuration with a blank disk, never with MenuetOS. The actual Menuet boot is still user-attested/unverified.
+
+Build the matched bare ELF from the repository root:
+
+```sh
+as --64 benchmarks/x86/start.S -o /tmp/nb-start.o
+as --64 benchmarks/x86/work64.S -o /tmp/nb-work64.o
+ld -m elf_x86_64 -T benchmarks/x86/link.ld /tmp/nb-start.o /tmp/nb-work64.o -o /tmp/nb-bare.elf
+python3 benchmarks/menuet64/private_campaign.py --image /path/to/authorized-menuet.img --app /tmp/NANOBEN --bare /tmp/nb-bare.elf --version YOUR_VERSION --rounds 6 --clock wall --output menuet-paired.json --private-license
+```
+
+Run `--clock icount` separately if the guest supports it. Do not mix the results. Only share the numerical JSON if authorized; never upload the image. Existing compute comparisons have different guest devices/privilege and are not an isolated kernel-overhead measure.

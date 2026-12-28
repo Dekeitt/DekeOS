@@ -17,7 +17,7 @@ WORKFLOWS={
     "nanobench-ia32.yml":("nanobench-ia32", (("ia32-trends/icount.json","NanoBench-IA32-icount-v1"),("ia32-trends/wall.json","NanoBench-IA32-wall-v1"))),
     "nanobench-menuet64.yml":None,
     "nanobench-rtos-latency.yml":("nanobench-rtos-latency", (("rtos-latency-trend-idle.json","NanoBench-RTOS-latency-idle-v2"),("rtos-latency-trend-cpu.json","NanoBench-RTOS-latency-cpu-v2"))),
-    "nanobench-ipc-phase.yml":None,"nanobench-ipc-irq-fast.yml":None,
+    "nanobench-ipc-phase.yml":None,"nanobench-ipc-irq-fast.yml":None,"nanobench-calibration.yml":None,
 }
 REPO_PATTERN=re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 SHA_PATTERN=re.compile(r"[0-9a-f]{40}")

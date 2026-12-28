@@ -1,0 +1,47 @@
+name: NanoBench same-host calibration replay
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, feat/nanobench]
+    paths:
+      - 'benchmarks/calibration/**'
+      - 'benchmarks/calibration_replay.py'
+      - 'benchmarks/test_calibration_replay.py'
+      - '.github/workflows/nanobench-calibration.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install pinned Zig and QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-arm
+          curl --fail --silent --show-error --location --retry 3 https://ziglang.org/download/0.15.2/zig-x86_64-linux-0.15.2.tar.xz -o /tmp/zig.tar.xz
+          echo "02aa270f183da276e5b5920b1dac44a63f1a49e55050ebde3aecc9eb82f93239  /tmp/zig.tar.xz" | sha256sum -c -
+          tar -xf /tmp/zig.tar.xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/zig-x86_64-linux-0.15.2" >> "$GITHUB_PATH"
+      - name: Test replay manifest and calibration protocol
+        run: python3 -m unittest discover -s benchmarks
+      - name: Ten CI-verified source revisions on one host (unapproved candidate)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 benchmarks/calibration_replay.py --manifest benchmarks/calibration/compute-reference.json --repo "$GITHUB_REPOSITORY" --output "$RUNNER_TEMP/nb-calibration" --work "$RUNNER_TEMP/nb-calibration-work" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Store normalized reports, raw JSON and unapproved candidate if valid
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: nanobench-same-host-calibration
+          path: ${{ runner.temp }}/nb-calibration/
+          retention-days: 90

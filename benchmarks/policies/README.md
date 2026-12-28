@@ -8,3 +8,7 @@ No approved policies exist yet. Each file name is the SHA256 of the exact JSON p
 4. Existing provisional CI budgets remain active. CI checks the exact policy if it exists. Deterministic work increases fail. TCG tail/median violations warn; KVM/native/IA-32 instruction-clock p95 or median violations fail. p99 and max violations warn (not WCET proofs); establish separate deadline requirements for real-time safety.
 
 The floor is a chosen starting margin (15% TCG, 5% KVM/native, 0% instruction clock); the actual limit also includes observed training maximum and 6 scaled MAD. These are engineering limits, not confidence bounds or certified hard real-time deadlines. Calibrated policies cannot be truthfully published until the independent matching runs are available.
+
+## Same-host replay
+
+`nanobench-calibration.yml` verifies the ten explicit compute-run IDs in calibration/compute-reference.json against GitHub Actions, asserts every SHA is an ancestor, and replays the ten archived guest sources on one host with the current canonical compute harness (8 training, 2 chronologically newer held-out commits, interleaved execution order). It retains raw matrix/syscall reports and normalized metrics for each commit. A holdout failure is an explicit failing run with a rejection report; a passing candidate is always `approved=false` and is not placed in this directory. One host session is not between-day hardware validation; review all values and provenance before freezing an exact platform policy.
