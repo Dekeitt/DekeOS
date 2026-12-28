@@ -46,7 +46,7 @@ jobs:
             for scrub in false true; do
               for bitmap in false true; do
                 path="$RUNNER_TEMP/nano-bootstart-$mode-$scrub-$bitmap"
-                zig build persistent-image -Doptimize="$mode" -Dboot-benchmark=true -Dboot-scrub-words="$scrub" -Dboot-map-bitmap="$bitmap" --prefix "$path"
+                zig build persistent-image -Doptimize="$mode" -Dmem-asm=false -Dboot-benchmark=true -Dboot-scrub-words="$scrub" -Dboot-map-bitmap="$bitmap" --prefix "$path"
                 if [ "$bitmap" = false ]; then
                   echo "BOOT START DISASM $mode scrub=$scrub"
                   aarch64-linux-gnu-objdump -d "$path/bin/nano-persistent.elf" > "$path/disassembly.txt"
@@ -73,6 +73,16 @@ jobs:
           python3 tests/apps_smoke.py zig-out/bin/nano-apps.elf 8
           zig build persistent-image
           python3 tests/persistent_smoke.py zig-out/bin/nano-persistent.elf 8
+
+      - name: Consola en reposo e instrucciones de invitado (QEMU TCG)
+        run: |
+          zig build shell-image storage-image
+          python3 tests/console_wait.py --shell zig-out/bin/nano-shell.elf --storage zig-out/bin/nano-storage.elf | tee -a "$GITHUB_STEP_SUMMARY"
+          for asm in false true; do
+            zig build persistent-image -Dsymbols=true -Dmem-asm="$asm" --prefix "$RUNNER_TEMP/nano-profile-$asm"
+            echo "mem-asm=$asm" | tee -a "$GITHUB_STEP_SUMMARY"
+            python3 tests/tcg_profile.py "$RUNNER_TEMP/nano-profile-$asm/bin/nano-persistent.elf" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
 
       - name: Latencia de entrada A/B (QEMU TCG)
         run: |
