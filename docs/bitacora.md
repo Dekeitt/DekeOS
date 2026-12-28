@@ -539,4 +539,7 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
   humo a 8 MiB y benchmarks H17–H24 completos. Mismo conjunto en verde en
   [CI #152](https://github.com/Dekeitt/nano-os/actions/runs/52356916262). TCG, no
   hardware. [Informe](26-hot-paths.md).
+- El paso de CI de consola usaba `| tee` sin `pipefail`: un fallo habría
+  quedado oculto. #152 midió bien, pero no podía fallar por esa prueba;
+  corregido con `shell: bash`.
 - H25 pierde prioridad: allocateRun/freeRun no aparecen en los perfiles.

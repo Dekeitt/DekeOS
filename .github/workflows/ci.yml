@@ -75,6 +75,7 @@ jobs:
           python3 tests/persistent_smoke.py zig-out/bin/nano-persistent.elf 8
 
       - name: Consola en reposo e instrucciones de invitado (QEMU TCG)
+        shell: bash # pipefail: tee no debe ocultar un fallo
         run: |
           zig build shell-image storage-image
           python3 tests/console_wait.py --shell zig-out/bin/nano-shell.elf --storage zig-out/bin/nano-storage.elf | tee -a "$GITHUB_STEP_SUMMARY"
