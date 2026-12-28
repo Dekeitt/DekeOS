@@ -53,3 +53,11 @@ Second [IPC A/B CI 52302680232](https://github.com/Dekeitt/nano-os/actions/runs/
 ## First verified RTOS timer and semaphore latency campaign
 
 [CI 52312988710](https://github.com/Dekeitt/nano-os/actions/runs/52312988710) passed all steps, with 36 validated serial logs (three OS × two profiles × six independent boots). The archived summary was independently regenerated from those logs and reconciled with the raw reports. [Artifact 18059035048](https://github.com/Dekeitt/nano-os/actions/runs/52312988710/artifacts/18059035048). TCG observations only; timer-service-to-thread windows are not identical vector-entry latency, configurations differ, and semaphore RTT is not NanoOS isolated IPC. Under CPU load p95 service-to-thread: FreeRTOS 84.368 us, ThreadX 44.480 us, Zephyr 37.280 us. Maximum absolute timer period errors: 3307.984, 1347.760, 736.912 us respectively.
+
+## Verified IPC timer-phase A/B (send-direct)
+
+[CI 52317035281](https://github.com/Dekeitt/nano-os/actions/runs/52317035281) passed sixteen independent boots, 640 measured RTTs (plus warmups). The archive was reconstructed by validating all sixteen serial logs and recomputing distributions; [artifact 18058093390](https://github.com/Dekeitt/nano-os/actions/runs/52317035281/artifacts/18058093390). Control medians 71.496/264.008 us (8 B far/near), 71.840/264.520 us (64 B far/near); 80/80 near 64 B control RTTs observed an IRQ, 0/80 far. Candidate near p95 increased (64 B 308.608→321.360 us), and the candidate far 64 B maximum was 874.336 us without observed IRQ. Reject production promotion of direct send. Timing is TCG; last observed EL0 IRQ handler timestamp is not physical interrupt arrival.
+
+## IRQ same-context experiment
+
+The new `ipc_irq_fast.py` A/B applies the candidate only to a disposable archive. Both variants retain production copy paths. When the peer is blocked with a pending receive and the running task has no pending receive, the candidate returns from the acknowledged timer IRQ without deactivating/reactivating the current validated address space; a ready peer still schedules normally. The packed timestamp/route and session counters validate the route, and the original IPC isolation, permission fault, memory accounting and revocation tests must still pass. No promotion without measured results and review.

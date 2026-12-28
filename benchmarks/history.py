@@ -17,7 +17,7 @@ WORKFLOWS={
     "nanobench-ia32.yml":("nanobench-ia32", (("ia32-trends/icount.json","NanoBench-IA32-icount-v1"),("ia32-trends/wall.json","NanoBench-IA32-wall-v1"))),
     "nanobench-menuet64.yml":None,
     "nanobench-rtos-latency.yml":("nanobench-rtos-latency", (("rtos-latency-trend-idle.json","NanoBench-RTOS-latency-idle-v2"),("rtos-latency-trend-cpu.json","NanoBench-RTOS-latency-cpu-v2"))),
-    "nanobench-ipc-phase.yml":None,
+    "nanobench-ipc-phase.yml":None,"nanobench-ipc-irq-fast.yml":None,
 }
 REPO_PATTERN=re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 SHA_PATTERN=re.compile(r"[0-9a-f]{40}")
@@ -63,6 +63,12 @@ def archive(path):
             for name,stats in measures.items():
                 if name=="periods_above_150ms": add(f"{profile}/{system}/{name}",stats,"events"); continue
                 for stat in ("median","p95","p99","max"): add(f"{profile}/{system}/{name}/{stat}",stats[stat],"us")
+    for group,m in d.get("ipc_phase",{}).items():
+        for k in ("median_ratio","p95_ratio"): add(f"{group}/{k}",m[k],"time ratio")
+        for variant,stats in m["modes"].items():
+            for k,v in stats["stats"].items(): add(f"{group}/{variant}/{k}",v,"us")
+            for k in ("irq_in_window","deadline_crossings","irq_after_window","fast_in_window","yield_in_window"):
+                if k in stats: add(f"{group}/{variant}/{k}",stats[k],"events")
     for key in ("kernel_bytes","loader_bytes"):
         if key in d: add(key,d[key],"bytes")
     if not metrics: raise ValueError(f"unrecognized archive {path.name}")
