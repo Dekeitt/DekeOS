@@ -27,3 +27,11 @@ Second [CI 52252364331](https://github.com/Dekeitt/nano-os/actions/runs/52252364
 ## First verified Zephyr compute campaign
 
 [CI 52253802258](https://github.com/Dekeitt/nano-os/actions/runs/52253802258) passed. Zephyr v4.1.0 built with minimal libc and no outline atomics; standalone checksum and 12 balanced same-runner rounds passed. Zephyr/bare median paired time ratio 0.983082; NanoOS/bare 0.994525. [Artifact 18033855706](https://github.com/Dekeitt/nano-os/actions/runs/52253802258/artifacts/18033855706) includes raw samples, manifest, actual revisions and configuration. This checks compute in a running Zephyr main thread, not its scheduling latency; native GICv3/128 MiB differs from other machines (GICv2/32 MiB).
+
+## First verified ThreadX compute campaign
+
+[CI 52300292505](https://github.com/Dekeitt/nano-os/actions/runs/52300292505) passed: pinned 6.4.2, scheduler proof (two ticks and two peer runs), 12 balanced rounds. ThreadX/bare median paired time ratio 1.002580; NanoOS/bare 1.001949. [Artifact 18052426875](https://github.com/Dekeitt/nano-os/actions/runs/52300292505/artifacts/18052426875) holds raw reports. No hardware performance claim.
+
+## First verified independent x86_64 reference
+
+[CI 52300656778](https://github.com/Dekeitt/nano-os/actions/runs/52300656778) passed 6 protocol tests and 5 independent boots per clock model (50 measured samples each). TCG icount median/p95 400015/400015 virtual TSC ticks; TCG wall median/p95 247819/405548 ticks. [Artifact 18052586230](https://github.com/Dekeitt/nano-os/actions/runs/52300656778/artifacts/18052586230). These clock models are not interchangeable, nor comparable to ARM64 timings.

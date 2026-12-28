@@ -30,15 +30,16 @@
     {
       "name": "ThreadX",
       "architecture": "aarch64",
-      "status": "experimental",
-      "notes": "6.4.2 commit 06dabb0ad0403f59889ce85eeb3d48dbd9d3759b; Cortex-A53 GNU EL1 port; board glue and timer/peer proof; CI pending",
+      "status": "verified",
+      "notes": "6.4.2 commit 06dabb0ad0403f59889ce85eeb3d48dbd9d3759b; EL1 static threads and timer proof; 12-round matrix passed 52300292505",
       "source": "https://github.com/eclipse-threadx/threadx"
     },
     {
       "name": "BareMetal OS",
       "architecture": "x86_64",
-      "status": "pending",
-      "notes": "https://github.com/ReturnInfinity/BareMetal"
+      "status": "experimental",
+      "notes": "Pinned Pure64 and kernel, injected x86_64 shared compute payload; q35 Westmere paired reference; CI pending",
+      "source": "https://github.com/ReturnInfinity/BareMetal"
     },
     {
       "name": "KolibriOS",
@@ -55,8 +56,8 @@
     {
       "name": "Bare metal x86",
       "architecture": "x86_64",
-      "status": "experimental",
-      "notes": "Original Multiboot x86_64 reference; 32-bit entry, long mode, same LCG workload, independent TCG wall and icount clock models; CI pending. Not comparable directly with ARM64."
+      "status": "verified",
+      "notes": "x86_64 Multiboot reference verified in 52300656778; separate wall/icount models; same shared payload now also used in BareMetal OS adapter"
     }
   ]
 }

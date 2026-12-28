@@ -1,0 +1,61 @@
+name: NanoBench BareMetal OS experimental
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, feat/nanobench]
+    paths:
+      - 'benchmarks/x86/**'
+      - '.github/workflows/nanobench-baremetal-os.yml'
+  pull_request:
+    paths:
+      - 'benchmarks/x86/**'
+      - '.github/workflows/nanobench-baremetal-os.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 binutils nasm
+      - name: Fetch and build pinned upstream loader and kernel
+        run: |
+          fetch() {
+            git init "$RUNNER_TEMP/$1"
+            git -C "$RUNNER_TEMP/$1" fetch --depth 1 "https://github.com/ReturnInfinity/$1.git" "$2"
+            git -C "$RUNNER_TEMP/$1" checkout --detach FETCH_HEAD
+            test "$(git -C "$RUNNER_TEMP/$1" rev-parse HEAD)" = "$2"
+            printf '%s %s\n' "$1" "$2" >> "$RUNNER_TEMP/bmos-revisions.txt"
+          }
+          fetch Pure64 68b5ebd2acbec38a8342f15a22df58fee66402a1
+          fetch BareMetal 37a84f5ad8ef5da1834b9bf32fd11ac5c266fc05
+          (cd "$RUNNER_TEMP/Pure64/src" && nasm -dBIOS -dNOVIDEO pure64.asm -o "$RUNNER_TEMP/pure64.sys" && cd boot && nasm bios-novideo.asm -o "$RUNNER_TEMP/bios.sys")
+          (cd "$RUNNER_TEMP/BareMetal/src" && nasm -dNO_VGA -dNO_LFB kernel.asm -o "$RUNNER_TEMP/kernel.sys")
+          wc -c "$RUNNER_TEMP/"*.sys
+      - name: Link shared workload for both systems
+        run: |
+          as --32 benchmarks/x86/start.S -o "$RUNNER_TEMP/start.o"
+          as --32 benchmarks/x86/payload.S -o "$RUNNER_TEMP/payload.o"
+          as --32 benchmarks/x86/work64.S -o "$RUNNER_TEMP/work64.o"
+          ld -m elf_i386 --build-id=none -T benchmarks/x86/link.ld "$RUNNER_TEMP/start.o" "$RUNNER_TEMP/payload.o" "$RUNNER_TEMP/work64.o" -o "$RUNNER_TEMP/x86.elf"
+          ld -m elf_i386 --build-id=none -T benchmarks/x86/payload.ld "$RUNNER_TEMP/payload.o" "$RUNNER_TEMP/work64.o" -o "$RUNNER_TEMP/payload.elf"
+          objcopy -O binary "$RUNNER_TEMP/payload.elf" "$RUNNER_TEMP/payload.bin"
+          python3 benchmarks/x86/build_baremetal_os.py "$RUNNER_TEMP/bios.sys" "$RUNNER_TEMP/pure64.sys" "$RUNNER_TEMP/kernel.sys" "$RUNNER_TEMP/payload.bin" "$RUNNER_TEMP/bmos.img"
+      - name: Paired independent boots
+        run: |
+          python3 benchmarks/x86/compare_os.py --bare "$RUNNER_TEMP/x86.elf" --os-image "$RUNNER_TEMP/bmos.img" --output "$RUNNER_TEMP/bmos.json" --logs "$RUNNER_TEMP/bmos-logs" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Preserve reports and transcripts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: nanobench-baremetal-os
+          path: |
+            ${{ runner.temp }}/bmos.json
+            ${{ runner.temp }}/bmos-revisions.txt
+            ${{ runner.temp }}/bmos-logs
+            ${{ runner.temp }}/payload.bin
+          retention-days: 90
