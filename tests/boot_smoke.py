@@ -4,6 +4,72 @@ import subprocess
 import sys
 
 
+def validate_boot_memory(output: bytes, memory_mib: int, probes: bool,
+                         mmio_count: int = 3, expected_reclaim=None) -> dict:
+    """Oráculo exacto del perfil QEMU directo (sin reservas reales ni initrd)."""
+    if b"BOOT ERROR" in output or b"FATAL EXCEPTION" in output:
+        raise ValueError("el kernel notificó un error")
+    dtb = re.search(rb"DTB: size=([0-9]+) ram_regions=([0-9]+) reserved_regions=([0-9]+)\r?\n", output)
+    if not dtb or not 40 <= int(dtb[1]) <= 0x100000 or int(dtb[2]) != 1 or int(dtb[3]) != 0:
+        raise ValueError("DTB inválido o mapa no esperado de QEMU directo")
+    bootmem = re.search(rb"BOOTMEM: reclaim=([01]) pages=([0-9]+)\r?\n", output)
+    if not bootmem:
+        raise ValueError("falta decisión de memoria de arranque")
+    reclaim, recovered = map(int, bootmem.groups())
+    if recovered != reclaim * 255 or (expected_reclaim is not None and reclaim != expected_reclaim):
+        raise ValueError("páginas DTB reclamadas incorrectas")
+    if probes and (b"BOOTMEM: mappings verified" not in output or
+                   (b"BOOTMEM: scrub verified" in output) != bool(reclaim)):
+        raise ValueError("faltan comprobaciones de saneado o permisos")
+    pmm = re.search(rb"PMM: total=([0-9]+) reserved=([0-9]+) free=([0-9]+) bitmap=([0-9]+) capacity=([0-9]+)\r?\n", output)
+    if not pmm:
+        raise ValueError("faltan contadores del PMM")
+    total, reserved, free, bitmap, capacity = (int(value) for value in pmm.groups())
+    if total != memory_mib * 256 or reserved + free != total or reserved < 256 - recovered or free < 2:
+        raise ValueError("contadores de memoria inconsistentes")
+    if bitmap != ((total + 63) // 64) * 16 or capacity != 4096:
+        raise ValueError("tamaño de bitmap inesperado")
+    if probes:
+        probe = re.search(rb"PMM: probe_pages=([0-9]+) restored=([0-9]+)\r?\n", output)
+        if not probe or int(probe[1]) != free or int(probe[2]) != free:
+            raise ValueError("el PMM no agotó y recuperó todas las páginas libres")
+
+    layout = re.search(rb"MMU: layout text=(0x[0-9a-f]{16}) rodata=(0x[0-9a-f]{16}) data=(0x[0-9a-f]{16}) end=(0x[0-9a-f]{16})\r?\n", output)
+    if not layout:
+        raise ValueError("faltan fronteras de las secciones")
+    text_start, ro_start, data_start, kernel_end = (int(value, 16) for value in layout.groups())
+    if not text_start == 0x40100000 < ro_start < data_start < kernel_end <= 0x42000000 or any(v % 4096 for v in (text_start, ro_start, data_start, kernel_end)):
+        raise ValueError("secciones del kernel fuera de orden o sin alinear")
+    if reserved != (kernel_end - 0x40000000) // 4096 - recovered:
+        raise ValueError("reserva de arranque no cubre exactamente el prefijo QEMU")
+    ram_end = 0x40000000 + memory_mib * 1024 * 1024
+
+    def frame(addr, count=1):
+        # Todo el tramo en el prefijo reciclado O después del kernel; no
+        # aceptar una guarda, dirección de código/datos o cruce de límites.
+        end = addr + count * 4096
+        return addr % 4096 == 0 and (
+            (reclaim and 0x40001000 <= addr < end <= text_start) or
+            kernel_end <= addr < end <= ram_end)
+
+    mmu = re.search(rb"MMU: root=(0x[0-9a-f]{16}) tables=([0-9]+) pages=([0-9]+) blocks=([0-9]+) scratch=([0-9]+) free=([0-9]+)\r?\n", output)
+    if not mmu:
+        raise ValueError("faltan contadores de las tablas")
+    root = int(mmu[1], 16)
+    tables, pages, blocks, scratch, remaining = map(int, mmu.groups()[1:])
+    if not frame(root):
+        raise ValueError("raíz de tablas fuera de RAM o mal alineada")
+    if not 1 <= tables <= 96 or scratch != int(probes) or remaining != free - tables - scratch:
+        raise ValueError("contabilidad de tablas o scratch incorrecta")
+    if blocks != memory_mib // 2 - 1 or pages + blocks * 512 != total - 256 + recovered + mmio_count + scratch:
+        raise ValueError("cobertura/granularidad de mapeo incorrecta para QEMU")
+    return dict(total=total, reserved=reserved, free=free, recovered=recovered,
+                reclaim=reclaim, kernel_pages=(kernel_end-text_start)//4096,
+                text_start=text_start, ro_start=ro_start, data_start=data_start,
+                kernel_end=kernel_end, root=root, tables=tables, pages=pages,
+                blocks=blocks, scratch=scratch, remaining=remaining, frame=frame)
+
+
 def validate(output: bytes, memory_mib: int = 32, probes: bool = True) -> int:
     if b"BOOT ERROR" in output or b"FATAL EXCEPTION" in output or b"IRQ inesperada" in output:
         raise ValueError("el kernel notificó un error")
@@ -15,13 +81,13 @@ def validate(output: bytes, memory_mib: int = 32, probes: bool = True) -> int:
         b"VECTORS: VBAR=",
     ]
     if probes:
-        markers += [b"EXC: BRK ", b"NANO_EXCEPTION_OK"]
-    markers += [b"DTB: size=", b"PMM: total=", b"NANO_PMM_READY"]
+        markers += [b"EXC: BRK ", b"NANO_EXCEPTION_OK", b"MEM: probe cases=10032", b"NANO_MEM_OK"]
+    markers += [b"DTB: size=", b"BOOTMEM: reclaim=", b"PMM: total=", b"NANO_PMM_READY"]
     if probes:
         markers += [b"PMM: probe_pages=", b"NANO_PMM_OK"]
     markers += [b"MMU: layout text=", b"MMU: root=", b"MMU: SCTLR=", b"NANO_MMU_READY"]
     if probes:
-        markers += [b"MMU: alias=", b"EXC: DATA_ABORT ", b"EXC: DATA_ABORT ",
+        markers += [b"BOOTMEM: mappings verified", b"MMU: alias=", b"EXC: DATA_ABORT ", b"EXC: DATA_ABORT ",
                     b"MMU: rodata=", b"NANO_MMU_OK"]
     markers += [b"HEAP: header=", b"NANO_HEAP_READY"]
     if probes:
@@ -43,8 +109,8 @@ def validate(output: bytes, memory_mib: int = 32, probes: bool = True) -> int:
                     b"ELF cross: OK", b"VFS user: OK", b"PROC: exit mode=0 ", b"NANO_PROCESS_OK", b"VFS: final ", b"NANO_VFS_OK", b"TIMER: IRQ count=", b"NANO_TIMER_OK"]
     else:
         markers += [b"NANO_IDLE_READY"]
-        if any(m in output for m in (b"EXC: BRK ", b"EXC: DATA_ABORT ", b"PMM: probe_pages=",
-                                    b"MMU: alias=", b"HEAP: packed=", b"NANO_HEAP_OK", b"SCHED: stack_a=", b"SCHED: switches=",
+        if any(m in output for m in (b"EXC: BRK ", b"MEM: probe", b"NANO_MEM_OK", b"EXC: DATA_ABORT ", b"PMM: probe_pages=",
+                                    b"BOOTMEM: scrub verified", b"BOOTMEM: mappings verified", b"MMU: alias=", b"HEAP: packed=", b"NANO_HEAP_OK", b"SCHED: stack_a=", b"SCHED: switches=",
                                     b"NANO_SCHED_OK", b"USER: ", b"USER stdout:", b"SYSCALL: ", b"NANO_USER_READY", b"NANO_USER_OK",
                                     b"NANO_SYSCALL_OK", b"PROC: ", b"ELF stdout:", b"ELF cross:", b"NANO_PROCESS_OK", b"VFS:", b"VFS user:", b"NANO_VFS_OK", b"NANO_TIMER_OK")):
             raise ValueError("autopruebas presentes en el arranque normal")
@@ -77,41 +143,9 @@ def validate(output: bytes, memory_mib: int = 32, probes: bool = True) -> int:
         if spsr & 0xf != 5:  # M[3:0] = 0101, AArch64 EL1h.
             raise ValueError("el BRK no procede de EL1h")
 
-    dtb = re.search(rb"DTB: size=([0-9]+) ram_regions=([0-9]+) reserved_regions=([0-9]+)\r?\n", output)
-    if not dtb or not 40 <= int(dtb[1]) <= 0x100000 or int(dtb[2]) < 1 or int(dtb[3]) < 1:
-        raise ValueError("DTB inválido o sin reservas")
-    pmm = re.search(rb"PMM: total=([0-9]+) reserved=([0-9]+) free=([0-9]+) bitmap=([0-9]+) capacity=([0-9]+)\r?\n", output)
-    if not pmm:
-        raise ValueError("faltan contadores del PMM")
-    total, reserved, free, bitmap, capacity = (int(value) for value in pmm.groups())
-    if total != memory_mib * 256 or reserved + free != total or reserved < 256 or free < 2:
-        raise ValueError("contadores de memoria inconsistentes")
-    if bitmap != ((total + 63) // 64) * 16 or capacity != 4096:
-        raise ValueError("tamaño de bitmap inesperado")
-    if probes:
-        probe = re.search(rb"PMM: probe_pages=([0-9]+) restored=([0-9]+)\r?\n", output)
-        if not probe or int(probe[1]) != free or int(probe[2]) != free:
-            raise ValueError("el PMM no agotó y recuperó todas las páginas libres")
-
-    layout = re.search(rb"MMU: layout text=(0x[0-9a-f]{16}) rodata=(0x[0-9a-f]{16}) data=(0x[0-9a-f]{16}) end=(0x[0-9a-f]{16})\r?\n", output)
-    if not layout:
-        raise ValueError("faltan fronteras de las secciones")
-    text_start, ro_start, data_start, kernel_end = (int(value, 16) for value in layout.groups())
-    if not text_start == 0x40100000 < ro_start < data_start < kernel_end <= 0x42000000 or any(v % 4096 for v in (text_start, ro_start, data_start, kernel_end)):
-        raise ValueError("secciones del kernel fuera de orden o sin alinear")
-    if reserved != (kernel_end - 0x40000000) // 4096:
-        raise ValueError("reserva de arranque no cubre exactamente el prefijo QEMU")
-    mmu = re.search(rb"MMU: root=(0x[0-9a-f]{16}) tables=([0-9]+) pages=([0-9]+) blocks=([0-9]+) scratch=([0-9]+) free=([0-9]+)\r?\n", output)
-    if not mmu:
-        raise ValueError("faltan contadores de las tablas")
-    root = int(mmu[1], 16)
-    tables, pages, blocks, scratch, remaining = map(int, mmu.groups()[1:])
-    if root % 4096 or not kernel_end <= root < 0x40000000 + memory_mib * 1024 * 1024:
-        raise ValueError("raíz de tablas fuera de RAM o mal alineada")
-    if not 1 <= tables <= 96 or scratch != int(probes) or remaining != free - tables - scratch:
-        raise ValueError("contabilidad de tablas o scratch incorrecta")
-    if blocks != memory_mib // 2 - 1 or pages + blocks * 512 != total - 256 + 3 + scratch:
-        raise ValueError("cobertura/granularidad de mapeo incorrecta para QEMU")
+    memory = validate_boot_memory(output, memory_mib, probes)
+    text_start, ro_start, data_start, kernel_end, root, remaining, frame = (
+        memory[key] for key in ("text_start", "ro_start", "data_start", "kernel_end", "root", "remaining", "frame"))
     registers = re.search(rb"MMU: SCTLR=(0x[0-9a-f]{16}) TCR=(0x[0-9a-f]{16}) MAIR=(0x[0-9a-f]{16}) TTBR0=(0x[0-9a-f]{16})\r?\n", output)
     if not registers:
         raise ValueError("faltan registros MMU")
@@ -128,7 +162,7 @@ def validate(output: bytes, memory_mib: int = 32, probes: bool = True) -> int:
         ro = int(rodata[1], 16)
         if va != 0x80000000 or va == pa or pa % 4096 or par & 1 or par & 0x0000fffffffff000 != pa:
             raise ValueError("traducción no identidad incorrecta")
-        if not kernel_end <= pa < 0x40000000 + memory_mib * 1024 * 1024 or pa == root:
+        if not frame(pa) or pa == root:
             raise ValueError("alias no corresponde a un marco de prueba")
         if not ro_start <= ro < data_start or ro % 8:
             raise ValueError("rodata fuera del kernel")
@@ -158,8 +192,7 @@ def validate(output: bytes, memory_mib: int = 32, probes: bool = True) -> int:
         if not stacks:
             raise ValueError("faltan pilas de trabajadores")
         a, b = (int(value, 16) for value in stacks.groups()[:2])
-        ram_end = 0x40000000 + memory_mib * 1024 * 1024
-        if any(addr % 4096 or addr < kernel_end or addr + 8192 > ram_end for addr in (a, b)) or abs(a - b) < 8192:
+        if any(not frame(addr, 2) for addr in (a, b)) or abs(a - b) < 8192:
             raise ValueError("pilas fuera de RAM, solapadas o sin alinear")
         if any(base <= used < base + 8192 for base in (a, b) for used in (root, pa)):
             raise ValueError("pila solapa raíz MMU o alias de prueba")
@@ -182,7 +215,7 @@ def validate(output: bytes, memory_mib: int = 32, probes: bool = True) -> int:
             raise ValueError("ventana EL0 incorrecta")
         if code_pa % 4096 or not ro_start <= code_pa or code_pa + 4096 > data_start or not data_start <= kernel_target < kernel_end or kernel_target % 8:
             raise ValueError("código EL0 no pertenece a página RO dedicada o destino kernel inválido")
-        if data_pa == stack_pa or any(addr % 4096 or not kernel_end <= addr < ram_end or addr in (root, pa) for addr in (data_pa, stack_pa)):
+        if data_pa == stack_pa or any(not frame(addr) or addr in (root, pa) for addr in (data_pa, stack_pa)):
             raise ValueError("páginas privadas EL0 inválidas")
         if tuple(map(int, user_map.groups()[6:])) != (4, remaining - 4):
             raise ValueError("contabilidad de rama EL0 incorrecta")

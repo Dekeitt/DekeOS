@@ -1,0 +1,4072 @@
+{
+  "source": {
+    "repository": "Dekeitt/nano-os",
+    "commit": "b3933ce4e7c712279acb566d7294cc33d548f6ae",
+    "run": 52252138072,
+    "run_number": 120,
+    "job": 161585667380,
+    "qemu": "8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.20)",
+    "zig": "0.15.2",
+    "machine": "virt-8.2, cortex-a53, TCG, 1 CPU"
+  },
+  "totals": [
+    {
+      "iops": 0,
+      "backend": "poll",
+      "sessions": 10,
+      "requests": 70,
+      "captures": 75,
+      "probes": 30542999,
+      "waits": 0,
+      "irq": 0,
+      "used": 0,
+      "guest_ms": 156.16644800000006,
+      "median_ms": 0.060464000000000004,
+      "cpu_ms": 1740,
+      "host_ms": 4543.394258,
+      "first_frame_ms": 130.0893375,
+      "free": [
+        [
+          "ReleaseSmall",
+          8,
+          1747
+        ],
+        [
+          "ReleaseSmall",
+          32,
+          7891
+        ],
+        [
+          "ReleaseSmall",
+          64,
+          16083
+        ],
+        [
+          "Debug",
+          32,
+          7819
+        ],
+        [
+          "Debug",
+          64,
+          16011
+        ]
+      ]
+    },
+    {
+      "iops": 0,
+      "backend": "irq",
+      "sessions": 10,
+      "requests": 70,
+      "captures": 75,
+      "probes": 136,
+      "waits": 66,
+      "irq": 70,
+      "used": 70,
+      "guest_ms": 152.825168,
+      "median_ms": 0.110344,
+      "cpu_ms": 1630,
+      "host_ms": 4556.37531,
+      "first_frame_ms": 129.9085645,
+      "free": [
+        [
+          "ReleaseSmall",
+          8,
+          1746
+        ],
+        [
+          "ReleaseSmall",
+          32,
+          7890
+        ],
+        [
+          "ReleaseSmall",
+          64,
+          16082
+        ],
+        [
+          "Debug",
+          32,
+          7818
+        ],
+        [
+          "Debug",
+          64,
+          16010
+        ]
+      ]
+    },
+    {
+      "iops": 20,
+      "backend": "poll",
+      "sessions": 10,
+      "requests": 70,
+      "captures": 75,
+      "probes": 214207452,
+      "waits": 0,
+      "irq": 0,
+      "used": 0,
+      "guest_ms": 1160.976768,
+      "median_ms": 0.506248,
+      "cpu_ms": 2610,
+      "host_ms": 5397.442422,
+      "first_frame_ms": 229.9274865,
+      "free": [
+        [
+          "ReleaseSmall",
+          8,
+          1747
+        ],
+        [
+          "ReleaseSmall",
+          32,
+          7891
+        ],
+        [
+          "ReleaseSmall",
+          64,
+          16083
+        ],
+        [
+          "Debug",
+          32,
+          7819
+        ],
+        [
+          "Debug",
+          64,
+          16011
+        ]
+      ]
+    },
+    {
+      "iops": 20,
+      "backend": "irq",
+      "sessions": 10,
+      "requests": 70,
+      "captures": 75,
+      "probes": 138,
+      "waits": 68,
+      "irq": 70,
+      "used": 70,
+      "guest_ms": 1106.1934719999997,
+      "median_ms": 0.47048,
+      "cpu_ms": 1540,
+      "host_ms": 5425.143075,
+      "first_frame_ms": 227.2003475,
+      "free": [
+        [
+          "ReleaseSmall",
+          8,
+          1746
+        ],
+        [
+          "ReleaseSmall",
+          32,
+          7890
+        ],
+        [
+          "ReleaseSmall",
+          64,
+          16082
+        ],
+        [
+          "Debug",
+          32,
+          7818
+        ],
+        [
+          "Debug",
+          64,
+          16010
+        ]
+      ]
+    }
+  ],
+  "samples": [
+    {
+      "mode": "ReleaseSmall",
+      "memory": 8,
+      "iops": 0,
+      "backend": "poll",
+      "sessions": [
+        {
+          "phase": "write",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 718903,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 153356,
+              "guest_ms": 2.453696
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 1538,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2603,
+              "guest_ms": 0.041648
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 1538,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2052,
+              "guest_ms": 0.032832
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 1538,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2066,
+              "guest_ms": 0.033056
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 222722,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 50241,
+              "guest_ms": 0.803856
+            },
+            {
+              "seq": 6,
+              "kind": 0,
+              "lba": 74,
+              "probes": 121346,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 29610,
+              "guest_ms": 0.47376
+            },
+            {
+              "seq": 7,
+              "kind": 1,
+              "lba": 74,
+              "probes": 2050,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 3629,
+              "guest_ms": 0.058064
+            },
+            {
+              "seq": 8,
+              "kind": 4,
+              "lba": 0,
+              "probes": 9124866,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 1862683,
+              "guest_ms": 29.802928
+            },
+            {
+              "seq": 9,
+              "kind": 0,
+              "lba": 74,
+              "probes": 269313,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 121316,
+              "guest_ms": 1.941056
+            }
+          ],
+          "reads": 7,
+          "writes": 1,
+          "flushes": 1,
+          "free_restored": 1747,
+          "dynamic_pages": 104,
+          "irq": null,
+          "captures": 9,
+          "first_frame": {
+            "host_ms": 129.595848,
+            "host_cpu_ms": 120
+          },
+          "host_ms": 519.489164,
+          "host_cpu_ms": 200,
+          "host_tick_hz": 100
+        },
+        {
+          "phase": "reboot",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 126466,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 33241,
+              "guest_ms": 0.531856
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 190466,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 40882,
+              "guest_ms": 0.654112
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 1538,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2395,
+              "guest_ms": 0.03832
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 1794,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2268,
+              "guest_ms": 0.036288
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 1538,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 4880,
+              "guest_ms": 0.07808
+            }
+          ],
+          "reads": 5,
+          "writes": 0,
+          "flushes": 0,
+          "free_restored": 1747,
+          "dynamic_pages": 104,
+          "irq": null,
+          "captures": 6,
+          "first_frame": {
+            "host_ms": 127.954049,
+            "host_cpu_ms": 120
+          },
+          "host_ms": 398.353822,
+          "host_cpu_ms": 150,
+          "host_tick_hz": 100
+        }
+      ]
+    },
+    {
+      "mode": "ReleaseSmall",
+      "memory": 8,
+      "iops": 0,
+      "backend": "irq",
+      "sessions": [
+        {
+          "phase": "write",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 29117,
+              "guest_ms": 0.465872
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 2955,
+              "guest_ms": 0.04728
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 3159,
+              "guest_ms": 0.050544
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 3188,
+              "guest_ms": 0.051008
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 7935,
+              "guest_ms": 0.12696
+            },
+            {
+              "seq": 6,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 9014,
+              "guest_ms": 0.144224
+            },
+            {
+              "seq": 7,
+              "kind": 1,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 4440,
+              "guest_ms": 0.07104
+            },
+            {
+              "seq": 8,
+              "kind": 4,
+              "lba": 0,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 1901370,
+              "guest_ms": 30.42192
+            },
+            {
+              "seq": 9,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 7619,
+              "guest_ms": 0.121904
+            }
+          ],
+          "reads": 7,
+          "writes": 1,
+          "flushes": 1,
+          "free_restored": 1746,
+          "dynamic_pages": 104,
+          "irq": {
+            "total": 9,
+            "used": 9,
+            "config": 0,
+            "empty": 0
+          },
+          "captures": 9,
+          "first_frame": {
+            "host_ms": 129.306272,
+            "host_cpu_ms": 120
+          },
+          "host_ms": 504.981,
+          "host_cpu_ms": 170,
+          "host_tick_hz": 100
+        },
+        {
+          "phase": "reboot",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 30432,
+              "guest_ms": 0.486912
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 3518,
+              "guest_ms": 0.056288
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 3321,
+              "guest_ms": 0.053136
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 3284,
+              "guest_ms": 0.052544
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 8506,
+              "guest_ms": 0.136096
+            }
+          ],
+          "reads": 5,
+          "writes": 0,
+          "flushes": 0,
+          "free_restored": 1746,
+          "dynamic_pages": 104,
+          "irq": {
+            "total": 5,
+            "used": 5,
+            "config": 0,
+            "empty": 0
+          },
+          "captures": 6,
+          "first_frame": {
+            "host_ms": 127.54338,
+            "host_cpu_ms": 120
+          },
+          "host_ms": 394.917022,
+          "host_cpu_ms": 150,
+          "host_tick_hz": 100
+        }
+      ]
+    },
+    {
+      "mode": "ReleaseSmall",
+      "memory": 8,
+      "iops": 20,
+      "backend": "irq",
+      "sessions": [
+        {
+          "phase": "write",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 29739,
+              "guest_ms": 0.475824
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 3761,
+              "guest_ms": 0.060176
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 2638674,
+              "guest_ms": 42.218784
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 3078266,
+              "guest_ms": 49.252256
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 6856,
+              "guest_ms": 0.109696
+            },
+            {
+              "seq": 6,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 7654,
+              "guest_ms": 0.122464
+            },
+            {
+              "seq": 7,
+              "kind": 1,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 4428,
+              "guest_ms": 0.070848
+            },
+            {
+              "seq": 8,
+              "kind": 4,
+              "lba": 0,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 1834293,
+              "guest_ms": 29.348688
+            },
+            {
+              "seq": 9,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 15339,
+              "guest_ms": 0.245424
+            }
+          ],
+          "reads": 7,
+          "writes": 1,
+          "flushes": 1,
+          "free_restored": 1746,
+          "dynamic_pages": 104,
+          "irq": {
+            "total": 9,
+            "used": 9,
+            "config": 0,
+            "empty": 0
+          },
+          "captures": 9,
+          "first_frame": {
+            "host_ms": 227.461435,
+            "host_cpu_ms": 130
+          },
+          "host_ms": 604.22871,
+          "host_cpu_ms": 170,
+          "host_tick_hz": 100
+        },
+        {
+          "phase": "reboot",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 29622,
+              "guest_ms": 0.473952
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 2788,
+              "guest_ms": 0.044608
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 2641150,
+              "guest_ms": 42.2584
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 3076397,
+              "guest_ms": 49.222352
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 6934,
+              "guest_ms": 0.110944
+            }
+          ],
+          "reads": 5,
+          "writes": 0,
+          "flushes": 0,
+          "free_restored": 1746,
+          "dynamic_pages": 104,
+          "irq": {
+            "total": 5,
+            "used": 5,
+            "config": 0,
+            "empty": 0
+          },
+          "captures": 6,
+          "first_frame": {
+            "host_ms": 225.889712,
+            "host_cpu_ms": 130
+          },
+          "host_ms": 496.52584,
+          "host_cpu_ms": 160,
+          "host_tick_hz": 100
+        }
+      ]
+    },
+    {
+      "mode": "ReleaseSmall",
+      "memory": 8,
+      "iops": 20,
+      "backend": "poll",
+      "sessions": [
+        {
+          "phase": "write",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 2,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 6492,
+              "guest_ms": 0.103872
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 1538,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 1896,
+              "guest_ms": 0.030336
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 13304834,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2735943,
+              "guest_ms": 43.775088
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 15058946,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 3072685,
+              "guest_ms": 49.16296
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 1538,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 5290,
+              "guest_ms": 0.08464
+            },
+            {
+              "seq": 6,
+              "kind": 0,
+              "lba": 74,
+              "probes": 770,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 6868,
+              "guest_ms": 0.109888
+            },
+            {
+              "seq": 7,
+              "kind": 1,
+              "lba": 74,
+              "probes": 8450,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 4276,
+              "guest_ms": 0.068416
+            },
+            {
+              "seq": 8,
+              "kind": 4,
+              "lba": 0,
+              "probes": 7597826,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 1621480,
+              "guest_ms": 25.94368
+            },
+            {
+              "seq": 9,
+              "kind": 0,
+              "lba": 74,
+              "probes": 1538,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 4859,
+              "guest_ms": 0.077744
+            }
+          ],
+          "reads": 7,
+          "writes": 1,
+          "flushes": 1,
+          "free_restored": 1747,
+          "dynamic_pages": 104,
+          "irq": null,
+          "captures": 9,
+          "first_frame": {
+            "host_ms": 229.933179,
+            "host_cpu_ms": 220
+          },
+          "host_ms": 601.344688,
+          "host_cpu_ms": 290,
+          "host_tick_hz": 100
+        },
+        {
+          "phase": "reboot",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 2,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 6255,
+              "guest_ms": 0.10008
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 1282,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2333,
+              "guest_ms": 0.037328
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 12553218,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2635919,
+              "guest_ms": 42.174704
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 15524098,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 3206612,
+              "guest_ms": 51.305792
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 3586,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 6417,
+              "guest_ms": 0.102672
+            }
+          ],
+          "reads": 5,
+          "writes": 0,
+          "flushes": 0,
+          "free_restored": 1747,
+          "dynamic_pages": 104,
+          "irq": null,
+          "captures": 6,
+          "first_frame": {
+            "host_ms": 229.078154,
+            "host_cpu_ms": 220
+          },
+          "host_ms": 492.711563,
+          "host_cpu_ms": 250,
+          "host_tick_hz": 100
+        }
+      ]
+    },
+    {
+      "mode": "ReleaseSmall",
+      "memory": 32,
+      "iops": 0,
+      "backend": "irq",
+      "sessions": [
+        {
+          "phase": "write",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 30351,
+              "guest_ms": 0.485616
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 3584,
+              "guest_ms": 0.057344
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 3604,
+              "guest_ms": 0.057664
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 3365,
+              "guest_ms": 0.05384
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 8661,
+              "guest_ms": 0.138576
+            },
+            {
+              "seq": 6,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 6710,
+              "guest_ms": 0.10736
+            },
+            {
+              "seq": 7,
+              "kind": 1,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 5057,
+              "guest_ms": 0.080912
+            },
+            {
+              "seq": 8,
+              "kind": 4,
+              "lba": 0,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 1840076,
+              "guest_ms": 29.441216
+            },
+            {
+              "seq": 9,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 22079,
+              "guest_ms": 0.353264
+            }
+          ],
+          "reads": 7,
+          "writes": 1,
+          "flushes": 1,
+          "free_restored": 7890,
+          "dynamic_pages": 104,
+          "irq": {
+            "total": 9,
+            "used": 9,
+            "config": 0,
+            "empty": 0
+          },
+          "captures": 9,
+          "first_frame": {
+            "host_ms": 129.463222,
+            "host_cpu_ms": 120
+          },
+          "host_ms": 517.714146,
+          "host_cpu_ms": 160,
+          "host_tick_hz": 100
+        },
+        {
+          "phase": "reboot",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 29747,
+              "guest_ms": 0.475952
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 3417,
+              "guest_ms": 0.054672
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 3060,
+              "guest_ms": 0.04896
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 2933,
+              "guest_ms": 0.046928
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 7597,
+              "guest_ms": 0.121552
+            }
+          ],
+          "reads": 5,
+          "writes": 0,
+          "flushes": 0,
+          "free_restored": 7890,
+          "dynamic_pages": 104,
+          "irq": {
+            "total": 5,
+            "used": 5,
+            "config": 0,
+            "empty": 0
+          },
+          "captures": 6,
+          "first_frame": {
+            "host_ms": 127.662795,
+            "host_cpu_ms": 120
+          },
+          "host_ms": 393.955211,
+          "host_cpu_ms": 160,
+          "host_tick_hz": 100
+        }
+      ]
+    },
+    {
+      "mode": "ReleaseSmall",
+      "memory": 32,
+      "iops": 0,
+      "backend": "poll",
+      "sessions": [
+        {
+          "phase": "write",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 853244,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 183981,
+              "guest_ms": 2.943696
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 297218,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 63794,
+              "guest_ms": 1.020704
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 3074,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2459,
+              "guest_ms": 0.039344
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 2012,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2722,
+              "guest_ms": 0.043552
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 1538,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 5059,
+              "guest_ms": 0.080944
+            },
+            {
+              "seq": 6,
+              "kind": 0,
+              "lba": 74,
+              "probes": 1003320,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 209632,
+              "guest_ms": 3.354112
+            },
+            {
+              "seq": 7,
+              "kind": 1,
+              "lba": 74,
+              "probes": 5122,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 4039,
+              "guest_ms": 0.064624
+            },
+            {
+              "seq": 8,
+              "kind": 4,
+              "lba": 0,
+              "probes": 8459522,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 1749023,
+              "guest_ms": 27.984368
+            },
+            {
+              "seq": 9,
+              "kind": 0,
+              "lba": 74,
+              "probes": 45826,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 18526,
+              "guest_ms": 0.296416
+            }
+          ],
+          "reads": 7,
+          "writes": 1,
+          "flushes": 1,
+          "free_restored": 7891,
+          "dynamic_pages": 104,
+          "irq": null,
+          "captures": 9,
+          "first_frame": {
+            "host_ms": 128.297426,
+            "host_cpu_ms": 120
+          },
+          "host_ms": 511.379296,
+          "host_cpu_ms": 200,
+          "host_tick_hz": 100
+        },
+        {
+          "phase": "reboot",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 2,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 6267,
+              "guest_ms": 0.100272
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 1538,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2207,
+              "guest_ms": 0.035312
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 1538,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 1985,
+              "guest_ms": 0.03176
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 1282,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 1382,
+              "guest_ms": 0.022112
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 1538,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 4925,
+              "guest_ms": 0.0788
+            }
+          ],
+          "reads": 5,
+          "writes": 0,
+          "flushes": 0,
+          "free_restored": 7891,
+          "dynamic_pages": 104,
+          "irq": null,
+          "captures": 6,
+          "first_frame": {
+            "host_ms": 128.109549,
+            "host_cpu_ms": 120
+          },
+          "host_ms": 393.433045,
+          "host_cpu_ms": 150,
+          "host_tick_hz": 100
+        }
+      ]
+    },
+    {
+      "mode": "ReleaseSmall",
+      "memory": 32,
+      "iops": 20,
+      "backend": "poll",
+      "sessions": [
+        {
+          "phase": "write",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 154882,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 38929,
+              "guest_ms": 0.622864
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 1794,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2972,
+              "guest_ms": 0.047552
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 12838402,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2635355,
+              "guest_ms": 42.16568
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 15066882,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 3073159,
+              "guest_ms": 49.170544
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2818,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 5902,
+              "guest_ms": 0.094432
+            },
+            {
+              "seq": 6,
+              "kind": 0,
+              "lba": 74,
+              "probes": 383880,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 84507,
+              "guest_ms": 1.352112
+            },
+            {
+              "seq": 7,
+              "kind": 1,
+              "lba": 74,
+              "probes": 1538,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 4291,
+              "guest_ms": 0.068656
+            },
+            {
+              "seq": 8,
+              "kind": 4,
+              "lba": 0,
+              "probes": 4603906,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 984890,
+              "guest_ms": 15.75824
+            },
+            {
+              "seq": 9,
+              "kind": 0,
+              "lba": 74,
+              "probes": 472066,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 104937,
+              "guest_ms": 1.678992
+            }
+          ],
+          "reads": 7,
+          "writes": 1,
+          "flushes": 1,
+          "free_restored": 7891,
+          "dynamic_pages": 104,
+          "irq": null,
+          "captures": 9,
+          "first_frame": {
+            "host_ms": 229.957849,
+            "host_cpu_ms": 220
+          },
+          "host_ms": 596.0076,
+          "host_cpu_ms": 280,
+          "host_tick_hz": 100
+        },
+        {
+          "phase": "reboot",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 2,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 6282,
+              "guest_ms": 0.100512
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 1282,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 1772,
+              "guest_ms": 0.028352
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 12871682,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2637489,
+              "guest_ms": 42.199824
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 15281154,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 3137746,
+              "guest_ms": 50.203936
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 1794,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 5379,
+              "guest_ms": 0.086064
+            }
+          ],
+          "reads": 5,
+          "writes": 0,
+          "flushes": 0,
+          "free_restored": 7891,
+          "dynamic_pages": 104,
+          "irq": null,
+          "captures": 6,
+          "first_frame": {
+            "host_ms": 227.963967,
+            "host_cpu_ms": 220
+          },
+          "host_ms": 494.70404,
+          "host_cpu_ms": 250,
+          "host_tick_hz": 100
+        }
+      ]
+    },
+    {
+      "mode": "ReleaseSmall",
+      "memory": 32,
+      "iops": 20,
+      "backend": "irq",
+      "sessions": [
+        {
+          "phase": "write",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 30428,
+              "guest_ms": 0.486848
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 3351,
+              "guest_ms": 0.053616
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 2639083,
+              "guest_ms": 42.225328
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 3077241,
+              "guest_ms": 49.235856
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 6987,
+              "guest_ms": 0.111792
+            },
+            {
+              "seq": 6,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 6122,
+              "guest_ms": 0.097952
+            },
+            {
+              "seq": 7,
+              "kind": 1,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 4286,
+              "guest_ms": 0.068576
+            },
+            {
+              "seq": 8,
+              "kind": 4,
+              "lba": 0,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 1764492,
+              "guest_ms": 28.231872
+            },
+            {
+              "seq": 9,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 7475,
+              "guest_ms": 0.1196
+            }
+          ],
+          "reads": 7,
+          "writes": 1,
+          "flushes": 1,
+          "free_restored": 7890,
+          "dynamic_pages": 104,
+          "irq": {
+            "total": 9,
+            "used": 9,
+            "config": 0,
+            "empty": 0
+          },
+          "captures": 9,
+          "first_frame": {
+            "host_ms": 227.861844,
+            "host_cpu_ms": 130
+          },
+          "host_ms": 604.601471,
+          "host_cpu_ms": 170,
+          "host_tick_hz": 100
+        },
+        {
+          "phase": "reboot",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 29188,
+              "guest_ms": 0.467008
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 3874,
+              "guest_ms": 0.061984
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 2636391,
+              "guest_ms": 42.182256
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 3078727,
+              "guest_ms": 49.259632
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 6561,
+              "guest_ms": 0.104976
+            }
+          ],
+          "reads": 5,
+          "writes": 0,
+          "flushes": 0,
+          "free_restored": 7890,
+          "dynamic_pages": 104,
+          "irq": {
+            "total": 5,
+            "used": 5,
+            "config": 0,
+            "empty": 0
+          },
+          "captures": 6,
+          "first_frame": {
+            "host_ms": 226.138063,
+            "host_cpu_ms": 120
+          },
+          "host_ms": 495.309824,
+          "host_cpu_ms": 160,
+          "host_tick_hz": 100
+        }
+      ]
+    },
+    {
+      "mode": "ReleaseSmall",
+      "memory": 64,
+      "iops": 0,
+      "backend": "poll",
+      "sessions": [
+        {
+          "phase": "write",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 2,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 5960,
+              "guest_ms": 0.09536
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 1282,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2076,
+              "guest_ms": 0.033216
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 1538,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2038,
+              "guest_ms": 0.032608
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 1538,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2772,
+              "guest_ms": 0.044352
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 1794,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 4839,
+              "guest_ms": 0.077424
+            },
+            {
+              "seq": 6,
+              "kind": 0,
+              "lba": 74,
+              "probes": 7938,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 7619,
+              "guest_ms": 0.121904
+            },
+            {
+              "seq": 7,
+              "kind": 1,
+              "lba": 74,
+              "probes": 6658,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 3616,
+              "guest_ms": 0.057856
+            },
+            {
+              "seq": 8,
+              "kind": 4,
+              "lba": 0,
+              "probes": 5922050,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 1256101,
+              "guest_ms": 20.097616
+            },
+            {
+              "seq": 9,
+              "kind": 0,
+              "lba": 74,
+              "probes": 283394,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 70237,
+              "guest_ms": 1.123792
+            }
+          ],
+          "reads": 7,
+          "writes": 1,
+          "flushes": 1,
+          "free_restored": 16083,
+          "dynamic_pages": 104,
+          "irq": null,
+          "captures": 9,
+          "first_frame": {
+            "host_ms": 130.582827,
+            "host_cpu_ms": 120
+          },
+          "host_ms": 497.585002,
+          "host_cpu_ms": 180,
+          "host_tick_hz": 100
+        },
+        {
+          "phase": "reboot",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 239618,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 57902,
+              "guest_ms": 0.926432
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 3842,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 3025,
+              "guest_ms": 0.0484
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 1720,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2239,
+              "guest_ms": 0.035824
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 1282,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 1810,
+              "guest_ms": 0.02896
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 1538,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 5049,
+              "guest_ms": 0.080784
+            }
+          ],
+          "reads": 5,
+          "writes": 0,
+          "flushes": 0,
+          "free_restored": 16083,
+          "dynamic_pages": 104,
+          "irq": null,
+          "captures": 6,
+          "first_frame": {
+            "host_ms": 128.554324,
+            "host_cpu_ms": 120
+          },
+          "host_ms": 397.122969,
+          "host_cpu_ms": 150,
+          "host_tick_hz": 100
+        }
+      ]
+    },
+    {
+      "mode": "ReleaseSmall",
+      "memory": 64,
+      "iops": 0,
+      "backend": "irq",
+      "sessions": [
+        {
+          "phase": "write",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 29033,
+              "guest_ms": 0.464528
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 4643,
+              "guest_ms": 0.074288
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 3123,
+              "guest_ms": 0.049968
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 2861,
+              "guest_ms": 0.045776
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 8208,
+              "guest_ms": 0.131328
+            },
+            {
+              "seq": 6,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 6655,
+              "guest_ms": 0.10648
+            },
+            {
+              "seq": 7,
+              "kind": 1,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 4712,
+              "guest_ms": 0.075392
+            },
+            {
+              "seq": 8,
+              "kind": 4,
+              "lba": 0,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 1735252,
+              "guest_ms": 27.764032
+            },
+            {
+              "seq": 9,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 6930,
+              "guest_ms": 0.11088
+            }
+          ],
+          "reads": 7,
+          "writes": 1,
+          "flushes": 1,
+          "free_restored": 16082,
+          "dynamic_pages": 104,
+          "irq": {
+            "total": 9,
+            "used": 9,
+            "config": 0,
+            "empty": 0
+          },
+          "captures": 9,
+          "first_frame": {
+            "host_ms": 130.033546,
+            "host_cpu_ms": 120
+          },
+          "host_ms": 510.585748,
+          "host_cpu_ms": 170,
+          "host_tick_hz": 100
+        },
+        {
+          "phase": "reboot",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 30438,
+              "guest_ms": 0.487008
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 4327,
+              "guest_ms": 0.069232
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 2897,
+              "guest_ms": 0.046352
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 3449,
+              "guest_ms": 0.055184
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 8872,
+              "guest_ms": 0.141952
+            }
+          ],
+          "reads": 5,
+          "writes": 0,
+          "flushes": 0,
+          "free_restored": 16082,
+          "dynamic_pages": 104,
+          "irq": {
+            "total": 5,
+            "used": 5,
+            "config": 0,
+            "empty": 0
+          },
+          "captures": 6,
+          "first_frame": {
+            "host_ms": 129.783583,
+            "host_cpu_ms": 120
+          },
+          "host_ms": 404.386025,
+          "host_cpu_ms": 150,
+          "host_tick_hz": 100
+        }
+      ]
+    },
+    {
+      "mode": "ReleaseSmall",
+      "memory": 64,
+      "iops": 20,
+      "backend": "irq",
+      "sessions": [
+        {
+          "phase": "write",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 31298,
+              "guest_ms": 0.500768
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 3766,
+              "guest_ms": 0.060256
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 2513147,
+              "guest_ms": 40.210352
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 3143737,
+              "guest_ms": 50.299792
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 7793,
+              "guest_ms": 0.124688
+            },
+            {
+              "seq": 6,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 6126,
+              "guest_ms": 0.098016
+            },
+            {
+              "seq": 7,
+              "kind": 1,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 4115,
+              "guest_ms": 0.06584
+            },
+            {
+              "seq": 8,
+              "kind": 4,
+              "lba": 0,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 1720487,
+              "guest_ms": 27.527792
+            },
+            {
+              "seq": 9,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 7455,
+              "guest_ms": 0.11928
+            }
+          ],
+          "reads": 7,
+          "writes": 1,
+          "flushes": 1,
+          "free_restored": 16082,
+          "dynamic_pages": 104,
+          "irq": {
+            "total": 9,
+            "used": 9,
+            "config": 0,
+            "empty": 0
+          },
+          "captures": 9,
+          "first_frame": {
+            "host_ms": 229.896741,
+            "host_cpu_ms": 130
+          },
+          "host_ms": 601.991709,
+          "host_cpu_ms": 170,
+          "host_tick_hz": 100
+        },
+        {
+          "phase": "reboot",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 29058,
+              "guest_ms": 0.464928
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 3823,
+              "guest_ms": 0.061168
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 2580085,
+              "guest_ms": 41.28136
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 3080292,
+              "guest_ms": 49.284672
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 7096,
+              "guest_ms": 0.113536
+            }
+          ],
+          "reads": 5,
+          "writes": 0,
+          "flushes": 0,
+          "free_restored": 16082,
+          "dynamic_pages": 104,
+          "irq": {
+            "total": 5,
+            "used": 5,
+            "config": 0,
+            "empty": 0
+          },
+          "captures": 6,
+          "first_frame": {
+            "host_ms": 226.93926,
+            "host_cpu_ms": 120
+          },
+          "host_ms": 513.395503,
+          "host_cpu_ms": 170,
+          "host_tick_hz": 100
+        }
+      ]
+    },
+    {
+      "mode": "ReleaseSmall",
+      "memory": 64,
+      "iops": 20,
+      "backend": "poll",
+      "sessions": [
+        {
+          "phase": "write",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 508779,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 110197,
+              "guest_ms": 1.763152
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 1794,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 3068,
+              "guest_ms": 0.049088
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 12424194,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2509263,
+              "guest_ms": 40.148208
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 15425538,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 3135130,
+              "guest_ms": 50.16208
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 1794,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 5345,
+              "guest_ms": 0.08552
+            },
+            {
+              "seq": 6,
+              "kind": 0,
+              "lba": 74,
+              "probes": 11010,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 9466,
+              "guest_ms": 0.151456
+            },
+            {
+              "seq": 7,
+              "kind": 1,
+              "lba": 74,
+              "probes": 6658,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 3917,
+              "guest_ms": 0.062672
+            },
+            {
+              "seq": 8,
+              "kind": 4,
+              "lba": 0,
+              "probes": 7661570,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 1663837,
+              "guest_ms": 26.621392
+            },
+            {
+              "seq": 9,
+              "kind": 0,
+              "lba": 74,
+              "probes": 369922,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 80580,
+              "guest_ms": 1.28928
+            }
+          ],
+          "reads": 7,
+          "writes": 1,
+          "flushes": 1,
+          "free_restored": 16083,
+          "dynamic_pages": 104,
+          "irq": null,
+          "captures": 9,
+          "first_frame": {
+            "host_ms": 230.897779,
+            "host_cpu_ms": 220
+          },
+          "host_ms": 614.002104,
+          "host_cpu_ms": 290,
+          "host_tick_hz": 100
+        },
+        {
+          "phase": "reboot",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 2,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 5668,
+              "guest_ms": 0.090688
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 1282,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2139,
+              "guest_ms": 0.034224
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 13102850,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2666290,
+              "guest_ms": 42.66064
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 15027714,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 3070922,
+              "guest_ms": 49.134752
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2562,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 5606,
+              "guest_ms": 0.089696
+            }
+          ],
+          "reads": 5,
+          "writes": 0,
+          "flushes": 0,
+          "free_restored": 16083,
+          "dynamic_pages": 104,
+          "irq": null,
+          "captures": 6,
+          "first_frame": {
+            "host_ms": 229.921794,
+            "host_cpu_ms": 220
+          },
+          "host_ms": 496.733041,
+          "host_cpu_ms": 260,
+          "host_tick_hz": 100
+        }
+      ]
+    },
+    {
+      "mode": "Debug",
+      "memory": 32,
+      "iops": 0,
+      "backend": "poll",
+      "sessions": [
+        {
+          "phase": "write",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 2,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 10061,
+              "guest_ms": 0.160976
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 258,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 3612,
+              "guest_ms": 0.057792
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 538,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2508,
+              "guest_ms": 0.040128
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 258,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 1873,
+              "guest_ms": 0.029968
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 416,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 4341,
+              "guest_ms": 0.069456
+            },
+            {
+              "seq": 6,
+              "kind": 0,
+              "lba": 74,
+              "probes": 31170,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 47733,
+              "guest_ms": 0.763728
+            },
+            {
+              "seq": 7,
+              "kind": 1,
+              "lba": 74,
+              "probes": 392,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 3618,
+              "guest_ms": 0.057888
+            },
+            {
+              "seq": 8,
+              "kind": 4,
+              "lba": 0,
+              "probes": 1186964,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 1677214,
+              "guest_ms": 26.835424
+            },
+            {
+              "seq": 9,
+              "kind": 0,
+              "lba": 74,
+              "probes": 44546,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 73709,
+              "guest_ms": 1.179344
+            }
+          ],
+          "reads": 7,
+          "writes": 1,
+          "flushes": 1,
+          "free_restored": 7819,
+          "dynamic_pages": 104,
+          "irq": null,
+          "captures": 9,
+          "first_frame": {
+            "host_ms": 136.533018,
+            "host_cpu_ms": 130
+          },
+          "host_ms": 514.531402,
+          "host_cpu_ms": 200,
+          "host_tick_hz": 100
+        },
+        {
+          "phase": "reboot",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 2,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 10234,
+              "guest_ms": 0.163744
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 258,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2916,
+              "guest_ms": 0.046656
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 258,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2580,
+              "guest_ms": 0.04128
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 514,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2845,
+              "guest_ms": 0.04552
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 346,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 3853,
+              "guest_ms": 0.061648
+            }
+          ],
+          "reads": 5,
+          "writes": 0,
+          "flushes": 0,
+          "free_restored": 7819,
+          "dynamic_pages": 104,
+          "irq": null,
+          "captures": 6,
+          "first_frame": {
+            "host_ms": 137.206806,
+            "host_cpu_ms": 130
+          },
+          "host_ms": 402.958403,
+          "host_cpu_ms": 160,
+          "host_tick_hz": 100
+        }
+      ]
+    },
+    {
+      "mode": "Debug",
+      "memory": 32,
+      "iops": 0,
+      "backend": "irq",
+      "sessions": [
+        {
+          "phase": "write",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 1,
+              "waits": 0,
+              "irq": 1,
+              "ticks": 30629,
+              "guest_ms": 0.490064
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 16649,
+              "guest_ms": 0.266384
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 3600,
+              "guest_ms": 0.0576
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 3117,
+              "guest_ms": 0.049872
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 4880,
+              "guest_ms": 0.07808
+            },
+            {
+              "seq": 6,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 6863,
+              "guest_ms": 0.109808
+            },
+            {
+              "seq": 7,
+              "kind": 1,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 5486,
+              "guest_ms": 0.087776
+            },
+            {
+              "seq": 8,
+              "kind": 4,
+              "lba": 0,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 1861333,
+              "guest_ms": 29.781328
+            },
+            {
+              "seq": 9,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 22765,
+              "guest_ms": 0.36424
+            }
+          ],
+          "reads": 7,
+          "writes": 1,
+          "flushes": 1,
+          "free_restored": 7818,
+          "dynamic_pages": 104,
+          "irq": {
+            "total": 9,
+            "used": 9,
+            "config": 0,
+            "empty": 0
+          },
+          "captures": 9,
+          "first_frame": {
+            "host_ms": 138.20225,
+            "host_cpu_ms": 120
+          },
+          "host_ms": 518.514457,
+          "host_cpu_ms": 170,
+          "host_tick_hz": 100
+        },
+        {
+          "phase": "reboot",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 1,
+              "waits": 0,
+              "irq": 1,
+              "ticks": 33884,
+              "guest_ms": 0.542144
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 19496,
+              "guest_ms": 0.311936
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 4097,
+              "guest_ms": 0.065552
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 3668,
+              "guest_ms": 0.058688
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 10299,
+              "guest_ms": 0.164784
+            }
+          ],
+          "reads": 5,
+          "writes": 0,
+          "flushes": 0,
+          "free_restored": 7818,
+          "dynamic_pages": 104,
+          "irq": {
+            "total": 5,
+            "used": 5,
+            "config": 0,
+            "empty": 0
+          },
+          "captures": 6,
+          "first_frame": {
+            "host_ms": 138.35745,
+            "host_cpu_ms": 130
+          },
+          "host_ms": 404.50293,
+          "host_cpu_ms": 160,
+          "host_tick_hz": 100
+        }
+      ]
+    },
+    {
+      "mode": "Debug",
+      "memory": 32,
+      "iops": 20,
+      "backend": "irq",
+      "sessions": [
+        {
+          "phase": "write",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 1,
+              "waits": 0,
+              "irq": 1,
+              "ticks": 33614,
+              "guest_ms": 0.537824
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 17962,
+              "guest_ms": 0.287392
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 2141244,
+              "guest_ms": 34.259904
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 3085720,
+              "guest_ms": 49.37152
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 8784,
+              "guest_ms": 0.140544
+            },
+            {
+              "seq": 6,
+              "kind": 0,
+              "lba": 74,
+              "probes": 3,
+              "waits": 2,
+              "irq": 1,
+              "ticks": 8182,
+              "guest_ms": 0.130912
+            },
+            {
+              "seq": 7,
+              "kind": 1,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 5136,
+              "guest_ms": 0.082176
+            },
+            {
+              "seq": 8,
+              "kind": 4,
+              "lba": 0,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 1868796,
+              "guest_ms": 29.900736
+            },
+            {
+              "seq": 9,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 11170,
+              "guest_ms": 0.17872
+            }
+          ],
+          "reads": 7,
+          "writes": 1,
+          "flushes": 1,
+          "free_restored": 7818,
+          "dynamic_pages": 104,
+          "irq": {
+            "total": 9,
+            "used": 9,
+            "config": 0,
+            "empty": 0
+          },
+          "captures": 9,
+          "first_frame": {
+            "host_ms": 237.131531,
+            "host_cpu_ms": 150
+          },
+          "host_ms": 614.196299,
+          "host_cpu_ms": 190,
+          "host_tick_hz": 100
+        },
+        {
+          "phase": "reboot",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 1,
+              "waits": 0,
+              "irq": 1,
+              "ticks": 32862,
+              "guest_ms": 0.525792
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 16993,
+              "guest_ms": 0.271888
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 2199017,
+              "guest_ms": 35.184272
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 3081052,
+              "guest_ms": 49.296832
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 9135,
+              "guest_ms": 0.14616
+            }
+          ],
+          "reads": 5,
+          "writes": 0,
+          "flushes": 0,
+          "free_restored": 7818,
+          "dynamic_pages": 104,
+          "irq": {
+            "total": 5,
+            "used": 5,
+            "config": 0,
+            "empty": 0
+          },
+          "captures": 6,
+          "first_frame": {
+            "host_ms": 235.438131,
+            "host_cpu_ms": 140
+          },
+          "host_ms": 503.444989,
+          "host_cpu_ms": 180,
+          "host_tick_hz": 100
+        }
+      ]
+    },
+    {
+      "mode": "Debug",
+      "memory": 32,
+      "iops": 20,
+      "backend": "poll",
+      "sessions": [
+        {
+          "phase": "write",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 2,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 11290,
+              "guest_ms": 0.18064
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 258,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2810,
+              "guest_ms": 0.04496
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 1645058,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2257030,
+              "guest_ms": 36.11248
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 2255208,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 3069820,
+              "guest_ms": 49.11712
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 1705936,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2369323,
+              "guest_ms": 37.909168
+            },
+            {
+              "seq": 6,
+              "kind": 0,
+              "lba": 74,
+              "probes": 394,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 4257,
+              "guest_ms": 0.068112
+            },
+            {
+              "seq": 7,
+              "kind": 1,
+              "lba": 74,
+              "probes": 384,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 3089,
+              "guest_ms": 0.049424
+            },
+            {
+              "seq": 8,
+              "kind": 4,
+              "lba": 0,
+              "probes": 1370719,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 1891164,
+              "guest_ms": 30.258624
+            },
+            {
+              "seq": 9,
+              "kind": 0,
+              "lba": 74,
+              "probes": 9986,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 24352,
+              "guest_ms": 0.389632
+            }
+          ],
+          "reads": 7,
+          "writes": 1,
+          "flushes": 1,
+          "free_restored": 7819,
+          "dynamic_pages": 104,
+          "irq": null,
+          "captures": 9,
+          "first_frame": {
+            "host_ms": 236.515418,
+            "host_cpu_ms": 230
+          },
+          "host_ms": 610.161057,
+          "host_cpu_ms": 300,
+          "host_tick_hz": 100
+        },
+        {
+          "phase": "reboot",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 1532,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 14160,
+              "guest_ms": 0.22656
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 258,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2435,
+              "guest_ms": 0.03896
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 1368834,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 1944274,
+              "guest_ms": 31.108384
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 2169719,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 3069496,
+              "guest_ms": 49.111936
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 1457666,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2125839,
+              "guest_ms": 34.013424
+            }
+          ],
+          "reads": 5,
+          "writes": 0,
+          "flushes": 0,
+          "free_restored": 7819,
+          "dynamic_pages": 104,
+          "irq": null,
+          "captures": 6,
+          "first_frame": {
+            "host_ms": 197.633439,
+            "host_cpu_ms": 190
+          },
+          "host_ms": 458.233964,
+          "host_cpu_ms": 210,
+          "host_tick_hz": 100
+        }
+      ]
+    },
+    {
+      "mode": "Debug",
+      "memory": 64,
+      "iops": 0,
+      "backend": "irq",
+      "sessions": [
+        {
+          "phase": "write",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 1,
+              "waits": 0,
+              "irq": 1,
+              "ticks": 31410,
+              "guest_ms": 0.50256
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 16730,
+              "guest_ms": 0.26768
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 3042,
+              "guest_ms": 0.048672
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 3486,
+              "guest_ms": 0.055776
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 6976,
+              "guest_ms": 0.111616
+            },
+            {
+              "seq": 6,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 8150,
+              "guest_ms": 0.1304
+            },
+            {
+              "seq": 7,
+              "kind": 1,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 5148,
+              "guest_ms": 0.082368
+            },
+            {
+              "seq": 8,
+              "kind": 4,
+              "lba": 0,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 1522106,
+              "guest_ms": 24.353696
+            },
+            {
+              "seq": 9,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 23124,
+              "guest_ms": 0.369984
+            }
+          ],
+          "reads": 7,
+          "writes": 1,
+          "flushes": 1,
+          "free_restored": 16010,
+          "dynamic_pages": 104,
+          "irq": {
+            "total": 9,
+            "used": 9,
+            "config": 0,
+            "empty": 0
+          },
+          "captures": 9,
+          "first_frame": {
+            "host_ms": 139.11929,
+            "host_cpu_ms": 130
+          },
+          "host_ms": 506.837943,
+          "host_cpu_ms": 180,
+          "host_tick_hz": 100
+        },
+        {
+          "phase": "reboot",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 1,
+              "waits": 0,
+              "irq": 1,
+              "ticks": 32941,
+              "guest_ms": 0.527056
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 17001,
+              "guest_ms": 0.272016
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 2748,
+              "guest_ms": 0.043968
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 3524,
+              "guest_ms": 0.056384
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 8922,
+              "guest_ms": 0.142752
+            }
+          ],
+          "reads": 5,
+          "writes": 0,
+          "flushes": 0,
+          "free_restored": 16010,
+          "dynamic_pages": 104,
+          "irq": {
+            "total": 5,
+            "used": 5,
+            "config": 0,
+            "empty": 0
+          },
+          "captures": 6,
+          "first_frame": {
+            "host_ms": 139.036896,
+            "host_cpu_ms": 130
+          },
+          "host_ms": 399.980828,
+          "host_cpu_ms": 160,
+          "host_tick_hz": 100
+        }
+      ]
+    },
+    {
+      "mode": "Debug",
+      "memory": 64,
+      "iops": 0,
+      "backend": "poll",
+      "sessions": [
+        {
+          "phase": "write",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 2,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 10104,
+              "guest_ms": 0.161664
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 258,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 3612,
+              "guest_ms": 0.057792
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 514,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2605,
+              "guest_ms": 0.04168
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 258,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2308,
+              "guest_ms": 0.036928
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 514,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 3302,
+              "guest_ms": 0.052832
+            },
+            {
+              "seq": 6,
+              "kind": 0,
+              "lba": 74,
+              "probes": 1010,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 3705,
+              "guest_ms": 0.05928
+            },
+            {
+              "seq": 7,
+              "kind": 1,
+              "lba": 74,
+              "probes": 382,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 3404,
+              "guest_ms": 0.054464
+            },
+            {
+              "seq": 8,
+              "kind": 4,
+              "lba": 0,
+              "probes": 1294325,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 1804134,
+              "guest_ms": 28.866144
+            },
+            {
+              "seq": 9,
+              "kind": 0,
+              "lba": 74,
+              "probes": 41218,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 66646,
+              "guest_ms": 1.066336
+            }
+          ],
+          "reads": 7,
+          "writes": 1,
+          "flushes": 1,
+          "free_restored": 16011,
+          "dynamic_pages": 104,
+          "irq": null,
+          "captures": 9,
+          "first_frame": {
+            "host_ms": 139.13581,
+            "host_cpu_ms": 130
+          },
+          "host_ms": 510.721228,
+          "host_cpu_ms": 200,
+          "host_tick_hz": 100
+        },
+        {
+          "phase": "reboot",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 2,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 10042,
+              "guest_ms": 0.160672
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 258,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2761,
+              "guest_ms": 0.044176
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 514,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2541,
+              "guest_ms": 0.040656
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 258,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2326,
+              "guest_ms": 0.037216
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 980,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 3310,
+              "guest_ms": 0.05296
+            }
+          ],
+          "reads": 5,
+          "writes": 0,
+          "flushes": 0,
+          "free_restored": 16011,
+          "dynamic_pages": 104,
+          "irq": null,
+          "captures": 6,
+          "first_frame": {
+            "host_ms": 137.137257,
+            "host_cpu_ms": 130
+          },
+          "host_ms": 397.819927,
+          "host_cpu_ms": 150,
+          "host_tick_hz": 100
+        }
+      ]
+    },
+    {
+      "mode": "Debug",
+      "memory": 64,
+      "iops": 20,
+      "backend": "poll",
+      "sessions": [
+        {
+          "phase": "write",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 2,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 9869,
+              "guest_ms": 0.157904
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 258,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2927,
+              "guest_ms": 0.046832
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 1622062,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2193897,
+              "guest_ms": 35.102352
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 2217612,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 3132053,
+              "guest_ms": 50.112848
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 1631187,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2259184,
+              "guest_ms": 36.146944
+            },
+            {
+              "seq": 6,
+              "kind": 0,
+              "lba": 74,
+              "probes": 399,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 4552,
+              "guest_ms": 0.072832
+            },
+            {
+              "seq": 7,
+              "kind": 1,
+              "lba": 74,
+              "probes": 370,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 3281,
+              "guest_ms": 0.052496
+            },
+            {
+              "seq": 8,
+              "kind": 4,
+              "lba": 0,
+              "probes": 894645,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 1247450,
+              "guest_ms": 19.9592
+            },
+            {
+              "seq": 9,
+              "kind": 0,
+              "lba": 74,
+              "probes": 8706,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 22649,
+              "guest_ms": 0.362384
+            }
+          ],
+          "reads": 7,
+          "writes": 1,
+          "flushes": 1,
+          "free_restored": 16011,
+          "dynamic_pages": 104,
+          "irq": null,
+          "captures": 9,
+          "first_frame": {
+            "host_ms": 236.889121,
+            "host_cpu_ms": 230
+          },
+          "host_ms": 598.178316,
+          "host_cpu_ms": 290,
+          "host_tick_hz": 100
+        },
+        {
+          "phase": "reboot",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 40448,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 66208,
+              "guest_ms": 1.059328
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 314,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2439,
+              "guest_ms": 0.039024
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 1611914,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2188397,
+              "guest_ms": 35.014352
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 2229608,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 3006753,
+              "guest_ms": 48.108048
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 1678594,
+              "waits": 0,
+              "irq": 0,
+              "ticks": 2319687,
+              "guest_ms": 37.114992
+            }
+          ],
+          "reads": 5,
+          "writes": 0,
+          "flushes": 0,
+          "free_restored": 16011,
+          "dynamic_pages": 104,
+          "irq": null,
+          "captures": 6,
+          "first_frame": {
+            "host_ms": 174.714032,
+            "host_cpu_ms": 170
+          },
+          "host_ms": 435.366049,
+          "host_cpu_ms": 190,
+          "host_tick_hz": 100
+        }
+      ]
+    },
+    {
+      "mode": "Debug",
+      "memory": 64,
+      "iops": 20,
+      "backend": "irq",
+      "sessions": [
+        {
+          "phase": "write",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 1,
+              "waits": 0,
+              "irq": 1,
+              "ticks": 32355,
+              "guest_ms": 0.51768
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 17444,
+              "guest_ms": 0.279104
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 2071323,
+              "guest_ms": 33.141168
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 3134453,
+              "guest_ms": 50.151248
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 2261632,
+              "guest_ms": 36.186112
+            },
+            {
+              "seq": 6,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 10749,
+              "guest_ms": 0.171984
+            },
+            {
+              "seq": 7,
+              "kind": 1,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 4805,
+              "guest_ms": 0.07688
+            },
+            {
+              "seq": 8,
+              "kind": 4,
+              "lba": 0,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 1769720,
+              "guest_ms": 28.31552
+            },
+            {
+              "seq": 9,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 20262,
+              "guest_ms": 0.324192
+            }
+          ],
+          "reads": 7,
+          "writes": 1,
+          "flushes": 1,
+          "free_restored": 16010,
+          "dynamic_pages": 104,
+          "irq": {
+            "total": 9,
+            "used": 9,
+            "config": 0,
+            "empty": 0
+          },
+          "captures": 9,
+          "first_frame": {
+            "host_ms": 175.243398,
+            "host_cpu_ms": 50
+          },
+          "host_ms": 547.348338,
+          "host_cpu_ms": 90,
+          "host_tick_hz": 100
+        },
+        {
+          "phase": "reboot",
+          "frequency": 62500000,
+          "requests": [
+            {
+              "seq": 1,
+              "kind": 0,
+              "lba": 0,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 46060,
+              "guest_ms": 0.73696
+            },
+            {
+              "seq": 2,
+              "kind": 0,
+              "lba": 1,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 6491,
+              "guest_ms": 0.103856
+            },
+            {
+              "seq": 3,
+              "kind": 0,
+              "lba": 33,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 2079487,
+              "guest_ms": 33.271792
+            },
+            {
+              "seq": 4,
+              "kind": 0,
+              "lba": 65,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 3084169,
+              "guest_ms": 49.346704
+            },
+            {
+              "seq": 5,
+              "kind": 0,
+              "lba": 74,
+              "probes": 2,
+              "waits": 1,
+              "irq": 1,
+              "ticks": 2270090,
+              "guest_ms": 36.32144
+            }
+          ],
+          "reads": 5,
+          "writes": 0,
+          "flushes": 0,
+          "free_restored": 16010,
+          "dynamic_pages": 104,
+          "irq": {
+            "total": 5,
+            "used": 5,
+            "config": 0,
+            "empty": 0
+          },
+          "captures": 6,
+          "first_frame": {
+            "host_ms": 175.304901,
+            "host_cpu_ms": 50
+          },
+          "host_ms": 444.100392,
+          "host_cpu_ms": 80,
+          "host_tick_hz": 100
+        }
+      ]
+    }
+  ],
+  "timeout_probes": [
+    {
+      "mode": "ReleaseSmall",
+      "memory": 8,
+      "frequency": 62500000,
+      "elapsed_ms": 3003.539216,
+      "limit_ms": 3000,
+      "host_ms": 3129.585459,
+      "free_restored": 1766,
+      "irq": 1,
+      "ctl": 0
+    },
+    {
+      "mode": "Debug",
+      "memory": 32,
+      "frequency": 62500000,
+      "elapsed_ms": 3003.694912,
+      "limit_ms": 3000,
+      "host_ms": 3137.443658,
+      "free_restored": 7859,
+      "irq": 1,
+      "ctl": 0
+    }
+  ]
+}

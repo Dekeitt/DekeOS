@@ -97,7 +97,7 @@ nanobench-ipc-ab.yml measures individual validated RTTs (8/64 B) on alternating 
 
 ## Historical dashboard
 
-Run `python3 benchmarks/history.py --output history` for offline index.html and history.json from the archived verified campaigns. Add `--live --repo Dekeitt/nano-os --branch feat/nanobench` with authenticated gh for the latest successful compute/kernel reports and CI statuses (three available reports per workflow by default). Reports are grouped by exact platform, system, metric and unit. The history workflow publishes an artifact on commit/PR and can be dispatched after comparisons finish; after integration into main it also runs after completed main compute/kernel workflows. Expired artifacts are identified, not imputed. No GitHub Pages publication is assumed.
+Run `python3 benchmarks/history.py --output history` for offline index.html and history.json from the archived verified campaigns. Add `--live --repo Dekeitt/nano-os --branch main` with authenticated gh for the latest successful compute/kernel reports and CI statuses (three available reports per workflow by default). Reports are grouped by exact platform, system, metric and unit. The history workflow publishes an artifact on commit/PR and can be dispatched after comparisons finish; after integration into main it also runs after completed main compute/kernel workflows. Expired artifacts are identified, not imputed. No GitHub Pages publication is assumed.
 
 ## IA-32, Menuet64, RTOS latency, KVM and frozen policies
 

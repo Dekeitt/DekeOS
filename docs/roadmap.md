@@ -25,9 +25,11 @@ Cada fase deberá pasar su prueba antes de marcarse como terminada. «Implementa
 
 Los 16 hitos iniciales están verificados en QEMU, todavía como perfiles
 de experimentación separados. No equivalen a un sistema completo de
-uso general. Integrados almacenamiento, entrada IRQ y daño GPU preciso, la siguiente prioridad es
-reducir despertares inútiles en reposo sin perder el reloj, aislamiento,
-perfil mínimo ni regresiones de E/S.
+uso general. Integrados almacenamiento, entrada IRQ, daño GPU preciso, reposo
+tickless, espera IRQ de disco/GPU, recuperación de RAM y arranque rápido,
+la siguiente prioridad es optimizar las asignaciones contiguas del PMM
+con el bitmap existente, preservando first-fit, validación transaccional
+y sin debilitar aislamiento.
 La placa física queda por acordar.
 
 | Subhito | Criterio | Estado |
@@ -36,7 +38,13 @@ La placa física queda por acordar.
 | 17b Integración | Apps gráficas con backend FAT persistente y aislamiento | Verificado en [CI #79](https://github.com/Dekeitt/nano-os/actions/runs/52169265289), 8/32/64 MiB |
 | 18 IRQ y latencia | Entrada por interrupción, medir latencia evento→aplicación y repintado | Verificado en [CI #84](https://github.com/Dekeitt/nano-os/actions/runs/52172542078) |
 | 19 GPU y latencia | Medir comandos/bytes y latencia de repintado; optimizar regiones y transferencias sin ampliar RAM | Verificado en [CI #87](https://github.com/Dekeitt/nano-os/actions/runs/52175268197), 8/32/64 MiB Small y 32/64 MiB Debug |
-| 20 Reposo eficiente | Comparar reposo periódico/tickless, despertar IRQ sin pérdidas, plazos y reloj coherentes, sin ampliar RAM dinámica | Propuesto |
+| 20 Reposo eficiente | Comparar reposo periódico/tickless, despertar IRQ sin pérdidas, plazos y reloj coherentes, sin ampliar RAM dinámica | Verificado en [CI #110](https://github.com/Dekeitt/nano-os/actions/runs/52248334589), 8/32/64 MiB Small y 32/64 MiB Debug |
+| 21 Espera de disco | IRQ de VirtIO Block, deadline y WFI, comparar sondeos/CPU y conservar integridad/FLUSH | Verificado en [CI #120](https://github.com/Dekeitt/nano-os/actions/runs/52252138072), 8/32/64 MiB Small y 32/64 MiB Debug |
+| 22 Espera de GPU | Sondeo/IRQ con plazo, preservar píxeles, fences, protección DMA y huella dinámica | Verificado en [CI #129](https://github.com/Dekeitt/nano-os/actions/runs/52254179756) y [CI #130](https://github.com/Dekeitt/nano-os/actions/runs/52300076698), 8/32/64 MiB Small y 32/64 MiB Debug |
+| 23 Memoria de arranque | Auditar vida del DTB, recuperar hueco reclamable, preservar reservas reales, guardas y W^X, medir ganancia neta | Verificado en [CI #138](https://github.com/Dekeitt/nano-os/actions/runs/52309748318): 255 páginas netas, 20 sesiones A/B |
+| 24 Arranque rápido | Medir saneado por palabra y consultas de mapa por bitmap, conservar huella y permisos | Verificado en [CI #147](https://github.com/Dekeitt/nano-os/actions/runs/52353379564), 40 sesiones factoriales y regresión H23 |
+| 25 PMM contiguo | Optimizar allocateRun/freeRun por palabra, conservar first-fit, atomicidad y huella | Propuesto ([issue #25](https://github.com/Dekeitt/nano-os/issues/25)) |
+| 26 Rutas calientes | Perfilar el sistema completo y corregir lo dominante sin cambiar ABI ni aislamiento | Verificado en [CI #152](https://github.com/Dekeitt/nano-os/actions/runs/52356916262) ([informe](26-hot-paths.md)) |
 
 ## Portabilidad
 

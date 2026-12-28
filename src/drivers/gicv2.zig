@@ -48,6 +48,20 @@ pub fn init() void {
     cpu.nano_dsb();
 }
 
+/// SPI de nivel de la consola, solo como fuente de despertar de WFI. El
+/// dispositivo la mantiene enmascarada fuera de pl011.waitReadable().
+pub fn enableConsoleWake(id: u32) void {
+    const bank: usize = id / 32;
+    const mask = @as(u32, 1) << @as(u5, @truncate(id));
+    dist(0x080 + 4 * bank).* &= ~mask; // grupo 0
+    dist(0xc00 + 4 * (id / 16)).* &= ~(@as(u32, 2) << @as(u5, @truncate((id % 16) * 2)));
+    const target: *volatile u8 = @ptrFromInt(distributor + 0x800 + @as(usize, id));
+    target.* = 1;
+    priority(id).* = 0x80;
+    dist(0x100 + 4 * bank).* = mask;
+    cpu.nano_dsb();
+}
+
 /// Leer IAR cambia una interrupción pendiente a activa.
 pub fn acknowledge() u32 {
     return iface(0x00c).*;
@@ -71,9 +85,9 @@ pub fn end(token: u32) void {
 
 /// Configurar únicamente un SPI de un transporte validado por DTB, IRQ
 /// enmascaradas; no tocar temporizador, grupo ni otras líneas habilitadas.
-pub fn enableInput(id: u32, edge: bool) !void {
+pub fn enableVirtio(id: u32, edge: bool) !void {
     const banks = (dist(0x004).* & 0x1f) + 1;
-    if (!cpu.irqsMasked() or id < 48 or id >= 80 or id >= banks * 32) return error.InputIntid;
+    if (!cpu.irqsMasked() or id < 48 or id >= 80 or id >= banks * 32) return error.VirtioIntid;
     const bank: usize = id / 32;
     const mask = @as(u32, 1) << @as(u5, @truncate(id));
     dist(0x180 + 4 * bank).* = mask;
@@ -90,9 +104,25 @@ pub fn enableInput(id: u32, edge: bool) !void {
     cpu.nano_dsb();
 }
 
-pub fn disableInput(id: u32) void {
+pub fn disableVirtio(id: u32) void {
     dist(0x180 + 4 * (id / 32)).* = @as(u32, 1) << @as(u5, @truncate(id));
     cpu.nano_dsb();
     dist(0x280 + 4 * (id / 32)).* = @as(u32, 1) << @as(u5, @truncate(id));
+    cpu.nano_dsb();
+}
+
+
+// Solo el coordinador EL1, con IRQ enmascaradas y CNTP desarmado.
+// El PPI es de nivel: descartar únicamente un plazo de scheduling ya inútil.
+pub fn clearTimerPending() void {
+    cpu.nano_dsb();
+    dist(0x280).* = @as(u32, 1) << @as(u5, @intCast(timer_intid));
+    cpu.nano_dsb();
+}
+
+// Probe de GPU: set-pending de su SPI, sin alterar el dispositivo ni DMA.
+pub fn probePending(id: u32) void {
+    if (!cpu.irqsMasked() or id < 48 or id >= 80) unreachable;
+    dist(0x200 + 4 * (id / 32)).* = @as(u32, 1) << @as(u5, @truncate(id));
     cpu.nano_dsb();
 }

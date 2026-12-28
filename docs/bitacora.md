@@ -380,3 +380,182 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
   8 MiB Small 1748 páginas restauradas (1644 durante sesión). Mínimo 25.120/40.860 B intacto.
   [Muestras y límites](19-gpu-damage.md). Siguiente propuesta H20: reposo
   tickless del escritorio persistente, sin cambiar otros perfiles/ABI.
+
+## H20 — Reposo eficiente (28-12-2026)
+
+- Separar reloj de IRQ, desarmar CNTP exclusivamente al dormir con todas las ramas bloqueadas y rearmar al despertar. PPI de nivel, WFI enmascarado, plazo one-shot de cierre.
+- A/B de 6 ventanas por sesión, reloj, entrada, preempción y escritura. 42/42 Python local; Zig/QEMU verificados en CI #110.
+
+- [CI #110](https://github.com/Dekeitt/nano-os/actions/runs/52248334589):
+  success, 42 Python, 80/80 Zig, 124/124 pasos por modo. 68 smoke
+  + 42 H17a + 10 H18 + 10 H19 + 10 H20; 120 frames, 100 capturas
+  exactas en H20, 60 ventanas, 240 eventos y 5 plazos one-shot.
+- 254→0 IRQ de reloj, 284→30 WFI, 255→255 quanta de tiempo en
+  ventanas medidas. Sesión completa 309→50 WFI, 259→0 despertares
+  solo reloj. Preempción EL0 16→15, tres en cada B. Host CPU 60→0 ms
+  contabilizados con resolución de 10 ms (~24 s por variante):
+  no energía ni garantía de latencia física.
+- 104 páginas dinámicas recuperadas, Small 119.408/148.692 B ELF/PT_LOAD,
+  Debug 1.653.128/445.684 B; +0/+1 páginas estáticas vs H19.
+  8 MiB restaura 1748 páginas; mínimo 25.120/40.860 B sin cambio.
+  [Muestras y límites](20-idle-tickless.md). Propuesta H21: reducir
+  sondeo de VirtIO Block conservando deadline, FLUSH y recuperación.
+
+
+## H21 — Espera eficiente de VirtIO Block (28-12-2026)
+
+- DTB/SPI, ACK MMIO, EOI GIC; esperar used.idx con WFI enmascarado y
+  CNTP_CVAL absoluto de tres segundos; solo armar cuando pendiente y
+  restaurar quantum al salir. Fail-stop hasta reset; conservar una
+  petición, una página DMA, FLUSH y ABI. 44/44 Python local.
+- [CI #120](https://github.com/Dekeitt/nano-os/actions/runs/52252138072):
+  44 Python, 80 Zig, 124/124 pasos por modo, success. 68 smoke, 42 H17a,
+  10 H18, 10 H19, 10 H20; H21 40 sesiones + 2 probes, 300 capturas exactas,
+  280 peticiones (140 por backend), diez escrituras y diez FLUSH por
+  backend, disco íntegro esperado. Timeouts 3003,539/3003,695 ms con
+  IRQ real, destino no copiado, reintento negado, reset y reloj restaurados.
+- Sin límite: 30.542.999→136 consultas, CPU QEMU 1740→1630 ms.
+  A 20 IOPS: 214.207.452→138, CPU 2610→1540 ms (-41 %), tiempo host
+  total 5397→5425 ms (+0,51 %). 140 IRQ used, cero config/empty.
+  Mediana de plazo libre 60→110 µs; beneficio es menor sondeo, no
+  mejora demostrada de tiempo total, ni de energía física.
+- 104 páginas dinámicas recuperadas, Small 123.504/149.748 B ELF/PT_LOAD,
+  Debug 1.662.304/449.300 B; +1 página estática por modo contra H20.
+  Normal 8 MiB restaura 1747 (1643 durante sesión). Mínimo 25.120/40.860 B.
+  Sin hardware real ni concurrencia asíncrona; no se probó reset fallido.
+  [Muestras y límites](21-block-irq.md). Propuesta H22: auditar espera GPU.
+
+## H22 — Espera de GPU con plazo físico (28-12-2026)
+
+- Se factoriza el manejo de rutas SPI y ACK VirtIO, con estado separado
+  por dispositivo. GPU síncrona conserva una petición, fences y dos
+  descriptores; sondeo persistente con plazo físico de 3 s, IRQ con
+  comparador absoluto CNTP y WFI, sin ampliar DMA. Fail-stop ante fallo
+  post-publicación; conservar framebuffer y cola hasta reset.
+- [CI #129](https://github.com/Dekeitt/nano-os/actions/runs/52254179756):
+  46 Python, 80 Zig, 124/124 pasos por modo, success. Regresiones H01–H21.
+  H22: 10 sesiones, 450 frames, 440 capturas exactas, 1130 comandos,
+  2 probes con IRQ vacía y timeout real, 8 sesiones smoke adicionales
+  de GPU IRQ, Block por sondeo. 104 páginas dinámicas recuperadas.
+- A/B de #129: 24.323.114→1.113 consultas, 146,395→51,501 ms de suma
+  invitada, P95 1810→176 µs, P99 2047→338 µs; mediana 55→74 µs, 50→0
+  comandos >=1 ms. CPU QEMU 1990→1880 ms, total host 12067→11419 ms;
+  mediana QMP→frame 3,380→3,359 ms. No confundir con FPS ni energía.
+- Timeout Small/Debug 3003,233/3003,331 ms: una IRQ vacía atendida,
+  una IRQ de plazo, fence 4, reintento rechazado, las 76 páginas
+  retenidas hasta reset y recuperadas; tick vuelve a funcionar.
+- Basándose en la reducción de esperas largas, se cambia default
+  persistente a GPU IRQ en `61718ca`; A queda disponible. Se requiere
+  nueva CI con GPU y bloque IRQ por defecto, sin instrumentación.
+
+- [CI #130](https://github.com/Dekeitt/nano-os/actions/runs/52300076698):
+  success; 46 Python, 80 Zig, 124/124 pasos por modo; rutas GPU/Block
+  simultáneas, 68 smoke históricos + 42 H17a + 10 H18 + 10 H19 + 10 H20
+  + 40 sesiones y 2 probes H21 + 10 sesiones, 2 probes y 8 smoke H22.
+  Repetición H22: 16.573.213→1.106 consultas, suma 176,017→79,825 ms,
+  P95 1763→277 µs, mediana 78→129 µs; 67→0 comandos >=1 ms; 565 fences
+  por lado, todo píxel, disco y página correctos. CPU host 2260→2200 ms.
+- Small normal 127.600/151.320 B ELF/PT_LOAD; Debug 1.671.920/454.620 B;
+  +1 página estática frente a H21 por modo, 104 dinámicas intactas.
+  8 MiB normal 1746 libres restauradas; mínimo 25.120/40.860 B.
+  [Resultados y límites](22-gpu-wait.md). Integrar B por defecto; no
+  hardware real ni garantías de latencia/consumo. Propuesta H23: auditar
+  recuperación segura del DTB, hasta 255 páginas posibles, no medidas.
+
+## H23 — Recuperar memoria de arranque (28-12-2026)
+
+- Se distingue guarda y kernel de reservas reales del DTB; el PMM
+  reutiliza sus dos bitmaps (sin estado nuevo ni API de desreserva).
+  Se valida todo antes de limpiar páginas libres; no consultar DTB
+  tras physical.init. No initrd, firmware extra ni cambio del ELF/ABI.
+- [CI #138](https://github.com/Dekeitt/nano-os/actions/runs/52309748318):
+  success, 47 Python, 83 Zig, 124/124 pasos por modo y regresiones H01–H22.
+  Cuatro probes verifican saneado previo, agotamiento, reuso y hojas
+  EL1 RW/NX, EL0 denegado y guarda sin traducción; casos Zig de reservas
+  parciales, adyacentes, mapa lleno, conflicto, initrd y desbordamiento.
+- A/B H23 20 sesiones/180 capturas exactas, FAT16 completo idéntico
+  tras escritura, 7 lecturas/1 write/1 flush cada una, 104 marcos
+  dinámicos recuperados. Ganancia neta idéntica en los 10 pares:
+  255 páginas/1020 KiB; 7 tablas MMU sin aumento, 39/112 páginas
+  estáticas Small/Debug sin aumento. Raíz B 0x40001000.
+- 8 MiB Small persistente 1746→2001 libres restauradas, 1642→1897
+  durante sesión. Memoria no libre en sesión 1624→604 KiB.
+  Normal mínimo 25120/41376 B ELF/PT_LOAD; persistente Small
+  127600/151868 B, Debug 1673888/456092 B.
+- Medianas A/B saneado Small 0,008→7,375 ms, Debug 0,015→0,484 ms;
+  map Small 1,985→2,027 ms, Debug 7,420→7,737 ms; host primer frame
+  Small 144,612→151,866 ms, Debug 163,556→165,783 ms. Coste una vez,
+  aceptar B por ahorro de RAM, no afirmar boot más rápido. Sin hardware
+  físico ni medición de energía. [Informe y datos](23-boot-memory.md).
+- H24 propuesto: auditar la diferencia Small/Debug de saneado y probar
+  escrituras por palabra, después consulta de bloque MMU sobre bitmap
+  sin estado duplicado. Medir ambas mejoras independientemente.
+
+
+## H24 — Saneado y mapa de RAM rápidos
+
+- Dos optimizaciones independientes: u64 explícito de Zig para saneado
+  Small, y comprobación de extremos contiguos más máscaras de reservas
+  para bloques MMU. Sin estado persistente ni cambio de W^X, MMIO o ABI.
+- CI #145 falló en script factorial por un `done` ausente; corregido
+  con comprobación Bash. [CI #147](https://github.com/Dekeitt/nano-os/actions/runs/52353379564)
+  success, 50 pruebas Python, 86 Zig, 126/126 pasos en ambos modos.
+  40 sesiones (360 capturas) factoriales, FAT16 exacto, 104 páginas
+  dinámicas y 7 tablas intactas; todas las regresiones incluidas.
+- Medianas Small: saneado 4,856→0,602 ms, mapa 1,701→1,023 ms,
+  conjunto 6,620→1,631 ms (-75,4 %), primer frame 146,800→141,490 ms.
+  Debug: mapa 6,160→2,849 ms, conjunto 6,853→3,369 ms. Adoptar
+  memset en Debug por ~3x frente a u64, bitmap en ambos.
+- Consultas 512→8 por bloque alineado. ELF Small mínimo/persistente
+  intacto; PT_LOAD +120/+100 B. Mismas páginas estáticas normales
+  (39/112 persistente), 7 tablas y 104 dinámicas. Debug instrumentado
+  bitmap 113 páginas: H23 A/B neto 254 en Debug por 255 en Small.
+  Small 8 MiB 2001 restauradas/1897 libres durante sesión.
+- Desensamblado Debug confirma memset vectorial y stores u64; Small
+  sin símbolos, extracción por nombre vacía. QEMU TCG, no hardware.
+  [Informe](24-boot-speed.md), [datos](benchmarks/h24-boot-speed.json).
+- H25: optimizar allocateRun/freeRun por palabra, conservar first-fit
+  y errores/rollback sin nueva estructura ([issue #25](https://github.com/Dekeitt/nano-os/issues/25)).
+
+
+## H26 — Auditoría de rutas calientes
+
+- Perfil de instrucciones de invitado del sistema completo (plugin TCG,
+  `tests/tcg_profile.py`). Dominaban una espera activa de hasta 100 ms en
+  la calculadora, heredada como autoprueba de preempción, y el memset byte a
+  byte de compiler_rt en Small; ningún subsistema ya optimizado.
+- Cambios: `mem.S`, consola por IRQ+WFI, ELF embebidos compactos, una sola
+  validación de origen por SVC, relleno gráfico por bloques, autoprueba
+  de preempción opcional. Sin cambio de ABI ni de W^X.
+- Frente a H24, Small 32 MiB: primer frame 19,92→1,20 M instrucciones y
+  158,9→77,8 ms host; sesión 24,44→2,08 M. Shell en reposo 100→0,5 % de
+  un núcleo; shell de disco 50,27→0,46 ms por respuesta. ELF persistente
+  127.600→86.640 B, +10 páginas libres.
+- Se invierte el defecto u64 de H24 en Small: con `mem.S` memset gana. El
+  factorial H24 de CI usa `-Dmem-asm=false` para conservar su sentido.
+- Fallo durante el trabajo: el validador rechazaba los marcadores nuevos en
+  el arranque normal de su fixture; corregido el filtro de la prueba.
+- Local: 126/126 pasos y 88/88 pruebas Zig en Small y Debug, 52 Python,
+  humo a 8 MiB y benchmarks H17–H24 completos. Mismo conjunto en verde en
+  [CI #152](https://github.com/Dekeitt/nano-os/actions/runs/52356916262). TCG, no
+  hardware. [Informe](26-hot-paths.md).
+- El paso de CI de consola usaba `| tee` sin `pipefail`: un fallo habría
+  quedado oculto. #152 midió bien, pero no podía fallar por esa prueba;
+  corregido con `shell: bash`.
+- H25 pierde prioridad: allocateRun/freeRun no aparecen en los perfiles.
+
+
+## NanoBench — integración en main
+
+- La rama partía de H19. Se fusiona con H20–H26; único conflicto, en
+  `ci.yml`. Los parches de instrumentación aplican sobre el kernel actual.
+- Local sobre el árbol combinado: 126/126 pasos y 88/88 pruebas Zig en
+  Small y Debug; pruebas de protocolo Python; campañas de kernel, IPC
+  (validación, envío directo, fase, retorno rápido) y cómputo/syscall; informe
+  de CI con referencia, que falla ante una regresión sintética.
+- Perfil IPC válido desde 2 MiB. Se mantiene la decisión de no promover
+  envío directo ni retorno rápido: el segundo mejora cerca del tick y
+  empeora lejos (ratios medianos 0,81–0,91 y 1,13–1,22).
+- `timeout` de la CI principal 15→25 min: H26 ya tardaba 12.
+- Pendiente externo: imagen de KolibriOS retirada (404), workflow IA-32 en
+  rojo. [ADR 0027](adr/0027-nanobench.md).

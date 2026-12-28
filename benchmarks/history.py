@@ -190,7 +190,7 @@ def main():
     p.add_argument("--archives",type=Path,default=Path(__file__).parent/"results")
     p.add_argument("--output",type=Path,required=True)
     p.add_argument("--repo",default=os.environ.get("GITHUB_REPOSITORY","Dekeitt/nano-os"))
-    p.add_argument("--branch",default=os.environ.get("GITHUB_HEAD_REF") or os.environ.get("GITHUB_REF_NAME","feat/nanobench"))
+    p.add_argument("--branch",default=os.environ.get("GITHUB_HEAD_REF") or os.environ.get("GITHUB_REF_NAME","main"))
     p.add_argument("--live",action="store_true")
     p.add_argument("--limit",type=int,default=3)
     a=p.parse_args()

@@ -32,7 +32,7 @@ La shell no lee MMIO ni tablas de páginas. Utiliza read(fd=0), write(fd=1), la 
 
 | x8 | Operación | Argumentos x0, x1, x2 | Resultado |
 |---:|---|---|---|
-| 5 | read stdin | 0, puntero RW, longitud (0..256) | bytes o -11 EAGAIN sin datos |
+| 5 | read stdin | 0, puntero RW, longitud (0..256) | bytes o -11 EAGAIN sin datos (desde H26, tras dormir como máximo un tick) |
 | 6 | list | índice ordinal, puntero RW, capacidad (0..32) | longitud del nombre sin barra inicial ni NUL; 0 al final |
 | 7 | exec | puntero al identificador, longitud (1..32), reservado | -2 nombre no catalogado; éxito termina contexto actual |
 

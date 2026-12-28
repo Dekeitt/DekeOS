@@ -1,7 +1,10 @@
 //! Consola UART PL011 por sondeo, exclusiva de la máquina QEMU virt-8.2.
 //! La dirección y el reloj son constantes del perfil de plataforma, no de ARM.
 
+const cpu = @import("../arch/aarch64/cpu.zig");
 const base: usize = 0x0900_0000;
+/// SPI 1 de QEMU virt.
+pub const intid: u32 = 33;
 const clock_hz: u32 = 24_000_000;
 const baud: u32 = 115_200;
 
@@ -102,4 +105,17 @@ pub fn readAvailable(bytes: []u8) usize {
         count += 1;
     }
     return count;
+}
+
+/// Dormir hasta que llegue un byte o cualquier IRQ habilitada (p. ej. el tick).
+/// La línea RX solo se desenmascara durante WFI y es de nivel: con DAIF.I=1 no
+/// llega a entregarse, solo despierta. No hay carrera entre comprobar la FIFO y
+/// dormir, porque RXRIS/RTRIS queda activo mientras haya datos.
+pub fn waitReadable() void {
+    if (!cpu.irqsMasked()) unreachable;
+    reg(imsc).* = (1 << 4) | (1 << 6); // RXIM, RTIM (FIFO por debajo del umbral)
+    cpu.nano_dsb();
+    if (reg(fr).* & (1 << 4) != 0) cpu.nano_wait_irq();
+    reg(imsc).* = 0;
+    cpu.nano_dsb();
 }

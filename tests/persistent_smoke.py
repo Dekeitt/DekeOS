@@ -21,15 +21,17 @@ from make_fat16 import make, NOTE_LBA, ORIGINAL, FAT_SECTORS
 NEW_NOTE = b"ORIGINAL NOTX   "
 
 
-def command(kernel, memory, image, readonly=False, qmp=None, display="none"):
+def command(kernel, memory, image, readonly=False, qmp=None, display="none", iops=0):
     image = Path(image)
     if not image.is_file() or image.is_symlink():
         raise ValueError("solo imagen regular desechable")
+    if not isinstance(iops,int) or iops<0: raise ValueError("iops inválido")
+    throttle=f",iops={iops}" if iops else ""
     args = ["qemu-system-aarch64","-machine","virt-8.2,virtualization=off,secure=off,gic-version=2",
             "-cpu","cortex-a53","-smp","1","-m",f"{memory}M","-nic","none",
             "-global","virtio-mmio.force-legacy=false",
             "-device","virtio-gpu-device","-device","virtio-keyboard-device","-device","virtio-mouse-device",
-            "-drive",f"if=none,id=persist,format=raw,cache=writeback,readonly={'on' if readonly else 'off'},file={image}",
+            "-drive",f"if=none,id=persist,format=raw,cache=writeback,readonly={'on' if readonly else 'off'},file={image}{throttle}",
             "-device","virtio-blk-device,drive=persist","-monitor","none","-serial","stdio","-no-reboot",
             "-kernel",str(kernel)]
     if display is not None:
@@ -83,12 +85,20 @@ def phases(mode):
     yield "ret",state()
 
 
-def session(kernel,memory,image,mode):
+def process_cpu_ticks(pid):
+    fields=Path(f"/proc/{pid}/stat").read_text().rsplit(") ",1)[1].split()
+    return int(fields[11])+int(fields[12])
+
+
+def session(kernel,memory,image,mode,iops=0,measure=False):
     with tempfile.TemporaryDirectory(prefix="nano-persistent-qmp-") as work:
         qmp=str(Path(work)/"qmp.sock")
-        proc=subprocess.Popen(command(kernel,memory,image,mode=="readonly",qmp),
+        host_begin=time.monotonic_ns()
+        proc=subprocess.Popen(command(kernel,memory,image,mode=="readonly",qmp,iops=iops),
                               stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,bufsize=0)
         output=bytearray()
+        first_frame=None
+        cpu_begin=process_cpu_ticks(proc.pid) if measure else 0
         def until(pattern):
             deadline=time.monotonic()+20
             while True:
@@ -113,6 +123,10 @@ def session(kernel,memory,image,mode):
             else:
                 until(rb"PERSIST: mounted files=4")
                 until(rb"APPS: frame=1 rect=")
+                if measure:
+                    first_frame={"host_ms":(time.monotonic_ns()-host_begin)/1e6,
+                                 "host_cpu_ms":(process_cpu_ticks(proc.pid)-cpu_begin)*1000/os.sysconf("SC_CLK_TCK")}
+
                 with socket.socket(socket.AF_UNIX) as sock:
                     sock.settimeout(8)
                     sock.connect(qmp)
@@ -190,6 +204,11 @@ def session(kernel,memory,image,mode):
                     else:
                         assert record[1]==b"exit=0"
             print(f"PERSIST BOOT OK: {memory} MiB {mode}, screens={screens} reads={int(end[2])} writes={int(end[3])} flushes={int(end[4])}")
+            if measure:
+                return {"serial":bytes(output),"captures":screens,"first_frame":first_frame,
+                        "host_ms":(time.monotonic_ns()-host_begin)/1e6,
+                        "host_cpu_ms":(process_cpu_ticks(proc.pid)-cpu_begin)*1000/os.sysconf("SC_CLK_TCK"),
+                        "host_tick_hz":os.sysconf("SC_CLK_TCK")}
         finally:
             proc.terminate()
             try:

@@ -89,6 +89,7 @@ const Node = struct {
     memory_name: bool = false,
     memory_type: bool = false,
     reserved_parent: bool = false,
+    chosen: bool = false,
     active: bool = true,
     reg: ?[]const u8 = null,
     children_started: bool = false,
@@ -98,6 +99,10 @@ const Node = struct {
 
     fn prop(self: *Node, name: []const u8, value: []const u8) !void {
         if (self.children_started) return error.PropertyAfterChild;
+        // El perfil directo ELF no admite un initrd: no inferir que su RAM
+        // sea libre aunque el firmware no haya añadido una reserva explícita.
+        if (self.chosen and (eql(name, "linux,initrd-start") or eql(name, "linux,initrd-end")))
+            return error.UnsupportedInitrd;
         if (eql(name, "reg")) {
             if (self.reg != null) return error.DuplicateProperty;
             self.reg = value;
@@ -193,6 +198,7 @@ pub fn parse(input: []const u8, map: *MemoryMap) !void {
                         child = .{
                             .memory_name = eql(name, "memory") or begins(name, "memory@"),
                             .reserved_parent = eql(name, "reserved-memory"),
+                            .chosen = eql(name, "chosen"),
                         };
                         if (child.reserved_parent) {
                             if (reserved_seen) return error.DuplicateReservedNode;
@@ -399,4 +405,32 @@ test "rutas virtio DTB: SPI, edge/level, tamaño y rechazo de rutas incoherentes
     irq[7] = 46;
     try t.expectError(error.VirtioDtbInterrupt, decodeVirtio(&reg, &irq));
     try t.expectError(error.VirtioDtbCells, decodeVirtio(reg[0..15], &irq));
+}
+
+test "chosen: initrd no soportado por el perfil de arranque directo" {
+    const std = @import("std");
+    const fixture = @import("fdt_fixture.zig");
+    // Insertar un nodo chosen con una propiedad real antes del END_NODE raíz.
+    const strings = 312;
+    const insert = strings - 8;
+    const node = [_]u8{
+        0, 0, 0, 1, 'c', 'h', 'o', 's', 'e', 'n', 0, 0,
+        0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0, 57, 0x40, 0x08, 0, 0,
+        0, 0, 0, 2,
+    };
+    const property = "linux,initrd-start\x00";
+    var blob: [fixture.valid.len + node.len + property.len]u8 = undefined;
+    @memcpy(blob[0..insert], fixture.valid[0..insert]);
+    @memcpy(blob[insert..][0..node.len], &node);
+    @memcpy(blob[insert + node.len ..][0..fixture.valid.len - insert], fixture.valid[insert..]);
+    @memcpy(blob[fixture.valid.len + node.len ..], property);
+    std.mem.writeInt(u32, blob[4..8], blob.len, .big);
+    std.mem.writeInt(u32, blob[12..16], strings + node.len, .big);
+    std.mem.writeInt(u32, blob[32..36], 57 + property.len, .big);
+    std.mem.writeInt(u32, blob[36..40], 240 + node.len, .big);
+    var map: MemoryMap = undefined;
+    try std.testing.expectError(error.UnsupportedInitrd, parse(&blob, &map));
+    var chosen: Node = .{ .chosen = true };
+    try std.testing.expectError(error.UnsupportedInitrd, chosen.prop("linux,initrd-end", &.{0, 0, 0, 0}));
+    try chosen.prop("bootargs", "console=ttyAMA0\x00");
 }

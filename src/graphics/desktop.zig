@@ -82,7 +82,7 @@ pub fn onSync(frame: *Frame) !void {
         },
         else => {},
     };
-    switch (try sys.handle(frame, &p.window)) {
+    switch (try sys.handleContext(frame, &p.window, null)) {
         .value => {},
         .exit_code => |status| {
             code = status;
@@ -127,9 +127,62 @@ fn present(gpu: *gpu_driver.Gpu, number: *u64) !u64 {
 pub fn run() !void {
     cpu.nano_mask_all();
     proc.bootCanary().* = proc.canary_value;
+    if (options.gpu_timeout_probe) return gpuTimeoutProbe();
     if (options.apps_disk) return runPersistent();
     try runDesktop(null);
 }
+// Imagen aislada: configurar y adjuntar framebuffer, luego publicar una
+// transferencia sin doorbell. DMA permanece reservada hasta reset real.
+fn gpuTimeoutProbe() !void {
+    const initial = physical.allocator.free_pages;
+    const base = try gpu_driver.find();
+    const fb = physical.allocator.allocateRun(pages) orelse return error.DesktopRam;
+    var safe = true;
+    var owned = true;
+    defer if (safe and owned) physical.allocator.freeRun(fb,pages) catch unreachable;
+    const queue = physical.allocator.allocate() orelse return error.DesktopRam;
+    defer if (safe and owned) physical.allocator.free(queue) catch unreachable;
+    for (0..pages) |i| try checkFrame(fb+i*4096);
+    try checkFrame(queue);
+    try proc.denied(base);
+    scrub(fb,pages);
+    var gpu = gpu_driver.Gpu{.base=base,.dma=queue};
+    safe = false;
+    defer if (!safe and owned) {
+        if (gpu.reset()) |_| { scrub(fb,pages); scrub(queue,1); safe = true; } else |_| {}
+    };
+    try gpu.configure();
+    try gpu.create(abi.width,abi.height,fb,bytes);
+    const route = @import("../drivers/virtio_irq.zig").gpu;
+    const empty_before = route.emptyCount();
+    const rect = raster.Region{.x=0,.y=0,.w=1,.h=1};
+    if (gpu.transfer(rect)) |_| return error.GpuUnexpectedCompletion else |err| {
+        if (err != error.GpuTimeout) return err;
+    }
+    if (gpu.ready or gpu.commands != 4 or route.emptyCount() <= empty_before or
+        physical.allocator.state(queue) != .allocated or physical.allocator.free_pages+pages+1 != initial)
+        return error.GpuTimeoutAccounting;
+    for (0..pages) |i| if (physical.allocator.state(fb+i*4096) != .allocated) return error.GpuTimeoutFrame;
+    if (gpu.transfer(rect)) |_| return error.GpuReusedDma else |err| {
+        if (err != error.GpuNotReady) return err;
+    }
+    uart.write("GPU TIMEOUT retained="); uart.writeDecimal(pages+1);
+    uart.write(" retry=denied fence=4 empty="); uart.writeDecimal(route.emptyCount()-empty_before); uart.write("\n");
+    try gpu.reset();
+    route.report();
+    scrub(fb,pages); scrub(queue,1); safe = true;
+    try physical.allocator.free(queue);
+    try physical.allocator.freeRun(fb,pages);
+    owned = false;
+    if (physical.allocator.free_pages != initial or physical.allocator.state(queue) != .free) return error.GpuTimeoutReset;
+    uart.write("GPU TIMEOUT reset=ok initial="); uart.writeDecimal(initial);
+    uart.write(" restored="); uart.writeDecimal(physical.allocator.free_pages); uart.write("\n");
+    const tick = timer.ticks();
+    cpu.nano_enable_irq();
+    while (timer.ticks() == tick) cpu.nano_wait_irq();
+    uart.write("NANO_GPU_TIMEOUT_OK\n");
+}
+
 fn runPersistent() !void {
     const initial = physical.allocator.free_pages;
     var owner = try @import("../fs/desktop_disk.zig").Owner.open();
@@ -140,6 +193,10 @@ fn runPersistent() !void {
     uart.write(" ro=");
     uart.writeDecimal(@intFromBool(owner.dev.read_only));
     uart.write("\n");
+    if (options.block_timeout_probe) {
+        try blockTimeoutProbe(&owner,initial);
+        return;
+    }
     var store = suite.FatStore{.device=&owner.dev};
     var rejected_mount = false;
     if (store.mount()) |_| {
@@ -155,6 +212,7 @@ fn runPersistent() !void {
         if (owner.dev.writes != 0 or owner.dev.flushes != 0) return error.PersistentRejectWrite;
     }
     try owner.close();
+    if (options.block_irq and options.block_benchmark) @import("../drivers/block_irq.zig").report();
     if (physical.allocator.free_pages != initial or physical.allocator.state(owner.dev.dma) != .free)
         return error.PersistentLeak;
     uart.write("PERSIST: restored=");
@@ -167,11 +225,63 @@ fn runPersistent() !void {
     uart.writeDecimal(owner.dev.flushes);
     uart.write("\n");
     uart.write(if (rejected_mount) "NANO_PERSIST_REJECT_OK\n" else "NANO_PERSIST_OK\n");
-    cpu.nano_enable_irq();
-    const tick = timer.ticks();
-    while (timer.ticks() == tick) cpu.nano_wait_irq();
+    if (options.idle_tickless) {
+        // Un plazo real, sin periódico: IRQ enmascaradas hasta WFI, como
+        // en el camino de entrada. No hay DMA ni proceso pendiente.
+        const tick = timer.ticks();
+        const start_counter = cpu.nano_timer_counter();
+        timer.armIdleDeadline();
+        while (timer.ticks() == tick) {
+            cpu.nano_dsb();
+            cpu.nano_wait_irq();
+            cpu.nano_enable_irq();
+            cpu.nano_mask_all();
+        }
+        const elapsed = cpu.nano_timer_counter() -% start_counter;
+        if (timer.ticks() -% tick != 1 or !timer.deadlineComplete() or elapsed < timer.quantum())
+            return error.IdleDeadline;
+        if (options.idle_benchmark) {
+            uart.write("IDLE DEADLINE elapsed="); uart.writeDecimal(elapsed);
+            uart.write(" quantum="); uart.writeDecimal(timer.quantum());
+            uart.write(" irq=1 ctl=0\n");
+        }
+        cpu.nano_enable_irq();
+    } else {
+        cpu.nano_enable_irq();
+        const tick = timer.ticks();
+        while (timer.ticks() == tick) cpu.nano_wait_irq();
+    }
     uart.write("NANO_PERSIST_TIMER_OK\n");
 }
+
+/// Imagen de prueba exclusivamente, disco RO desechable. Publicar una
+/// lectura sin doorbell: comprobar IRQ de plazo, fail-stop, no reciclaje
+/// hasta reset y posterior funcionamiento del reloj.
+fn blockTimeoutProbe(owner: *@import("../fs/desktop_disk.zig").Owner, initial: usize) !void {
+    const Block = @import("../drivers/virtio_block.zig");
+    if (!owner.dev.read_only) return error.BlockTimeoutProbeRequiresReadOnly;
+    var sector: Block.Sector = [_]u8{0xa5} ** Block.sector_size;
+    if (owner.dev.readSector(0,&sector)) |_| return error.BlockUnexpectedCompletion else |err| {
+        if (err != error.BlockTimeout) return err;
+    }
+    if (owner.dev.ready or owner.dev.reads != 0 or owner.dev.writes != 0 or owner.dev.flushes != 0 or
+        physical.allocator.state(owner.dev.dma) != .allocated or physical.allocator.free_pages+1 != initial)
+        return error.BlockTimeoutAccounting;
+    if (owner.dev.readSector(0,&sector)) |_| return error.BlockReusedDma else |err| {
+        if (err != error.BlockNotReady) return err;
+    }
+    for (sector) |v| if (v != 0xa5) return error.BlockTimeoutCopied;
+    uart.write("BLOCK TIMEOUT retained=1 retry=denied copied=0\n");
+    try owner.close();
+    if (physical.allocator.state(owner.dev.dma) != .free or physical.allocator.free_pages != initial)
+        return error.BlockTimeoutReset;
+    uart.write("BLOCK TIMEOUT reset=ok restored="); uart.writeDecimal(initial); uart.write("\n");
+    const tick = timer.ticks();
+    cpu.nano_enable_irq();
+    while (timer.ticks() == tick) cpu.nano_wait_irq();
+    uart.write("NANO_BLOCK_TIMEOUT_OK\n");
+}
+
 fn runDesktop(backing: ?*suite.FatStore) !void {
     const initial = physical.allocator.free_pages;
     const base = try gpu_driver.find();

@@ -3,6 +3,8 @@ const cpu = @import("cpu.zig");
 const options = @import("boot_options");
 const uart = @import("../../drivers/pl011.zig");
 const gic = @import("../../drivers/gicv2.zig");
+const gpu_irq = @import("../../drivers/virtio_irq.zig").gpu;
+const block_irq = @import("../../drivers/block_irq.zig");
 const timer = @import("../../drivers/generic_timer.zig");
 
 const Frame = @import("context.zig").Frame;
@@ -78,6 +80,15 @@ fn fatal(frame: *const Frame, reason: []const u8) noreturn {
     while (true) cpu.nano_wait_event();
 }
 
+/// La consola solo despierta WFI con la fuente ya enmascarada al salir. Un GIC
+/// que aún no haya muestreado la bajada de nivel puede entregar una IRQ tardía:
+/// basta con cerrarla.
+fn consoleWake(id: u32, token: u32) bool {
+    if (!(options.shell or options.storage) or id != uart.intid) return false;
+    gic.end(token);
+    return true;
+}
+
 /// Llamada desde ensamblador con IRQ enmascaradas; no permitir reentrada.
 export fn nano_handle_exception(frame: *Frame) callconv(.c) *Frame {
     switch (frame.slot) {
@@ -135,6 +146,11 @@ export fn nano_handle_exception(frame: *Frame) callconv(.c) *Frame {
                 const token = gic.acknowledge();
                 const id = gic.interruptId(token);
                 if (gic.isSpecial(id)) return frame;
+                if (consoleWake(id, token)) return frame;
+                if ((options.block_irq and block_irq.onInterrupt(id)) or (options.gpu_irq and gpu_irq.onInterrupt(id))) {
+                    gic.end(token);
+                    return frame;
+                }
                 if (options.input_irq and input_events.onInterrupt(id)) {
                     gic.end(token);
                     return frame;
@@ -164,12 +180,20 @@ export fn nano_handle_exception(frame: *Frame) callconv(.c) *Frame {
             const token = gic.acknowledge();
             const id = gic.interruptId(token);
             if (gic.isSpecial(id)) return frame;
+            if (consoleWake(id, token)) return frame;
+            if ((options.block_irq and block_irq.onInterrupt(id)) or (options.gpu_irq and gpu_irq.onInterrupt(id))) {
+                gic.end(token);
+                return frame;
+            }
             if (options.input_irq and input_events.onInterrupt(id)) {
                 gic.end(token);
                 return frame;
             }
+            const io_deadline = if (options.block_irq or options.gpu_irq) timer.ioDeadlineArmed() else false;
             if (id == gic.timer_intid and timer.onInterrupt()) {
                 gic.end(token);
+                if (io_deadline) return frame; // plazo de I/O, no quantum del scheduler
+
                 if (options.probes) sched_probe.observe(frame) catch |err| fatal(frame, @errorName(err));
                 return scheduler.onTick(frame) catch |err| fatal(frame, @errorName(err));
             }
