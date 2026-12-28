@@ -17,6 +17,8 @@ void nb_tick_clear(void);
 #define configUSE_IDLE_HOOK 0
 #define configUSE_TICK_HOOK 0
 #define configUSE_TIMERS 0
+/* V11.1.0 compiles its static timer-memory callback even with timers off. */
+#define configTIMER_TASK_STACK_DEPTH 256
 #define configSUPPORT_STATIC_ALLOCATION 1
 #define configSUPPORT_DYNAMIC_ALLOCATION 0
 #define configKERNEL_PROVIDED_STATIC_MEMORY 1

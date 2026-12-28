@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   compute:
@@ -70,6 +71,16 @@ jobs:
         shell: bash
         run: |
           python3 benchmarks/syscall_campaign.py "$RUNNER_TEMP/nano-compute-src/zig-out/bin/nano-shell.elf" "$RUNNER_TEMP/syscall-campaign.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Previous successful main compute baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 benchmarks/baseline.py "$RUNNER_TEMP/compute-baseline.json" nanobench-compute.yml nanobench-compute compute-regression.json
+      - name: Compare compute and syscall trends
+        shell: bash
+        run: |
+          baseline=()
+          if [ -f "$RUNNER_TEMP/compute-baseline.json" ]; then baseline=(--baseline "$RUNNER_TEMP/compute-baseline.json"); fi
+          python3 benchmarks/compute_regression.py --matrix "$RUNNER_TEMP/compute-matrix.json" --syscalls "$RUNNER_TEMP/syscall-campaign.json" --output "$RUNNER_TEMP/compute-regression.json" "${baseline[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Preserve compute reports
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -82,4 +93,5 @@ jobs:
             ${{ runner.temp }}/compute-campaign.json
             ${{ runner.temp }}/compute-matrix.json
             ${{ runner.temp }}/syscall-campaign.json
+            ${{ runner.temp }}/compute-regression.json
           retention-days: 90
