@@ -1,0 +1,50 @@
+{
+  "run": 52252240015,
+  "commit": "a4fdd5b3916c4f4e2c9fd4dea00d1bd33365dcae",
+  "artifact": 18030594740,
+  "source": "job 161585997013 console, raw samples in artifact",
+  "scheduler": {
+    "median_us": 24.096,
+    "p95_us": 52.352
+  },
+  "ipc_roundtrip_8": {
+    "median_us": 64.254,
+    "p95_us": 100.436
+  },
+  "ipc_roundtrip_64": {
+    "median_us": 65.458,
+    "p95_us": 665.852
+  },
+  "footprint": {
+    "normal": {
+      "elf_bytes": 25120,
+      "pt_load_file_bytes": 18988,
+      "pt_load_memory_bytes": 40860,
+      "reserved_pages_at_32m": 267,
+      "minimum_tested_ram_mib": 2
+    },
+    "ipc": {
+      "elf_bytes": 57912,
+      "pt_load_file_bytes": 49684,
+      "pt_load_memory_bytes": 80220,
+      "reserved_pages_at_32m": 277,
+      "minimum_tested_ram_mib": 2
+    },
+    "tested_mib": [
+      2,
+      4,
+      6,
+      8,
+      16,
+      32
+    ],
+    "pass_trials_per_profile_per_size": 2
+  },
+  "idle": {
+    "host_cpu_core_percent_median": 0,
+    "p95": 0,
+    "measurement_window_s": 2,
+    "interpretation": "below host procfs clock-tick resolution; not physical energy"
+  },
+  "limitations": "TCG, scheduler vector window with probe checks, IPC batch averages, no hardware claim"
+}

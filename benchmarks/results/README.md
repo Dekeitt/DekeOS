@@ -13,3 +13,7 @@ CI [52188399963](https://github.com/Dekeitt/nano-os/actions/runs/52188399963) pa
 ## First production-ABI syscall campaign
 
 [CI 52250713887](https://github.com/Dekeitt/nano-os/actions/runs/52250713887) passed. 150,000 measured calls and 15,000 warmup calls, five boots, validated returns. Median batch averages (ns/call): info-version 2192.160, write-zero 2223.984, ENOSYS 2194.312. Paired compute matrix NanoOS/bare-mmu 0.999510; bare/bare-mmu 0.999371. Raw sample ticks and distributions in [artifact 18032170987](https://github.com/Dekeitt/nano-os/actions/runs/52250713887/artifacts/18032170987). Not per-call percentile or physical hardware latency.
+
+## First scheduler, IPC, footprint and idle campaign
+
+[CI 52252240015](https://github.com/Dekeitt/nano-os/actions/runs/52252240015) passed. Instrumented scheduler vector window median 24.096 us, p95 52.352 us; IPC 8 B median 64.254 us/p95 100.436 us; 64 B median 65.458 us/p95 665.852 us (means of four RTTs). Both normal and IPC production profiles passed twice at every tested size 2/4/6/8/16/32 MiB. ELF bytes normal 25120/IPC 57912; PT_LOAD memory normal 40860/IPC 80220. Host QEMU idle CPU median and p95 below procfs tick resolution in 2 s windows. [Artifact 18030594740](https://github.com/Dekeitt/nano-os/actions/runs/52252240015/artifacts/18030594740) contains raw ticks and transcripts; numbers here are console summaries, not hardware measurements.

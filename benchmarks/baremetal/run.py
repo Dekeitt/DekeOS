@@ -12,7 +12,7 @@ def main():
     for _ in range(100000):
         expected=(expected*6364136223846793005+1)&((1<<64)-1)
     mode=sys.argv[2] if len(sys.argv)>2 else "bare"
-    if mode not in ("bare","bare-mmu","nano","nano-syscall","zephyr"): raise ValueError("unknown system")
+    if mode not in ("bare","bare-mmu","nano","nano-syscall","zephyr","freertos"): raise ValueError("unknown system")
     # Zephyr v4.1.0 board DTS describes 128 MiB and GICv3. Do not boot
     # a GICv3 guest against NanoOS's GICv2 machine.
     gic=3 if mode=="zephyr" else 2
@@ -25,7 +25,7 @@ def main():
     sent=False
     tail=deque(maxlen=32)
     svc_samples={}; compute_done=False
-    samples=[]; freq=None; buf=b""; done=False; state=None
+    samples=[]; freq=None; buf=b""; done=False; state=None; rtos=None
     try:
         with selectors.DefaultSelector() as sel:
             sel.register(p.stdout,selectors.EVENT_READ)
@@ -43,6 +43,13 @@ def main():
                     line=line.strip()
                     tail.append(line.decode("utf-8",errors="replace")[:512])
                     if line.startswith(b"NB FREQ "): freq=int(line.split()[2])
+                    elif line.startswith(b"NB RTOS FAIL"): raise ValueError("FreeRTOS assertion")
+                    elif line.startswith(b"NB RTOS READY "):
+                        if rtos is not None: raise ValueError("duplicate RTOS proof")
+                        ticks,peer,el,sctlr=map(int,line.split()[3:])
+                        if ticks<2 or peer<1 or el!=4 or sctlr&0x1005:
+                            raise ValueError("invalid RTOS scheduler proof")
+                        rtos=dict(timer_ticks=ticks,peer_runs=peer,current_el=el,sctlr=sctlr)
                     elif line.startswith(b"NB STATE "):
                         if state is not None: raise ValueError("duplicate state")
                         vals=list(map(int,line.split()[2:]))
@@ -66,10 +73,11 @@ def main():
         if syscalls:
             print(json.dumps(svc_report(svc_samples,freq)))
             return
+        if mode=="freertos" and rtos is None: raise ValueError("missing RTOS scheduler proof")
         if mode=="bare-mmu":
             if state is None or state["sctlr"] & 0x81005 != 0x81005 or state["tcr"] != 0xb5993519 or state["mair"] != 0xff00 or state["daif"] & 0x3c0 != 0x3c0 or state["current_el"] != 4:
                 raise ValueError("MMU reference state mismatch")
-        print(json.dumps(dict(state=state,machine=machine,memory_mib=memory,cpu="cortex-a53",accel="tcg",system={"nano":"NanoOS-EL0","bare":"baremetal-arm64","bare-mmu":"baremetal-arm64-mmu","zephyr":"Zephyr"}[mode],frequency=freq,warmup=samples[0],samples_ticks=samples[1:],samples_us=[x*1e6/freq for x in samples[1:]],checksum=expected,iterations=100000)))
+        print(json.dumps(dict(state=state,rtos=rtos,machine=machine,memory_mib=memory,cpu="cortex-a53",accel="tcg",system={"nano":"NanoOS-EL0","bare":"baremetal-arm64","bare-mmu":"baremetal-arm64-mmu","zephyr":"Zephyr","freertos":"FreeRTOS"}[mode],frequency=freq,warmup=samples[0],samples_ticks=samples[1:],samples_us=[x*1e6/freq for x in samples[1:]],checksum=expected,iterations=100000)))
     except Exception:
         print("Last guest serial lines:",*tail,buf.decode("utf-8",errors="replace")[-512:],sep="\n",file=sys.stderr)
         raise

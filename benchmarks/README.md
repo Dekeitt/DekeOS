@@ -74,3 +74,7 @@ The dedicated nanobench-kernel.yml workflow runs on commits and PRs. It builds u
 Baseline is the previous successful main artifact of this workflow. Deterministic minimum tested RAM and reserved-page increases fail; timings/size growth warn under the existing >25% median and p95 policy only on matching platforms. Raw serial transcripts, guest ticks and per-trial status are retained.
 
 Zephyr retry: runs 52250446736 and 52250713975 failed during revision reporting because West may name its self project `manifest`. Revision reporting now identifies the checkout by resolved path and validates its HEAD; install only base build dependencies. Build/boot remains unverified.
+
+## v13 FreeRTOS adapter (experimental, pending CI)
+
+Fetch upstream FreeRTOS-Kernel V11.1.0 at the exact commit dbf70559b27d39c1fdb68dfb9a32140b6a6777a0, use its GCC ARM_AARCH64 port in GUEST/EL1 mode with original minimal QEMU virt board glue. GICv2, 32 MiB, 10 Hz physical timer, static tasks, no MMU/caches and no user isolation (EL1t), unlike NanoOS EL0. Guest must observe at least two timer ticks while a second task runs before the shared work.S workload; parser checks evidence and checksum. The three-profile same-runner matrix retains 120 samples each if it passes. Experimental upstream GUEST path and toolchain must be validated; no comparison before successful execution.
