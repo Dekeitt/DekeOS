@@ -490,3 +490,29 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
 - H24 propuesto: auditar la diferencia Small/Debug de saneado y probar
   escrituras por palabra, después consulta de bloque MMU sobre bitmap
   sin estado duplicado. Medir ambas mejoras independientemente.
+
+
+## H24 — Saneado y mapa de RAM rápidos
+
+- Dos optimizaciones independientes: u64 explícito de Zig para saneado
+  Small, y comprobación de extremos contiguos más máscaras de reservas
+  para bloques MMU. Sin estado persistente ni cambio de W^X, MMIO o ABI.
+- CI #145 falló en script factorial por un `done` ausente; corregido
+  con comprobación Bash. [CI #147](https://github.com/Dekeitt/nano-os/actions/runs/52353379564)
+  success, 50 pruebas Python, 86 Zig, 126/126 pasos en ambos modos.
+  40 sesiones (360 capturas) factoriales, FAT16 exacto, 104 páginas
+  dinámicas y 7 tablas intactas; todas las regresiones incluidas.
+- Medianas Small: saneado 4,856→0,602 ms, mapa 1,701→1,023 ms,
+  conjunto 6,620→1,631 ms (-75,4 %), primer frame 146,800→141,490 ms.
+  Debug: mapa 6,160→2,849 ms, conjunto 6,853→3,369 ms. Adoptar
+  memset en Debug por ~3x frente a u64, bitmap en ambos.
+- Consultas 512→8 por bloque alineado. ELF Small mínimo/persistente
+  intacto; PT_LOAD +120/+100 B. Mismas páginas estáticas normales
+  (39/112 persistente), 7 tablas y 104 dinámicas. Debug instrumentado
+  bitmap 113 páginas: H23 A/B neto 254 en Debug por 255 en Small.
+  Small 8 MiB 2001 restauradas/1897 libres durante sesión.
+- Desensamblado Debug confirma memset vectorial y stores u64; Small
+  sin símbolos, extracción por nombre vacía. QEMU TCG, no hardware.
+  [Informe](24-boot-speed.md), [datos](benchmarks/h24-boot-speed.json).
+- H25: optimizar allocateRun/freeRun por palabra, conservar first-fit
+  y errores/rollback sin nueva estructura ([issue #25](https://github.com/Dekeitt/nano-os/issues/25)).

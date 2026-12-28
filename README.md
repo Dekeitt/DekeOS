@@ -6,7 +6,7 @@ Inspirado en la filosofía educativa de Nand2Tetris y la sencillez de KolibriOS,
 
 ## Estado
 
-**Hitos 01–23 verificados.** El estado actual está respaldado por [CI #138](https://github.com/Dekeitt/nano-os/actions/runs/52309748318). En la fase inicial, [CI #58](https://github.com/Dekeitt/nano-os/actions/runs/52132369069) pasa 32 pruebas Python, 52 Zig, 56/56 pasos en ambos modos y dieciocho arranques QEMU. Kernel AArch64 Zig 0.15.2: PMM, MMU EL1, cachés, protección, heap, reloj con IRQ, multitarea preventiva EL1, EL0, SVC, ELF64 estático y VFS temporal. Los cuatro probes conservan hitos anteriores y ejecutan el ELF seis veces: dos exit 23, cuatro abortos, ocho rollback de reservas, dos ELF rechazados, recuperación de ocho marcos por ejecución y ocho descriptores cerrados en total; quedan cuatro archivos en RAM y cero handles. Consulta [Actions](../../actions) y [bitácora](docs/bitacora.md).
+**Hitos 01–24 verificados.** El estado actual está respaldado por [CI #147](https://github.com/Dekeitt/nano-os/actions/runs/52353379564). En la fase inicial, [CI #58](https://github.com/Dekeitt/nano-os/actions/runs/52132369069) pasa 32 pruebas Python, 52 Zig, 56/56 pasos en ambos modos y dieciocho arranques QEMU. Kernel AArch64 Zig 0.15.2: PMM, MMU EL1, cachés, protección, heap, reloj con IRQ, multitarea preventiva EL1, EL0, SVC, ELF64 estático y VFS temporal. Los cuatro probes conservan hitos anteriores y ejecutan el ELF seis veces: dos exit 23, cuatro abortos, ocho rollback de reservas, dos ELF rechazados, recuperación de ocho marcos por ejecución y ocho descriptores cerrados en total; quedan cuatro archivos en RAM y cero handles. Consulta [Actions](../../actions) y [bitácora](docs/bitacora.md).
 
 | Medición (ReleaseSmall) | Hito 01 | Hito 02 | Hito 03 | Hito 04 normal | Hito 05 normal | Hito 06 normal | Hito 07 normal (CI #32) | Hito 08 normal (CI #36) | Hito 09 normal (CI #41) | Hito 10 normal (CI #45) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -65,6 +65,8 @@ Espera de disco (H21, verificado): IRQ + WFI con plazo físico de 3 s, `-Dblock-
 Espera de GPU (H22, verificado): IRQ + WFI con plazo físico de 3 s, `-Dgpu-irq=false` conserva el sondeo. En CI #129, 24.323.114→1.113 consultas y 146,40→51,50 ms de tiempo invitado acumulado; P95 1810→176 µs, mediana 55→74 µs, 104 páginas dinámicas intactas. [Resultados, coste y límites](docs/22-gpu-wait.md), [CI #129](https://github.com/Dekeitt/nano-os/actions/runs/52254179756) y [CI #130](https://github.com/Dekeitt/nano-os/actions/runs/52300076698).
 
 Recuperación de memoria de arranque (H23, verificado): **1020 KiB netos** recuperados en todos los A/B Small 8/32/64 MiB y Debug 32/64 MiB. En 8 MiB persistente, páginas libres durante sesión 1642→1897, 104 dinámicas intactas. Sin crecimiento de páginas estáticas ni tablas. Saneado Small mediana 7,375 ms, Debug 0,484 ms; primer frame host Small 144,612→151,866 ms. `-Dreclaim-boot=false` conserva reserva completa. [Diseño, CI y muestras](docs/23-boot-memory.md).
+
+Arranque rápido (H24, verificado): u64 en Small y comprobación de reservas por bitmap en todos los modos. En el factorial, mediana conjunta de saneado y construcción MMU Small 6,620→1,631 ms (-75,4 %), consultas 512→8 por bloque de 2 MiB alineado; primer frame host 146,800→141,490 ms. ELF mínimo/persistente Small intactos, PT_LOAD +120/+100 B, mismas páginas estáticas normales. Debug instrumentado añade una página; normal no. 40 sesiones/360 capturas exactas. [Resultados, coste y límites](docs/24-boot-speed.md).
 
 ## Objetivos de diseño
 
@@ -198,6 +200,8 @@ docs/                         Diseño, decisiones, hitos y bitácora
 - [Decisión ADR-022: espera IRQ y plazo físico](docs/adr/0022-block-irq.md).
 - [Hito 22: espera GPU y plazo físico](docs/22-gpu-wait.md).
 - [Hito 23: recuperar memoria de arranque](docs/23-boot-memory.md).
+- [Hito 24: saneado y mapa rápidos](docs/24-boot-speed.md).
+- [ADR 0025: saneado u64 y comprobación por bitmap](docs/adr/0025-boot-speed.md).
 - [Decisión ADR-023: plazo GPU y backend IRQ](docs/adr/0023-gpu-wait.md).
 - [Hoja de ruta](docs/roadmap.md).
 - [Decisión ADR-001: AArch64, Zig y QEMU](docs/adr/0001-aarch64-zig-qemu.md).
