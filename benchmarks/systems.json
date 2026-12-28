@@ -16,15 +16,15 @@
     {
       "name": "FreeRTOS",
       "architecture": "aarch64",
-      "status": "experimental",
-      "notes": "V11.1.0 dbf70559b27d39c1fdb68dfb9a32140b6a6777a0; ARM_AARCH64 GUEST port, independent GICv2 timer and static tasks; CI pending",
+      "status": "verified",
+      "notes": "V11.1.0 dbf70559b27d39c1fdb68dfb9a32140b6a6777a0; ARM_AARCH64 GUEST port, independent GICv2 timer and static tasks; balanced matrix run 52253397825 passed",
       "source": "https://github.com/FreeRTOS/FreeRTOS-Kernel"
     },
     {
       "name": "Zephyr",
       "architecture": "aarch64",
       "status": "experimental",
-      "notes": "qemu_cortex_a53 native GICv3/128 MiB adapter; manifest fix and build/boot validation pending"
+      "notes": "Manifest succeeded in 52252364321; Linux cross-compiler LSE libgcc constructor failed to link; minimal libc and no-outline-atomics retry pending"
     },
     {
       "name": "ThreadX",

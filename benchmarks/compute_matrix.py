@@ -80,7 +80,7 @@ def main():
                    host=dict(machine=platform.machine(),
                              cpu=next((x for x in Path("/proc/cpuinfo").read_text().splitlines() if x.startswith("model name")), "unknown"),
                              qemu=subprocess.check_output(["qemu-system-aarch64","--version"],text=True).splitlines()[0]),
-                   limitations="TCG; differing exception levels, IRQ policy and translation granularity; not hardware cycles; samples per boot correlated")
+                   limitations="TCG; machine/RAM profiles may differ (see each raw report); differing exception levels, IRQ policy and translation granularity; not hardware cycles; samples per boot correlated")
     args.output.write_text(json.dumps(summary, indent=2, allow_nan=False)+"\n")
     for mode, ratio in summary["ratios"].items():
         print(f"{mode}/{summary['reference']} median paired time ratio: {ratio['median']:.6f}")

@@ -75,7 +75,7 @@ Baseline is the previous successful main artifact of this workflow. Deterministi
 
 Zephyr retry: runs 52250446736 and 52250713975 failed during revision reporting because West may name its self project `manifest`. Revision reporting now identifies the checkout by resolved path and validates its HEAD; install only base build dependencies. Build/boot remains unverified.
 
-## v13 FreeRTOS adapter (experimental, pending CI)
+## v13 FreeRTOS adapter (validated in TCG)
 
 Fetch upstream FreeRTOS-Kernel V11.1.0 at the exact commit dbf70559b27d39c1fdb68dfb9a32140b6a6777a0, use its GCC ARM_AARCH64 port in GUEST/EL1 mode with original minimal QEMU virt board glue. GICv2, 32 MiB, 10 Hz physical timer, static tasks, no MMU/caches and no user isolation (EL1t), unlike NanoOS EL0. Guest must observe at least two timer ticks while a second task runs before the shared work.S workload; parser checks evidence and checksum. The three-profile same-runner matrix retains 120 samples each if it passes. Experimental upstream GUEST path and toolchain must be validated; no comparison before successful execution.
 
@@ -84,3 +84,5 @@ Fetch upstream FreeRTOS-Kernel V11.1.0 at the exact commit dbf70559b27d39c1fdb68
 The compute workflow now selects a previous successful main artifact using the same baseline mechanism. A trend report recalculates metrics from raw ticks and retains per-independent-boot medians and paired ratios (12 compute rounds, five syscall boots); it checks balanced orders, workload identity, host, commit, count and frequency. Both median and p95 must worsen by >25% to warn; different platforms skip timing comparisons, missing metrics fail. No reference on main means bootstrap, not a passed historical comparison.
 
 FreeRTOS initial build 52253057713 failed on the V11.1.0 static timer-memory callback requiring configTIMER_TASK_STACK_DEPTH despite disabled software timers; define the depth and retain configUSE_TIMERS=0. Pending rerun.
+
+FreeRTOS validated in run 52253397825 (all 12 rounds and scheduler proof); trend report bootstrap validated in run 52253397864. Zephyr revision reporting succeeded but linking failed in 52252364321 with GCC Linux libgcc LSE constructor (__getauxval). Select minimal libc and compile with -mno-outline-atomics; if standalone boot passes, the workflow now builds both references for a balanced same-runner matrix (native profiles still differ in GIC/RAM).
