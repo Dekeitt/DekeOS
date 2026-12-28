@@ -1,6 +1,6 @@
 # ADR 0026 — Primitivas de memoria propias y consola por eventos
 
-Estado: aceptado localmente, CI pendiente.
+Estado: aceptado, [CI #152](https://github.com/Dekeitt/nano-os/actions/runs/52356916262).
 
 Contexto: un perfil por instrucciones del sistema completo muestra que,
 en ReleaseSmall, dominan una espera activa de autoprueba y el memset byte a

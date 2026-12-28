@@ -6,7 +6,7 @@ Inspirado en la filosofía educativa de Nand2Tetris y la sencillez de KolibriOS,
 
 ## Estado
 
-**Hitos 01–24 verificados.** El estado actual está respaldado por [CI #147](https://github.com/Dekeitt/nano-os/actions/runs/52353379564). En la fase inicial, [CI #58](https://github.com/Dekeitt/nano-os/actions/runs/52132369069) pasa 32 pruebas Python, 52 Zig, 56/56 pasos en ambos modos y dieciocho arranques QEMU. Kernel AArch64 Zig 0.15.2: PMM, MMU EL1, cachés, protección, heap, reloj con IRQ, multitarea preventiva EL1, EL0, SVC, ELF64 estático y VFS temporal. Los cuatro probes conservan hitos anteriores y ejecutan el ELF seis veces: dos exit 23, cuatro abortos, ocho rollback de reservas, dos ELF rechazados, recuperación de ocho marcos por ejecución y ocho descriptores cerrados en total; quedan cuatro archivos en RAM y cero handles. Consulta [Actions](../../actions) y [bitácora](docs/bitacora.md).
+**Hitos 01–24 y 26 verificados.** El estado actual está respaldado por [CI #152](https://github.com/Dekeitt/nano-os/actions/runs/52356916262). En la fase inicial, [CI #58](https://github.com/Dekeitt/nano-os/actions/runs/52132369069) pasa 32 pruebas Python, 52 Zig, 56/56 pasos en ambos modos y dieciocho arranques QEMU. Kernel AArch64 Zig 0.15.2: PMM, MMU EL1, cachés, protección, heap, reloj con IRQ, multitarea preventiva EL1, EL0, SVC, ELF64 estático y VFS temporal. Los cuatro probes conservan hitos anteriores y ejecutan el ELF seis veces: dos exit 23, cuatro abortos, ocho rollback de reservas, dos ELF rechazados, recuperación de ocho marcos por ejecución y ocho descriptores cerrados en total; quedan cuatro archivos en RAM y cero handles. Consulta [Actions](../../actions) y [bitácora](docs/bitacora.md).
 
 | Medición (ReleaseSmall) | Hito 01 | Hito 02 | Hito 03 | Hito 04 normal | Hito 05 normal | Hito 06 normal | Hito 07 normal (CI #32) | Hito 08 normal (CI #36) | Hito 09 normal (CI #41) | Hito 10 normal (CI #45) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -68,7 +68,7 @@ Recuperación de memoria de arranque (H23, verificado): **1020 KiB netos** recup
 
 Arranque rápido (H24, verificado): u64 en Small y comprobación de reservas por bitmap en todos los modos. En el factorial, mediana conjunta de saneado y construcción MMU Small 6,620→1,631 ms (-75,4 %), consultas 512→8 por bloque de 2 MiB alineado; primer frame host 146,800→141,490 ms. ELF mínimo/persistente Small intactos, PT_LOAD +120/+100 B, mismas páginas estáticas normales. Debug instrumentado añade una página; normal no. 40 sesiones/360 capturas exactas. [Resultados, coste y límites](docs/24-boot-speed.md).
 
-Rutas calientes (H26, comprobado localmente, CI pendiente): primitivas de memoria por bloques, consola que duerme en WFI, ELF embebidos compactos y sin espera activa de autoprueba al arrancar. Instrucciones de invitado hasta el primer frame 19,92→1,20 M; primer frame host 158,9→77,8 ms; shell en reposo 100→0,5 % de un núcleo; ELF persistente 127.600→86.640 B. TCG, no hardware. [Perfil, diseño y límites](docs/26-hot-paths.md).
+Rutas calientes (H26, verificado): primitivas de memoria por bloques, consola que duerme en WFI, ELF embebidos compactos y sin espera activa de autoprueba al arrancar. Instrucciones de invitado hasta el primer frame 19,92→1,20 M; primer frame host 158,9→77,8 ms; shell en reposo 100→0,5 % de un núcleo; ELF persistente 127.600→86.640 B. TCG, no hardware. [Perfil, diseño y límites](docs/26-hot-paths.md).
 
 ## Objetivos de diseño
 

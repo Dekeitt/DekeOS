@@ -536,6 +536,7 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
 - Fallo durante el trabajo: el validador rechazaba los marcadores nuevos en
   el arranque normal de su fixture; corregido el filtro de la prueba.
 - Local: 126/126 pasos y 88/88 pruebas Zig en Small y Debug, 52 Python,
-  humo a 8 MiB y benchmarks H17–H24 completos. CI pendiente. TCG, no
+  humo a 8 MiB y benchmarks H17–H24 completos. Mismo conjunto en verde en
+  [CI #152](https://github.com/Dekeitt/nano-os/actions/runs/52356916262). TCG, no
   hardware. [Informe](26-hot-paths.md).
 - H25 pierde prioridad: allocateRun/freeRun no aparecen en los perfiles.

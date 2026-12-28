@@ -1,6 +1,6 @@
 # H26 — Auditoría de rutas calientes
 
-Estado: comprobado localmente en QEMU (ver Verificación); **CI pendiente**.
+Estado: verificado en [CI #152](https://github.com/Dekeitt/nano-os/actions/runs/52356916262).
 
 H17–H24 optimizaron subsistemas concretos. H26 parte de la pregunta
 inversa: ¿en qué se gastan realmente las instrucciones? Se perfila el
@@ -100,10 +100,11 @@ si una consola en reposo supera el 25 % de un núcleo.
 
 ## Verificación
 
-Local, no CI: `zig build test` en ReleaseSmall y Debug, 126/126 pasos y
+[CI #152](https://github.com/Dekeitt/nano-os/actions/runs/52356916262) y local: `zig build test` en ReleaseSmall y Debug, 126/126 pasos y
 88/88 pruebas Zig en cada modo (32/64 MiB); 52 pruebas Python; humo a
 8 MiB de los perfiles mínimo, almacenamiento, aplicaciones y persistente;
-y todos los pasos de benchmark H17–H24 de `ci.yml`, sin fallos.
+y todos los pasos de benchmark H17–H24 de `ci.yml`, sin fallos. Las tablas de este
+informe proceden de las medidas locales, no de CI.
 
 ## Límites
 
