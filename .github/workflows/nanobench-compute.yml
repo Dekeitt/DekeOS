@@ -66,6 +66,10 @@ jobs:
         run: |
           zig cc -target aarch64-freestanding-none -O2 -DNB_MMU -ffreestanding -fno-stack-protector -nostdlib -Wl,-T,benchmarks/baremetal/link_mmu.ld benchmarks/baremetal/start_mmu.S benchmarks/baremetal/main.c benchmarks/baremetal/work.S -o "$RUNNER_TEMP/baremetal-mmu.elf"
           python3 benchmarks/compute_matrix.py --profile "bare-mmu=$RUNNER_TEMP/baremetal-mmu.elf" --profile "bare=$RUNNER_TEMP/baremetal.elf" --profile "nano=$RUNNER_TEMP/nano-compute-src/zig-out/bin/nano-shell.elf" --output "$RUNNER_TEMP/compute-matrix.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: NanoOS syscall latency (five boots, production ABI)
+        shell: bash
+        run: |
+          python3 benchmarks/syscall_campaign.py "$RUNNER_TEMP/nano-compute-src/zig-out/bin/nano-shell.elf" "$RUNNER_TEMP/syscall-campaign.json" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Preserve compute reports
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -77,4 +81,5 @@ jobs:
             ${{ runner.temp }}/compute-comparison.json
             ${{ runner.temp }}/compute-campaign.json
             ${{ runner.temp }}/compute-matrix.json
+            ${{ runner.temp }}/syscall-campaign.json
           retention-days: 90

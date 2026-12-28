@@ -5,28 +5,31 @@ import sys
 import time
 import selectors
 from collections import deque
+from syscall_protocol import sample as svc_sample, report as svc_report
 
 def main():
     expected=1
     for _ in range(100000):
         expected=(expected*6364136223846793005+1)&((1<<64)-1)
     mode=sys.argv[2] if len(sys.argv)>2 else "bare"
-    if mode not in ("bare","bare-mmu","nano","zephyr"): raise ValueError("unknown system")
+    if mode not in ("bare","bare-mmu","nano","nano-syscall","zephyr"): raise ValueError("unknown system")
     # Zephyr v4.1.0 board DTS describes 128 MiB and GICv3. Do not boot
     # a GICv3 guest against NanoOS's GICv2 machine.
     gic=3 if mode=="zephyr" else 2
     memory=128 if mode=="zephyr" else 32
     machine=f"virt-8.2,virtualization=off,secure=off,gic-version={gic}"
     cmd=["qemu-system-aarch64","-machine",machine,"-cpu","cortex-a53","-accel","tcg","-smp","1","-m",f"{memory}M","-nic","none","-no-reboot","-display","none","-monitor","none","-serial","stdio","-kernel",sys.argv[1]]
-    nano=mode=="nano"
+    syscalls=mode=="nano-syscall"
+    nano=mode in ("nano","nano-syscall")
     p=subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
     sent=False
     tail=deque(maxlen=32)
+    svc_samples={}; compute_done=False
     samples=[]; freq=None; buf=b""; done=False; state=None
     try:
         with selectors.DefaultSelector() as sel:
             sel.register(p.stdout,selectors.EVENT_READ)
-            deadline=time.monotonic()+15
+            deadline=time.monotonic()+(30 if syscalls else 15)
             while not done and time.monotonic()<deadline:
                 if not sel.select(max(0,deadline-time.monotonic())): break
                 chunk=p.stdout.read1(4096)
@@ -49,8 +52,20 @@ def main():
                         _,_,ticks,result=line.split()
                         if int(result)!=expected: raise ValueError("checksum")
                         samples.append(int(ticks))
-                    elif line==b"NB DONE": done=True
-        if not done or not freq or len(samples)!=11 or min(samples)<=0: raise ValueError("incomplete benchmark")
+                    elif line==b"NB DONE":
+                        compute_done=True
+                        if not syscalls: done=True
+                    elif syscalls and line==b"NB SVC BAD":
+                        raise ValueError("guest ABI result mismatch")
+                    elif syscalls and line==b"NB SVC DONE":
+                        done=True
+                    elif syscalls and line.startswith(b"NB SVC "):
+                        if not compute_done: raise ValueError("unexpected syscall sample")
+                        svc_sample(line.decode("ascii"),svc_samples)
+        if not done or not compute_done or not freq or len(samples)!=11 or min(samples)<=0: raise ValueError("incomplete benchmark")
+        if syscalls:
+            print(json.dumps(svc_report(svc_samples,freq)))
+            return
         if mode=="bare-mmu":
             if state is None or state["sctlr"] & 0x81005 != 0x81005 or state["tcr"] != 0xb5993519 or state["mair"] != 0xff00 or state["daif"] & 0x3c0 != 0x3c0 or state["current_el"] != 4:
                 raise ValueError("MMU reference state mismatch")
