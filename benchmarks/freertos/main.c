@@ -3,6 +3,9 @@
 #include <stddef.h>
 #include "FreeRTOS.h"
 #include "task.h"
+#ifdef NB_RTOS_LATENCY
+#include "semphr.h"
+#endif
 
 #define REG32(a) (*(volatile uint32_t *)(uintptr_t)(a))
 #define REG8(a) (*(volatile uint8_t *)(uintptr_t)(a))
@@ -31,6 +34,23 @@ void nb_assert(unsigned line) {
     str("NB RTOS FAIL ");num(line);put('\n');
     for (;;) __asm__ volatile("wfi");
 }
+#ifdef NB_RTOS_LATENCY
+#define NB_CHECK(c) configASSERT(c)
+#include "../rtos_latency/probe.h"
+static StaticSemaphore_t req_buf,reply_buf,irq_buf;
+static SemaphoreHandle_t req,reply,irq_sem;
+static void nb_give_request(void) { configASSERT(xSemaphoreGive(req)==pdTRUE); }
+static void nb_take_request(void) { configASSERT(xSemaphoreTake(req,portMAX_DELAY)==pdTRUE); }
+static void nb_give_reply(void) { configASSERT(xSemaphoreGive(reply)==pdTRUE); }
+static void nb_take_reply(void) { configASSERT(xSemaphoreTake(reply,portMAX_DELAY)==pdTRUE); }
+static void nb_signal_irq(void) {
+    BaseType_t woken=pdFALSE;
+    configASSERT(xSemaphoreGiveFromISR(irq_sem,&woken)==pdTRUE);
+    portYIELD_FROM_ISR(woken);
+}
+static void nb_wait_irq(void) { configASSERT(xSemaphoreTake(irq_sem,portMAX_DELAY)==pdTRUE); }
+static void nb_start_periodic(void) {}
+#endif
 void nb_tick_clear(void) {
     __asm__ volatile("msr cntp_tval_el0,%0; isb"::"r"(period):"memory");
 }
@@ -42,7 +62,12 @@ void nb_tick_setup(void) {
 }
 void vApplicationIRQHandler(uint32_t token) {
     unsigned id=token&0x3ff;
-    if(id==30) FreeRTOS_Tick_Handler();
+    if(id==30) {
+#ifdef NB_RTOS_LATENCY
+        nb_irq_event();
+#endif
+        FreeRTOS_Tick_Handler();
+    }
     else if(id<1020) nb_assert(998);
 }
 static void gic_init(void) {
@@ -62,10 +87,17 @@ static void gic_init(void) {
 }
 static void peer(void *unused) {
     (void)unused;
+    #ifdef NB_RTOS_LATENCY
+    nb_peer();
+    #else
     for (;;) {peer_runs++;vTaskDelay(1);}
+    #endif
 }
 static void benchmark(void *unused) {
     (void)unused;
+#ifdef NB_RTOS_LATENCY
+    nb_latency();
+#else
     TickType_t before=xTaskGetTickCount();
     vTaskDelay(2);
     TickType_t ticks=xTaskGetTickCount()-before;
@@ -80,11 +112,16 @@ static void benchmark(void *unused) {
         str("NB SAMPLE ");num(b-a);put(' ');num(result);put('\n');
     }
     str("NB DONE\n");
+#endif
     for (;;) vTaskDelay(1);
 }
 void nb_main(void) {
     uint64_t el;__asm__ volatile("mrs %0,CurrentEL":"=r"(el));configASSERT(el==4);
     gic_init();
+#ifdef NB_RTOS_LATENCY
+    req=xSemaphoreCreateBinaryStatic(&req_buf);reply=xSemaphoreCreateBinaryStatic(&reply_buf);irq_sem=xSemaphoreCreateBinaryStatic(&irq_buf);
+    configASSERT(req && reply && irq_sem);
+#endif
     configASSERT(xTaskCreateStatic(peer,"peer",512,0,1,peer_stack,&peer_tcb)!=0);
     configASSERT(xTaskCreateStatic(benchmark,"bench",512,0,2,bench_stack,&bench_tcb)!=0);
     vTaskStartScheduler();

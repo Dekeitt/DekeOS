@@ -44,15 +44,15 @@
     {
       "name": "KolibriOS",
       "architecture": "x86",
-      "status": "experimental",
-      "notes": "Official pinned nightly 0.7.7.0-9286-g3bab28f5 / SHA256 739df3f2ece9d09ad2a57feed3e8788115ee6c4810a568af627e8f30883c012b. Native CPL3 app vs IA-32 Multiboot; CI pending.",
+      "status": "verified",
+      "notes": "Official pinned nightly 0.7.7.0-9286-g3bab28f5, SHA256 verified; native CPL3 IA-32 compute vs bare, CI 52309652780",
       "source": "https://github.com/KolibriOS/kolibrios"
     },
     {
       "name": "MenuetOS",
       "architecture": "x86_64",
       "status": "experimental",
-      "notes": "Menuet64 original native app and data collector. User obtains licensed image directly; no automated download, redistribution, or guest validation yet.",
+      "notes": "Native Menuet64 app and data collector build/tests passed CI 52310058062; private licensed guest boot remains unverified, no OS download/distribution.",
       "source": "https://www.menuetos.net/download.htm"
     },
     {
@@ -64,8 +64,8 @@
     {
       "name": "Bare metal IA-32",
       "architecture": "x86",
-      "status": "experimental",
-      "notes": "32-bit Multiboot with shared 64-bit arithmetic LCG; separate TCG clock models."
+      "status": "verified",
+      "notes": "Multiboot IA-32 LCG shared with Kolibri; two clock models, CI 52309652780"
     }
   ]
 }

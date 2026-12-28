@@ -35,6 +35,18 @@ void nb_assert(unsigned line) {
     for (;;) __asm__ volatile("wfi");
 }
 #define NB_ASSERT(c) do { if (!(c)) nb_assert(__LINE__); } while (0)
+#ifdef NB_RTOS_LATENCY
+#define NB_CHECK(c) NB_ASSERT(c)
+#include "../rtos_latency/probe.h"
+static TX_SEMAPHORE req,reply,irq_sem;
+static void nb_give_request(void) { NB_ASSERT(tx_semaphore_put(&req)==TX_SUCCESS); }
+static void nb_take_request(void) { NB_ASSERT(tx_semaphore_get(&req,TX_WAIT_FOREVER)==TX_SUCCESS); }
+static void nb_give_reply(void) { NB_ASSERT(tx_semaphore_put(&reply)==TX_SUCCESS); }
+static void nb_take_reply(void) { NB_ASSERT(tx_semaphore_get(&reply,TX_WAIT_FOREVER)==TX_SUCCESS); }
+static void nb_signal_irq(void) { NB_ASSERT(tx_semaphore_ceiling_put(&irq_sem,1)==TX_SUCCESS); }
+static void nb_wait_irq(void) { NB_ASSERT(tx_semaphore_get(&irq_sem,TX_WAIT_FOREVER)==TX_SUCCESS); }
+static void nb_start_periodic(void) {}
+#endif
 static void nb_tick_clear(void) {
     __asm__ volatile("msr cntp_tval_el0,%0; isb"::"r"(period):"memory");
 }
@@ -47,7 +59,12 @@ static void nb_tick_setup(void) {
 void nb_irq(void) {
     uint32_t token=REG32(GC+0x0c);
     unsigned id=token&0x3ff;
-    if(id==30) { nb_tick_clear(); _tx_timer_interrupt(); }
+    if(id==30) {
+#ifdef NB_RTOS_LATENCY
+        nb_irq_event();
+#endif
+        nb_tick_clear(); _tx_timer_interrupt();
+    }
     else if(id<1020) nb_assert(998);
     if(id<1020) REG32(GC+0x10)=token;
 }
@@ -68,10 +85,17 @@ static void gic_init(void) {
 }
 static void peer(ULONG unused) {
     (void)unused;
+#ifdef NB_RTOS_LATENCY
+    nb_peer();
+#else
     for (;;) {peer_runs++;NB_ASSERT(tx_thread_sleep(1)==TX_SUCCESS);}
+#endif
 }
 static void benchmark(ULONG unused) {
     (void)unused;
+#ifdef NB_RTOS_LATENCY
+    nb_latency();
+#else
     ULONG before=tx_time_get();
     NB_ASSERT(tx_thread_sleep(2)==TX_SUCCESS);
     ULONG ticks=tx_time_get()-before;
@@ -86,10 +110,16 @@ static void benchmark(ULONG unused) {
         str("NB SAMPLE ");num(b-a);put(' ');num(result);put('\n');
     }
     str("NB DONE\n");
+#endif
     for (;;) NB_ASSERT(tx_thread_sleep(1)==TX_SUCCESS);
 }
 void tx_application_define(void *unused) {
     (void)unused;
+#ifdef NB_RTOS_LATENCY
+    NB_ASSERT(tx_semaphore_create(&req,"req",0)==TX_SUCCESS);
+    NB_ASSERT(tx_semaphore_create(&reply,"reply",0)==TX_SUCCESS);
+    NB_ASSERT(tx_semaphore_create(&irq_sem,"irq",0)==TX_SUCCESS);
+#endif
     NB_ASSERT(tx_thread_create(&peer_tcb,"peer",peer,0,peer_stack,sizeof peer_stack,2,2,TX_NO_TIME_SLICE,TX_AUTO_START)==TX_SUCCESS);
     NB_ASSERT(tx_thread_create(&bench_tcb,"bench",benchmark,0,bench_stack,sizeof bench_stack,1,1,TX_NO_TIME_SLICE,TX_AUTO_START)==TX_SUCCESS);
     nb_tick_setup(); /* IRQ remains masked until the ThreadX scheduler starts. */
