@@ -81,3 +81,11 @@ python3 tests/boot_start_performance.py --memset-page /tmp/nano-false-false/bin/
 La CI también usa binutils-aarch64-linux-gnu para desensamblar en el
 host (no es dependencia del invitado ni del build habitual). Mantener
 todas las regresiones H01–H23. La adopción depende de los resultados.
+
+## Incidencias de verificación
+
+[CI #145](https://github.com/Dekeitt/nano-os/actions/runs/52315979294):
+50 Python, 86 Zig y 126/126 pasos en ambos modos. El factorial no llegó
+a ejecutarse por un `done` ausente en el script Bash de CI; se corrigió
+y se comprobó la sintaxis de todos los bloques Bash con `bash -n`.
+No hay mediciones del factorial en #145, ni promoción de código.

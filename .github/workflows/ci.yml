@@ -56,6 +56,7 @@ jobs:
             done
             if [ "$mode" = ReleaseSmall ]; then memory="8 32 64"; else memory="32 64"; fi
             python3 tests/boot_start_performance.py --memset-page "$RUNNER_TEMP/nano-bootstart-$mode-false-false/bin/nano-persistent.elf" --word-page "$RUNNER_TEMP/nano-bootstart-$mode-true-false/bin/nano-persistent.elf" --word-bitmap "$RUNNER_TEMP/nano-bootstart-$mode-true-true/bin/nano-persistent.elf" --memset-bitmap "$RUNNER_TEMP/nano-bootstart-$mode-false-true/bin/nano-persistent.elf" --label "$mode" --memory $memory
+          done
 
       - name: Benchmark reproducible A/B (QEMU TCG)
         run: |
