@@ -557,5 +557,6 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
   envío directo ni retorno rápido: el segundo mejora cerca del tick y
   empeora lejos (ratios medianos 0,81–0,91 y 1,13–1,22).
 - `timeout` de la CI principal 15→25 min: H26 ya tardaba 12.
-- Pendiente externo: imagen de KolibriOS retirada (404), workflow IA-32 en
-  rojo. [ADR 0027](adr/0027-nanobench.md).
+- El 404 de KolibriOS no era una retirada: el servidor había comprimido la
+  misma imagen a `.img.zst`. SHA-256 idéntico tras descomprimir; el
+  descargador prueba ambos nombres. [ADR 0027](adr/0027-nanobench.md).

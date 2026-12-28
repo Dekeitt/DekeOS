@@ -13,6 +13,7 @@ import time
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from nanobench import distribution
+from fetch_image import VERSION as KOLIBRI_VERSION
 EXPECTED=8189327137530073953
 SAMPLE=re.compile(rb"NB X86 SAMPLE ([0-9a-f]{16}) ([0-9a-f]{16})")
 CLOCKS=("icount","wall")
@@ -91,7 +92,7 @@ def campaign(bare,kolibri,logs,output,rounds,trend_directory=None):
         for clock,record in result.items():
             metrics={s+"/tsc":dict(unit="guest TSC ticks",deterministic=False,**m) for s,m in record["metrics"].items()}
             if "paired_ratios" in record: metrics["kolibri/bare/paired-ratio"]=dict(unit="ratio",deterministic=False,**distribution(record["paired_ratios"]))
-            profile=dict(host=host,qemu=report["qemu"],machine=report["machine"],clock=clock,workload=report["workload"],kolibri="0.7.7.0-9286-g3bab28f5" if kolibri else None)
+            profile=dict(host=host,qemu=report["qemu"],machine=report["machine"],clock=clock,workload=report["workload"],kolibri=KOLIBRI_VERSION if kolibri else None)
             trend=dict(schema=1,system="NanoBench-IA32-"+clock+"-v1",commit=report["commit"],platform=json.dumps(profile,sort_keys=True),metrics=metrics)
             (trend_directory/(clock+".json")).write_text(json.dumps(trend,indent=2,allow_nan=False)+"\n")
 

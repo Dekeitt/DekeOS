@@ -1,6 +1,7 @@
 import hashlib
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -13,7 +14,7 @@ class Fetch(unittest.TestCase):
             with tempfile.TemporaryDirectory() as td:
                 dest=Path(td)/"image.img";report=Path(td)/"report.json"
                 def curl(args,**kwargs):
-                    if args[-1]==f.OFFICIAL:
+                    if args[-1] in (f.OFFICIAL,f.OFFICIAL+".zst"):
                         return SimpleNamespace(returncode=22,stdout="404")
                     Path(args[args.index("-o")+1]).write_bytes(b"exact" if good else b"different")
                     return SimpleNamespace(returncode=0,stdout="200")
@@ -29,6 +30,26 @@ class Fetch(unittest.TestCase):
             dest=Path(td)/"image.img";report=Path(td)/"report.json"
             with patch.object(f.subprocess,"run",return_value=SimpleNamespace(returncode=22,stdout="404")) as run:
                 self.assertFalse(f.acquire(dest,report,"http://example.org/image"))
-                run.assert_called_once()
-            self.assertEqual(json.loads(report.read_text())["attempts"][1]["status"],"invalid-https-url")
+                self.assertEqual(run.call_count,2) # official names only
+            self.assertEqual(json.loads(report.read_text())["attempts"][2]["status"],"invalid-https-url")
+    def compressed(self, payload, expected):
+        with tempfile.TemporaryDirectory() as td:
+            dest=Path(td)/"image.img";report=Path(td)/"report.json"
+            real=f.subprocess.run
+            def curl(args,**kwargs):
+                if not args[-1].endswith(".zst"): return SimpleNamespace(returncode=22,stdout="404")
+                Path(args[args.index("-o")+1]).write_bytes(payload)
+                return SimpleNamespace(returncode=0,stdout="200")
+            with patch.object(f,"SHA256",hashlib.sha256(expected).hexdigest()),patch.object(f.subprocess,"run",side_effect=curl):
+                ok=f.acquire(dest,report)
+            self.assertEqual([p.name for p in Path(td).iterdir() if p.name.endswith("partial")],[])
+            return ok,dest.read_bytes() if dest.exists() else None,json.loads(report.read_text())["attempts"][1]["status"]
+    def pack(self, data):
+        return subprocess.run(["zstd","-q","-c"],input=data,stdout=subprocess.PIPE,check=True).stdout
+    def test_official_zst(self):
+        self.assertEqual(self.compressed(self.pack(b"exact"),b"exact"),(True,b"exact","verified"))
+        self.assertEqual(self.compressed(self.pack(b"other"),b"exact"),(False,None,"hash-mismatch"))
+        self.assertEqual(self.compressed(b"not zstd",b"exact"),(False,None,"decompression-failed"))
+        big=bytes(f.MAX_IMAGE+1)
+        self.assertEqual(self.compressed(self.pack(big),big),(False,None,"decompression-failed"))
 if __name__=="__main__":unittest.main()

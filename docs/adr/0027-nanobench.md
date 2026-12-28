@@ -24,9 +24,10 @@ Consecuencias:
 - `calibration/compute-reference.json` reproduce commits concretos de la
   rama original. Se integra con merge commit: un squash los dejaría fuera
   de la historia y rompería ese workflow.
-- `nanobench-ia32` está en rojo: el servidor de KolibriOS ya no ofrece la
-  nightly fijada (HTTP 404). La referencia IA-32 propia pasa. No se oculta ni
-  se cambia de versión; se resuelve con la variable `KOLIBRI_IMAGE_MIRROR`
-  apuntando a una copia autorizada de la misma imagen.
+- KolibriOS comprime sus builds antiguas en el mismo sitio: la imagen
+  fijada daba 404 como `.img` y sigue publicada como `.img.zst`. Se prueban
+  ambos nombres y el SHA-256 fijado se comprueba sobre la imagen
+  descomprimida, sin cambiar de versión. Si algún día la retiran, queda
+  `KOLIBRI_IMAGE_MIRROR`; una imagen ausente o distinta sigue fallando.
 - Tiempos TCG: no son hardware, WCET ni una clasificación entre
   arquitecturas. MenuetOS y ARM64 físico siguen sin medirse.

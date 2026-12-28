@@ -26,7 +26,7 @@ jobs:
       - name: Install tools and build both entries
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qemu-system-x86 binutils mtools
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 binutils mtools zstd
           python3 benchmarks/x86_32/test_protocol.py
           python3 benchmarks/x86_32/test_fetch_image.py
           for name in start kolibri harness work32; do as --32 "benchmarks/x86_32/$name.S" -o "$RUNNER_TEMP/$name.o"; done
