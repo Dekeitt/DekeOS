@@ -6,7 +6,7 @@ Inspirado en la filosofía educativa de Nand2Tetris y la sencillez de KolibriOS,
 
 ## Estado
 
-**Hitos 01–19 verificados.** El estado actual está respaldado por [CI #87](https://github.com/Dekeitt/nano-os/actions/runs/52175268197). En la fase inicial, [CI #58](https://github.com/Dekeitt/nano-os/actions/runs/52132369069) pasa 32 pruebas Python, 52 Zig, 56/56 pasos en ambos modos y dieciocho arranques QEMU. Kernel AArch64 Zig 0.15.2: PMM, MMU EL1, cachés, protección, heap, reloj con IRQ, multitarea preventiva EL1, EL0, SVC, ELF64 estático y VFS temporal. Los cuatro probes conservan hitos anteriores y ejecutan el ELF seis veces: dos exit 23, cuatro abortos, ocho rollback de reservas, dos ELF rechazados, recuperación de ocho marcos por ejecución y ocho descriptores cerrados en total; quedan cuatro archivos en RAM y cero handles. Consulta [Actions](../../actions) y [bitácora](docs/bitacora.md).
+**Hitos 01–20 verificados.** El estado actual está respaldado por [CI #110](https://github.com/Dekeitt/nano-os/actions/runs/52248334589). En la fase inicial, [CI #58](https://github.com/Dekeitt/nano-os/actions/runs/52132369069) pasa 32 pruebas Python, 52 Zig, 56/56 pasos en ambos modos y dieciocho arranques QEMU. Kernel AArch64 Zig 0.15.2: PMM, MMU EL1, cachés, protección, heap, reloj con IRQ, multitarea preventiva EL1, EL0, SVC, ELF64 estático y VFS temporal. Los cuatro probes conservan hitos anteriores y ejecutan el ELF seis veces: dos exit 23, cuatro abortos, ocho rollback de reservas, dos ELF rechazados, recuperación de ocho marcos por ejecución y ocho descriptores cerrados en total; quedan cuatro archivos en RAM y cero handles. Consulta [Actions](../../actions) y [bitácora](docs/bitacora.md).
 
 | Medición (ReleaseSmall) | Hito 01 | Hito 02 | Hito 03 | Hito 04 normal | Hito 05 normal | Hito 06 normal | Hito 07 normal (CI #32) | Hito 08 normal (CI #36) | Hito 09 normal (CI #41) | Hito 10 normal (CI #45) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -58,7 +58,7 @@ Entrada IRQ (H18, verificado): `-Dinput-irq=false` conserva el sondeo de referen
 
 Daño gráfico preciso (H19, verificado): `-Dgpu-optimized=false` conserva la unión de referencia y `-Dgpu-benchmark=true` registra raster y transferencias. 5.549.956→738.824 B transferidos por sesión A/B (-86,69 %), 104 páginas dinámicas intactas, 440 capturas exactas y kernel mínimo sin crecimiento. [Resultados, coste y límites](docs/19-gpu-damage.md), [CI #87](https://github.com/Dekeitt/nano-os/actions/runs/52175268197).
 
-Reposo eficiente (H20, pendiente de CI): `-Didle-tickless=false` conserva el tick periódico para A/B; solo desarmar cuando no queda trabajo en escritorio IRQ. [Diseño y prueba](docs/20-idle-tickless.md).
+Reposo eficiente (H20, verificado): `-Didle-tickless=false` conserva el tick periódico para A/B; solo desarmar cuando no queda trabajo en escritorio IRQ. 254→0 IRQ de reloj en 30 ventanas por variante, 284→30 WFI, reloj monotónico intacto y mismas 104 páginas dinámicas. [Resultados y límites](docs/20-idle-tickless.md), [CI #110](https://github.com/Dekeitt/nano-os/actions/runs/52248334589).
 
 ## Objetivos de diseño
 

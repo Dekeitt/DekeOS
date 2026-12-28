@@ -1,6 +1,6 @@
 # ADR 0021 — Reposo sin tick periódico del escritorio IRQ
 
-Estado: propuesto/implementado en rama H20, pendiente de CI.
+Estado: aceptado tras [CI #110](https://github.com/Dekeitt/nano-os/actions/runs/52248334589).
 
 - Preservar el quantum periódico con trabajo listo; solo desarmar CNTP
   después de drenar ambas colas y constatar que todas las ramas están
@@ -15,3 +15,7 @@ Estado: propuesto/implementado en rama H20, pendiente de CI.
   desactivada para sondeo. Instrumentación opcional A/B y comprobación
   de preempción real, exactitud de píxeles, guardado y memoria.
 - Resultados, mecanismo y límites en [H20](../20-idle-tickless.md).
+
+Resultado: 254→0 IRQ de reloj y 284→30 WFI en ventanas medidas,
+255→255 quanta monotónicos. 104 páginas dinámicas intactas.
+Small normal mismo ELF y +20 B PT_LOAD; Debug +1 página estática.

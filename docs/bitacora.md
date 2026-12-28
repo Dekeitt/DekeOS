@@ -384,4 +384,19 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
 ## H20 — Reposo eficiente (28-12-2026)
 
 - Separar reloj de IRQ, desarmar CNTP exclusivamente al dormir con todas las ramas bloqueadas y rearmar al despertar. PPI de nivel, WFI enmascarado, plazo one-shot de cierre.
-- A/B de 6 ventanas por sesión, reloj, entrada, preempción y escritura. 42/42 Python local; no Zig/QEMU local, pendiente de CI.
+- A/B de 6 ventanas por sesión, reloj, entrada, preempción y escritura. 42/42 Python local; Zig/QEMU verificados en CI #110.
+
+- [CI #110](https://github.com/Dekeitt/nano-os/actions/runs/52248334589):
+  success, 42 Python, 80/80 Zig, 124/124 pasos por modo. 68 smoke
+  + 42 H17a + 10 H18 + 10 H19 + 10 H20; 120 frames, 100 capturas
+  exactas en H20, 60 ventanas, 240 eventos y 5 plazos one-shot.
+- 254→0 IRQ de reloj, 284→30 WFI, 255→255 quanta de tiempo en
+  ventanas medidas. Sesión completa 309→50 WFI, 259→0 despertares
+  solo reloj. Preempción EL0 16→15, tres en cada B. Host CPU 60→0 ms
+  contabilizados con resolución de 10 ms (~24 s por variante):
+  no energía ni garantía de latencia física.
+- 104 páginas dinámicas recuperadas, Small 119.408/148.692 B ELF/PT_LOAD,
+  Debug 1.653.128/445.684 B; +0/+1 páginas estáticas vs H19.
+  8 MiB restaura 1748 páginas; mínimo 25.120/40.860 B sin cambio.
+  [Muestras y límites](20-idle-tickless.md). Propuesta H21: reducir
+  sondeo de VirtIO Block conservando deadline, FLUSH y recuperación.
