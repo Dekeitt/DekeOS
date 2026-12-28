@@ -60,7 +60,7 @@ jobs:
         run: |
           for mode in ReleaseSmall Debug; do
             for irq in false true; do
-              zig build persistent-image -Doptimize="$mode" -Dinput-irq="$irq" -Dinput-benchmark=true -Dblock-irq=false -Didle-tickless=false -Dgpu-optimized=false --prefix "$RUNNER_TEMP/nano-input-$mode-$irq"
+              zig build persistent-image -Dgpu-irq=false -Doptimize="$mode" -Dinput-irq="$irq" -Dinput-benchmark=true -Dblock-irq=false -Didle-tickless=false -Dgpu-optimized=false --prefix "$RUNNER_TEMP/nano-input-$mode-$irq"
             done
             if [ "$mode" = ReleaseSmall ]; then memory="8 32 64"; else memory="32 64"; fi
             python3 tests/input_latency.py --poll "$RUNNER_TEMP/nano-input-$mode-false/bin/nano-persistent.elf" --irq "$RUNNER_TEMP/nano-input-$mode-true/bin/nano-persistent.elf" --label "$mode" --memory $memory
@@ -70,7 +70,7 @@ jobs:
         run: |
           for mode in ReleaseSmall Debug; do
             for precise in false true; do
-              zig build persistent-image -Doptimize="$mode" -Dinput-irq=true -Dinput-benchmark=true -Dblock-irq=false -Didle-tickless=false -Dgpu-benchmark=true -Dgpu-optimized="$precise" --prefix "$RUNNER_TEMP/nano-gpu-$mode-$precise"
+              zig build persistent-image -Dgpu-irq=false -Doptimize="$mode" -Dinput-irq=true -Dinput-benchmark=true -Dblock-irq=false -Didle-tickless=false -Dgpu-benchmark=true -Dgpu-optimized="$precise" --prefix "$RUNNER_TEMP/nano-gpu-$mode-$precise"
             done
             if [ "$mode" = ReleaseSmall ]; then memory="8 32 64"; else memory="32 64"; fi
             python3 tests/gpu_performance.py --union "$RUNNER_TEMP/nano-gpu-$mode-false/bin/nano-persistent.elf" --precise "$RUNNER_TEMP/nano-gpu-$mode-true/bin/nano-persistent.elf" --label "$mode" --memory $memory
@@ -80,7 +80,7 @@ jobs:
         run: |
           for mode in ReleaseSmall Debug; do
             for tickless in false true; do
-              zig build persistent-image -Doptimize="$mode" -Dinput-irq=true -Dinput-benchmark=true -Dblock-irq=false -Didle-benchmark=true -Didle-tickless="$tickless" --prefix "$RUNNER_TEMP/nano-idle-$mode-$tickless"
+              zig build persistent-image -Dgpu-irq=false -Doptimize="$mode" -Dinput-irq=true -Dinput-benchmark=true -Dblock-irq=false -Didle-benchmark=true -Didle-tickless="$tickless" --prefix "$RUNNER_TEMP/nano-idle-$mode-$tickless"
             done
             if [ "$mode" = ReleaseSmall ]; then memory="8 32 64"; else memory="32 64"; fi
             python3 tests/idle_performance.py --periodic "$RUNNER_TEMP/nano-idle-$mode-false/bin/nano-persistent.elf" --tickless "$RUNNER_TEMP/nano-idle-$mode-true/bin/nano-persistent.elf" --label "$mode" --memory $memory
@@ -90,9 +90,24 @@ jobs:
         run: |
           for mode in ReleaseSmall Debug; do
             for irq in false true; do
-              zig build persistent-image -Doptimize="$mode" -Dblock-irq="$irq" -Dblock-benchmark=true --prefix "$RUNNER_TEMP/nano-block-$mode-$irq"
+              zig build persistent-image -Dgpu-irq=false -Doptimize="$mode" -Dblock-irq="$irq" -Dblock-benchmark=true --prefix "$RUNNER_TEMP/nano-block-$mode-$irq"
             done
-            zig build persistent-image -Doptimize="$mode" -Dblock-irq=true -Dblock-timeout-probe=true --prefix "$RUNNER_TEMP/nano-block-$mode-timeout"
+            zig build persistent-image -Dgpu-irq=false -Doptimize="$mode" -Dblock-irq=true -Dblock-timeout-probe=true --prefix "$RUNNER_TEMP/nano-block-$mode-timeout"
             if [ "$mode" = ReleaseSmall ]; then memory="8 32 64"; else memory="32 64"; fi
             python3 tests/block_performance.py --poll "$RUNNER_TEMP/nano-block-$mode-false/bin/nano-persistent.elf" --irq "$RUNNER_TEMP/nano-block-$mode-true/bin/nano-persistent.elf" --timeout "$RUNNER_TEMP/nano-block-$mode-timeout/bin/nano-persistent.elf" --label "$mode" --memory $memory
+          done
+
+      - name: Espera GPU A/B y plazo físico (QEMU TCG)
+        run: |
+          for mode in ReleaseSmall Debug; do
+            for irq in false true; do
+              zig build persistent-image -Doptimize="$mode" -Dgpu-irq="$irq" -Dgpu-wait-benchmark=true -Dgpu-benchmark=true -Dinput-benchmark=true --prefix "$RUNNER_TEMP/nano-gpuwait-$mode-$irq"
+            done
+            zig build persistent-image -Doptimize="$mode" -Dgpu-irq=true -Dgpu-timeout-probe=true -Dblock-irq=false -Dinput-irq=false --prefix "$RUNNER_TEMP/nano-gpuwait-$mode-timeout"
+            if [ "$mode" = ReleaseSmall ]; then memory="8 32 64"; min=8; else memory="32 64"; min=32; fi
+            python3 tests/gpu_wait_performance.py --poll "$RUNNER_TEMP/nano-gpuwait-$mode-false/bin/nano-persistent.elf" --irq "$RUNNER_TEMP/nano-gpuwait-$mode-true/bin/nano-persistent.elf" --timeout "$RUNNER_TEMP/nano-gpuwait-$mode-timeout/bin/nano-persistent.elf" --label "$mode" --memory $memory
+            # GPU IRQ sin instrumentación y ruta independiente de IRQ de disco.
+            zig build persistent-image -Doptimize="$mode" -Dgpu-irq=true -Dblock-irq=false --prefix "$RUNNER_TEMP/nano-gpuwait-$mode-normal"
+            python3 tests/check_elf.py "$RUNNER_TEMP/nano-gpuwait-$mode-normal/bin/nano-persistent.elf"
+            python3 tests/persistent_smoke.py "$RUNNER_TEMP/nano-gpuwait-$mode-normal/bin/nano-persistent.elf" "$min"
           done

@@ -16,7 +16,7 @@ from desktop_smoke import key, move
 from gfx_smoke import WIDTH, HEIGHT, ppm
 from input_latency import distribution
 from make_fat16 import make, ORIGINAL
-from persistent_smoke import command
+from persistent_smoke import command, process_cpu_ticks
 
 GPU = rb"GPU FRAME seq=(\d+) batches=(\d+) draws=(\d+) fill_pixels=(\d+) raster_ticks=(\d+) transfer_ticks=(\d+) flush_ticks=(\d+) commands=(\d+) bytes=(\d+) flush_pixels=(\d+) regions=([0-9,;]+)\r?\n"
 FRAME = rb"APPS: frame=(\d+) rect=(\d+),(\d+),(\d+),(\d+) bytes=(\d+)\r?\n"
@@ -45,10 +45,11 @@ def keypress(name):
     return key(name,True)+key(name,False)
 
 
-def session(kernel,memory,backend):
+def session(kernel,memory,backend,measure=False):
     with tempfile.TemporaryDirectory(prefix="nano-gpu-") as temp:
         root=Path(temp); image=root/"fat.img"; make(image); original=image.read_bytes()
         sockpath=root/"qmp.sock"
+        host_begin=time.monotonic_ns()
         proc=subprocess.Popen(command(kernel,memory,image,True,sockpath),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,bufsize=0)
         serial=bytearray(); frames=[]; captures=0; n=0
         def read(timeout):
@@ -76,6 +77,7 @@ def session(kernel,memory,backend):
             frames.append(row)
             return row
         try:
+            cpu_begin=process_cpu_ticks(proc.pid) if measure else 0
             frequency=int(until(rb"TIMER: frequency=(\d+) Hz")[0][1])
             until(rb"INPUT: irq keyboard=\d+ mouse=\d+")
             until(rb"GPU: optimized="+(b"1" if backend=="precise" else b"0")+rb"\r?\n")
@@ -152,7 +154,12 @@ def session(kernel,memory,backend):
             assert int(private[1])==25 and int(initial[1])-int(private[2])==104
             summary=until(rb"INPUT: summary keyboard_irq=(\d+) mouse_irq=(\d+) empty_irq=(\d+)")[0]
             assert int(summary[1])>0 and int(summary[2])>0
-            return {"samples":frames,"captures":captures,"free_restored":int(restored[1]),"dynamic_pages":104,"frequency":frequency}
+            result={"samples":frames,"captures":captures,"free_restored":int(restored[1]),"dynamic_pages":104,"frequency":frequency}
+            if measure:
+                result.update(serial=bytes(serial),host_ms=(time.monotonic_ns()-host_begin)/1e6,
+                              host_cpu_ms=(process_cpu_ticks(proc.pid)-cpu_begin)*1000/os.sysconf("SC_CLK_TCK"),
+                              host_tick_hz=os.sysconf("SC_CLK_TCK"))
+            return result
         except Exception:
             print(serial.decode(errors="replace"),flush=True);raise
         finally:

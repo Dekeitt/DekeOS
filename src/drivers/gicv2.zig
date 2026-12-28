@@ -105,3 +105,10 @@ pub fn clearTimerPending() void {
     dist(0x280).* = @as(u32, 1) << @as(u5, @intCast(timer_intid));
     cpu.nano_dsb();
 }
+
+// Probe de GPU: set-pending de su SPI, sin alterar el dispositivo ni DMA.
+pub fn probePending(id: u32) void {
+    if (!cpu.irqsMasked() or id < 48 or id >= 80) unreachable;
+    dist(0x200 + 4 * (id / 32)).* = @as(u32, 1) << @as(u5, @truncate(id));
+    cpu.nano_dsb();
+}

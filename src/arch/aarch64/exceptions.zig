@@ -3,6 +3,7 @@ const cpu = @import("cpu.zig");
 const options = @import("boot_options");
 const uart = @import("../../drivers/pl011.zig");
 const gic = @import("../../drivers/gicv2.zig");
+const gpu_irq = @import("../../drivers/virtio_irq.zig").gpu;
 const block_irq = @import("../../drivers/block_irq.zig");
 const timer = @import("../../drivers/generic_timer.zig");
 
@@ -136,7 +137,7 @@ export fn nano_handle_exception(frame: *Frame) callconv(.c) *Frame {
                 const token = gic.acknowledge();
                 const id = gic.interruptId(token);
                 if (gic.isSpecial(id)) return frame;
-                if (options.block_irq and block_irq.onInterrupt(id)) {
+                if ((options.block_irq and block_irq.onInterrupt(id)) or (options.gpu_irq and gpu_irq.onInterrupt(id))) {
                     gic.end(token);
                     return frame;
                 }
@@ -169,7 +170,7 @@ export fn nano_handle_exception(frame: *Frame) callconv(.c) *Frame {
             const token = gic.acknowledge();
             const id = gic.interruptId(token);
             if (gic.isSpecial(id)) return frame;
-            if (options.block_irq and block_irq.onInterrupt(id)) {
+            if ((options.block_irq and block_irq.onInterrupt(id)) or (options.gpu_irq and gpu_irq.onInterrupt(id))) {
                 gic.end(token);
                 return frame;
             }
@@ -177,7 +178,7 @@ export fn nano_handle_exception(frame: *Frame) callconv(.c) *Frame {
                 gic.end(token);
                 return frame;
             }
-            const io_deadline = if (options.block_irq) timer.ioDeadlineArmed() else false;
+            const io_deadline = if (options.block_irq or options.gpu_irq) timer.ioDeadlineArmed() else false;
             if (id == gic.timer_intid and timer.onInterrupt()) {
                 gic.end(token);
                 if (io_deadline) return frame; // plazo de I/O, no quantum del scheduler

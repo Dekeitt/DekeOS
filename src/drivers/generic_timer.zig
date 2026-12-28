@@ -35,7 +35,7 @@ pub fn prepare() ?u64 {
 
 /// Debe ejecutarse después de prepare() y GIC.init().
 pub fn start() void {
-    if (options.idle_tickless or options.block_irq) modeStorage().* = .periodic;
+    if (options.idle_tickless or (options.block_irq or options.gpu_irq)) modeStorage().* = .periodic;
     cpu.nano_timer_program(interval);
 }
 
@@ -46,7 +46,7 @@ pub fn onInterrupt() bool {
     if (options.idle_tickless and modeStorage().* == .deadline) {
         cpu.nano_timer_disable();
         modeStorage().* = .stopped;
-    } else if (options.block_irq and modeStorage().* == .io_deadline) {
+    } else if ((options.block_irq or options.gpu_irq) and modeStorage().* == .io_deadline) {
         cpu.nano_timer_disable();
         modeStorage().* = .io_expired;
     } else {
@@ -109,20 +109,20 @@ pub fn quantum() u64 {
 // adicionales ni EL0 ejecutándose. Sustituimos el quantum solo mientras
 // una petición síncrona espera; no modificamos el reloj monotónico.
 pub fn armIoDeadline(deadline: u64) void {
-    if (!options.block_irq or !cpu.irqsMasked() or modeStorage().* != .periodic) unreachable;
+    if (!(options.block_irq or options.gpu_irq) or !cpu.irqsMasked() or modeStorage().* != .periodic) unreachable;
     cpu.nano_timer_disable();
     gic.clearTimerPending();
     modeStorage().* = .io_deadline;
     cpu.nano_timer_program_absolute(deadline);
 }
 pub fn ioDeadlineArmed() bool {
-    return options.block_irq and modeStorage().* == .io_deadline;
+    return (options.block_irq or options.gpu_irq) and modeStorage().* == .io_deadline;
 }
 pub fn ioExpired() bool {
-    return options.block_irq and modeStorage().* == .io_expired;
+    return (options.block_irq or options.gpu_irq) and modeStorage().* == .io_expired;
 }
 pub fn finishIoDeadline() void {
-    if (!options.block_irq or !cpu.irqsMasked() or
+    if (!(options.block_irq or options.gpu_irq) or !cpu.irqsMasked() or
         (modeStorage().* != .io_deadline and modeStorage().* != .io_expired)) unreachable;
     cpu.nano_timer_disable();
     gic.clearTimerPending();

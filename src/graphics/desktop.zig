@@ -127,9 +127,62 @@ fn present(gpu: *gpu_driver.Gpu, number: *u64) !u64 {
 pub fn run() !void {
     cpu.nano_mask_all();
     proc.bootCanary().* = proc.canary_value;
+    if (options.gpu_timeout_probe) return gpuTimeoutProbe();
     if (options.apps_disk) return runPersistent();
     try runDesktop(null);
 }
+// Imagen aislada: configurar y adjuntar framebuffer, luego publicar una
+// transferencia sin doorbell. DMA permanece reservada hasta reset real.
+fn gpuTimeoutProbe() !void {
+    const initial = physical.allocator.free_pages;
+    const base = try gpu_driver.find();
+    const fb = physical.allocator.allocateRun(pages) orelse return error.DesktopRam;
+    var safe = true;
+    var owned = true;
+    defer if (safe and owned) physical.allocator.freeRun(fb,pages) catch unreachable;
+    const queue = physical.allocator.allocate() orelse return error.DesktopRam;
+    defer if (safe and owned) physical.allocator.free(queue) catch unreachable;
+    for (0..pages) |i| try checkFrame(fb+i*4096);
+    try checkFrame(queue);
+    try proc.denied(base);
+    scrub(fb,pages);
+    var gpu = gpu_driver.Gpu{.base=base,.dma=queue};
+    safe = false;
+    defer if (!safe and owned) {
+        if (gpu.reset()) |_| { scrub(fb,pages); scrub(queue,1); safe = true; } else |_| {}
+    };
+    try gpu.configure();
+    try gpu.create(abi.width,abi.height,fb,bytes);
+    const route = @import("../drivers/virtio_irq.zig").gpu;
+    const empty_before = route.emptyCount();
+    const rect = raster.Region{.x=0,.y=0,.w=1,.h=1};
+    if (gpu.transfer(rect)) |_| return error.GpuUnexpectedCompletion else |err| {
+        if (err != error.GpuTimeout) return err;
+    }
+    if (gpu.ready or gpu.commands != 4 or route.emptyCount() <= empty_before or
+        physical.allocator.state(queue) != .allocated or physical.allocator.free_pages+pages+1 != initial)
+        return error.GpuTimeoutAccounting;
+    for (0..pages) |i| if (physical.allocator.state(fb+i*4096) != .allocated) return error.GpuTimeoutFrame;
+    if (gpu.transfer(rect)) |_| return error.GpuReusedDma else |err| {
+        if (err != error.GpuNotReady) return err;
+    }
+    uart.write("GPU TIMEOUT retained="); uart.writeDecimal(pages+1);
+    uart.write(" retry=denied fence=4 empty="); uart.writeDecimal(route.emptyCount()-empty_before); uart.write("\n");
+    try gpu.reset();
+    route.report();
+    scrub(fb,pages); scrub(queue,1); safe = true;
+    try physical.allocator.free(queue);
+    try physical.allocator.freeRun(fb,pages);
+    owned = false;
+    if (physical.allocator.free_pages != initial or physical.allocator.state(queue) != .free) return error.GpuTimeoutReset;
+    uart.write("GPU TIMEOUT reset=ok initial="); uart.writeDecimal(initial);
+    uart.write(" restored="); uart.writeDecimal(physical.allocator.free_pages); uart.write("\n");
+    const tick = timer.ticks();
+    cpu.nano_enable_irq();
+    while (timer.ticks() == tick) cpu.nano_wait_irq();
+    uart.write("NANO_GPU_TIMEOUT_OK\n");
+}
+
 fn runPersistent() !void {
     const initial = physical.allocator.free_pages;
     var owner = try @import("../fs/desktop_disk.zig").Owner.open();

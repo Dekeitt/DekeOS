@@ -1,6 +1,10 @@
 //! VirtIO 1.2 MMIO moderno, GPU 2D en QEMU virt-8.2.
 //! Una cola split, dos descriptores, una petición en vuelo, DMA identidad.
-//! No IOMMU/PCI/3D/cursor/IRQ de dispositivo. Coherencia de QEMU TCG.
+//! No IOMMU/PCI/3D/cursor. Coherencia de QEMU TCG.
+const options = @import("boot_options");
+const timer = @import("generic_timer.zig");
+const irq = @import("virtio_irq.zig").gpu;
+const uart = @import("pl011.zig");
 const cpu = @import("../arch/aarch64/cpu.zig");
 const raster = @import("../graphics/raster.zig");
 const std = @import("std");
@@ -15,6 +19,7 @@ const request_offset = 64;
 const response_offset = 256;
 const response_capacity = 512;
 const poll_budget = 20_000_000;
+const WaitStats = struct { probes: u64 = 0, waits: u64 = 0 };
 
 const Desc = extern struct { addr: u64, len: u32, flags: u16, next: u16 };
 const Avail = extern struct { flags: u16, idx: u16, ring: [queue_size]u16 };
@@ -85,6 +90,8 @@ pub const Gpu = struct {
         return @ptrFromInt(self.dma + 40);
     }
     pub fn reset(self: *Gpu) !void {
+        if (options.gpu_irq) irq.stop(self.base);
+        self.ready = false;
         self.write(0x70, 0);
         cpu.nano_dsb();
         for (0..poll_budget) |_| {
@@ -113,7 +120,7 @@ pub const Gpu = struct {
         if (self.read(0x34) < queue_size or self.read(0x44) != 0) return error.GpuQueueUnavailable;
         const memory: *[4096]u8 = @ptrFromInt(self.dma);
         @memset(memory, 0);
-        self.avail().flags = 1; // NO_INTERRUPT; controlador por sondeo
+        self.avail().flags = if (options.gpu_irq) 0 else 1; // NO_INTERRUPT solo sondeo
         self.write(0x38, queue_size);
         self.address(0x80, self.dma);
         self.address(0x90, self.dma + 32);
@@ -122,6 +129,8 @@ pub const Gpu = struct {
         self.write(0x44, 1);
         self.write(0x70, 15); // DRIVER_OK
         if (self.read(0x70) & 15 != 15 or self.read(0x70) & 0xc0 != 0) return error.GpuNotReady;
+        if (options.gpu_irq) try irq.start(self.base);
+        if (options.gpu_wait_benchmark) uart.write(if (options.gpu_irq) "GPU WAIT backend=irq\n" else "GPU WAIT backend=poll\n");
         self.ready = true;
         const num_scanouts = self.read(0x108);
         if (num_scanouts == 0 or num_scanouts > 16) return error.NoScanout;
@@ -139,10 +148,14 @@ pub const Gpu = struct {
             if (length > response_offset - request_offset) @compileError("request demasiado grande");
         }
         if (!self.ready or self.read(0x70) & 0xc0 != 0) return error.GpuNotReady;
+        if (options.gpu_irq) {
+            if (!cpu.irqsMasked() or cpu.nano_read_current_el() != 1) return error.GpuIrqContext;
+            if (irq.configChanged()) { self.ready = false; return error.GpuConfigChanged; }
+        }
         const avail_ring = self.avail();
         const used_ring = self.used();
         const old = avail_ring.idx;
-        if (used_ring.idx != old) return error.GpuOutstanding;
+        if (used_ring.idx != old) { self.ready = false; return error.GpuOutstanding; }
         const buf: *[length]u8 = @ptrFromInt(self.dma + request_offset);
         @memcpy(buf, std.mem.asBytes(&request));
         const response: *[response_capacity]u8 = @ptrFromInt(self.dma + response_offset);
@@ -154,10 +167,34 @@ pub const Gpu = struct {
         const next = old +% 1;
         avail_ring.idx = next;
         cpu.nano_dsb();
-        self.write(0x50, 0);
-        for (0..poll_budget) |_| {
-            if (used_ring.idx != old) break;
-        } else return error.GpuTimeout;
+        const h: Header = if (@TypeOf(request) == Header) request else request.h;
+        const start = if (options.apps_disk) cpu.nano_timer_counter() else 0;
+        const irq_before = if (options.gpu_irq and options.gpu_wait_benchmark) irq.count() else 0;
+        const omit_notify = options.gpu_timeout_probe and h.kind == 0x105;
+        if (omit_notify) {
+            // Una IRQ software con InterruptStatus=0 nunca equivale a fin DMA.
+            irq.probeEmpty();
+        } else self.write(0x50, 0);
+        // Después de publicar, no volver a enviar ni tocar DMA antes de reset.
+        errdefer self.ready = false;
+        var stats: WaitStats = .{};
+        if (options.gpu_irq) {
+            try self.waitIrq(old,start,cpu.nano_timer_frequency()*3,&stats);
+        } else if (options.apps_disk) {
+            // Igual plazo físico, comprobarlo cada 256 lecturas; no depender
+            // de la potencia de ejecución del invitado.
+            const limit = cpu.nano_timer_frequency()*3;
+            var probe: u8 = 0;
+            while (used_ring.idx == old) : (probe +%= 1) {
+                if (options.gpu_wait_benchmark) stats.probes += 1;
+                if (probe == 0 and cpu.nano_timer_counter() -% start >= limit) return error.GpuTimeout;
+            }
+            if (options.gpu_wait_benchmark) stats.probes += 1;
+        } else {
+            for (0..poll_budget) |_| {
+                if (used_ring.idx != old) break;
+            } else return error.GpuTimeout;
+        }
         cpu.nano_dsb();
         if (used_ring.idx != next) return error.GpuUsedIndex;
         const entry = used_ring.ring[old % queue_size];
@@ -165,9 +202,52 @@ pub const Gpu = struct {
         const reply: *volatile const Header = @ptrFromInt(self.dma + response_offset);
         if (reply.kind != expected or reply.flags & 1 == 0 or reply.fence != self.commands + 1)
             return error.GpuReply;
-        const irq = self.read(0x60) & 3;
-        if (irq != 0) self.write(0x64, irq);
+        if (options.gpu_irq) {
+            cpu.nano_enable_irq();
+            cpu.nano_mask_all();
+            if (irq.configChanged() or self.read(0x70) & 0xc0 != 0) return error.GpuConfigChanged;
+        } else {
+            const status_irq = self.read(0x60) & 3;
+            if (status_irq != 0) self.write(0x64, status_irq);
+            if (options.apps_disk and (status_irq & 2 != 0 or self.read(0x70) & 0xc0 != 0)) return error.GpuConfigChanged;
+        }
         self.commands += 1;
+        if (options.gpu_wait_benchmark) {
+            const elapsed = cpu.nano_timer_counter() -% start;
+            uart.write("GPU CMD seq="); uart.writeDecimal(self.commands);
+            uart.write(" kind="); uart.writeDecimal(h.kind);
+            uart.write(" fence="); uart.writeDecimal(h.fence);
+            uart.write(" probes="); uart.writeDecimal(stats.probes);
+            uart.write(" waits="); uart.writeDecimal(stats.waits);
+            uart.write(" irq="); uart.writeDecimal(if (options.gpu_irq) irq.count()-irq_before else 0);
+            uart.write(" ticks="); uart.writeDecimal(elapsed); uart.write("\n");
+        }
+    }
+
+    fn waitIrq(self: *Gpu, old: u16, start: u64, limit: u64, stats: *WaitStats) !void {
+        var armed = false;
+        defer if (armed) timer.finishIoDeadline();
+        while (true) {
+            if (options.gpu_wait_benchmark) stats.probes += 1;
+            if (self.used().idx != old) return;
+            if (irq.configChanged() or self.read(0x70) & 0xc0 != 0) return error.GpuConfigChanged;
+            const elapsed = cpu.nano_timer_counter() -% start;
+            if (timer.ioExpired() or elapsed >= limit) {
+                if (options.gpu_timeout_probe) {
+                    if (!armed or !timer.ioExpired()) return error.GpuTimeoutIrqMissing;
+                    uart.write("GPU DEADLINE elapsed="); uart.writeDecimal(elapsed);
+                    uart.write(" limit="); uart.writeDecimal(limit);
+                    uart.write(" irq=1 ctl="); uart.writeDecimal(cpu.nano_timer_control() & 1); uart.write("\n");
+                }
+                return error.GpuTimeout;
+            }
+            if (!armed) { timer.armIoDeadline(start +% limit); armed = true; }
+            if (options.gpu_wait_benchmark) stats.waits += 1;
+            cpu.nano_dsb();
+            cpu.nano_wait_irq();
+            cpu.nano_enable_irq();
+            cpu.nano_mask_all();
+        }
     }
 
     pub fn create(self: *Gpu, width: u32, height: u32, backing: u64, length: u32) !void {
@@ -203,5 +283,6 @@ pub const Gpu = struct {
         try self.submit(Resource{ .h = self.header(0x107), .resource = resource }, 0x1100, 24);
         try self.submit(Resource{ .h = self.header(0x102), .resource = resource }, 0x1100, 24);
         try self.reset();
+        if (options.gpu_irq and options.gpu_wait_benchmark) irq.report();
     }
 };
