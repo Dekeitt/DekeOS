@@ -86,3 +86,15 @@ The compute workflow now selects a previous successful main artifact using the s
 FreeRTOS initial build 52253057713 failed on the V11.1.0 static timer-memory callback requiring configTIMER_TASK_STACK_DEPTH despite disabled software timers; define the depth and retain configUSE_TIMERS=0. Pending rerun.
 
 FreeRTOS validated in run 52253397825 (all 12 rounds and scheduler proof); trend report bootstrap validated in run 52253397864. Zephyr revision reporting succeeded but linking failed in 52252364321 with GCC Linux libgcc LSE constructor (__getauxval). Select minimal libc and compile with -mno-outline-atomics; if standalone boot passes, the workflow now builds both references for a balanced same-runner matrix (native profiles still differ in GIC/RAM).
+
+## x86_64 and RTOS extensions
+
+See systems.json for verified versus experimental integrations. NanoBench builds pinned FreeRTOS, ThreadX, Zephyr and BareMetal OS adapters in separate workflows. x86_64 reference and BareMetal OS share byte-identical compute code and measurement harness; icount and wall TCG clocks are separate from ARM64. KolibriOS (32-bit) and MenuetOS remain unverified; never infer rankings across ISAs.
+
+## IPC diagnostic
+
+nanobench-ipc-ab.yml measures individual validated RTTs (8/64 B) on alternating control/candidate boots, preserving full validation in both variants. Timer ticks straddle the measurement to flag possible timer crossings; wall-clock host jitter still applies. The control/candidate variants are reconstructed only in ephemeral source archives; after the first successful experiment the production receive path uses the candidate and the control restores the original validation.
+
+## Historical dashboard
+
+Run `python3 benchmarks/history.py --output history` for offline index.html and history.json from the archived verified campaigns. Add `--live --repo Dekeitt/nano-os --branch feat/nanobench` with authenticated gh for the latest successful compute/kernel reports and CI statuses (three available reports per workflow by default). Reports are grouped by exact platform, system, metric and unit. The history workflow publishes an artifact on commit/PR and can be dispatched after comparisons finish; after integration into main it also runs after completed main compute/kernel workflows. Expired artifacts are identified, not imputed. No GitHub Pages publication is assumed.

@@ -32,7 +32,13 @@ NEW="""    if (bytes) |msg| {
 
 def prepare(root,candidate):
     instrument(root)
-    if candidate: patch(root,"src/ipc/runtime.zig",OLD,NEW)
+    runtime=(root/"src/ipc/runtime.zig").read_text()
+    if runtime.count(OLD)==1 and NEW not in runtime:
+        if candidate: patch(root,"src/ipc/runtime.zig",OLD,NEW)
+    elif runtime.count(NEW)==1 and OLD not in runtime:
+        if not candidate: patch(root,"src/ipc/runtime.zig",NEW,OLD)
+    else:
+        raise ValueError("IPC A/B experiment requires an exact recognized receive path")
     p=root/"apps/ipc/main.zig"
     text=p.read_text()
     a=text.index("fn nbPing(id: u64) void {")
