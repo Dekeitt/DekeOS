@@ -11,7 +11,7 @@ permissions:
 jobs:
   compute:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -57,6 +57,10 @@ jobs:
         shell: bash
         run: |
           python3 benchmarks/compute_compare.py "$RUNNER_TEMP/baremetal.json" "$RUNNER_TEMP/nano-el0.json" "$RUNNER_TEMP/compute-comparison.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Alternating paired campaign (100 samples per system)
+        shell: bash
+        run: |
+          python3 benchmarks/compute_campaign.py "$RUNNER_TEMP/baremetal.elf" "$RUNNER_TEMP/nano-compute-src/zig-out/bin/nano-shell.elf" "$RUNNER_TEMP/compute-campaign.json" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Preserve compute reports
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -66,4 +70,5 @@ jobs:
             ${{ runner.temp }}/baremetal.json
             ${{ runner.temp }}/nano-el0.json
             ${{ runner.temp }}/compute-comparison.json
+            ${{ runner.temp }}/compute-campaign.json
           retention-days: 90

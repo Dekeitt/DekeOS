@@ -42,3 +42,7 @@ nanobench-compute.yml ejecuta las dos referencias en un mismo runner y conserva 
 ## Zephyr experimental
 
 Adaptador para v4.1.0, board qemu_cortex_a53, mismo work.S, contador físico y checksum. El workflow independiente se activa manualmente o en PR con cambios relevantes; no bloquea cada push hasta validar toolchain, arranque y consola. Conserva manifest congelado y muestras. El tag de Zephyr está seleccionado pero las dependencias Python y paquetes apt todavía no están fijados por hash. No comparar cifras de runners distintos como si fueran un A/B; integrar en el mismo runner tras validar. No hay resultados confirmados aún.
+
+## Campaña de arranques alternos
+
+Diez pares de arranques independientes, cinco AB y cinco BA, diez muestras medidas por arranque (100 por sistema, más diez calentamientos por sistema). Se conservan todos los ticks y ratios por par, mediana de ratios, distribución agregada y metadatos de CPU/QEMU. Las muestras dentro de un arranque no son independientes. No se descartan outliers ni se equiparan todavía MMU/caché/IRQ. La campaña falla si cualquier ejecución es incompleta.
