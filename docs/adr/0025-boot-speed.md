@@ -1,6 +1,7 @@
 # ADR 0025 — Saneado explícito u64 y comprobación de bloques por bitmap
 
 Estado: aceptado, [CI #147](https://github.com/Dekeitt/nano-os/actions/runs/52353379564).
+El defecto u64 en Small lo revisa el [ADR 0026](0026-hot-paths.md).
 
 Contexto: H23 recupera 1020 KiB netos sin nuevas tablas ni estado.
 Small tarda ~7,4 ms en limpiar el hueco; comprobar contigüidad de cada

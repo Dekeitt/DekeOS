@@ -68,6 +68,8 @@ Recuperación de memoria de arranque (H23, verificado): **1020 KiB netos** recup
 
 Arranque rápido (H24, verificado): u64 en Small y comprobación de reservas por bitmap en todos los modos. En el factorial, mediana conjunta de saneado y construcción MMU Small 6,620→1,631 ms (-75,4 %), consultas 512→8 por bloque de 2 MiB alineado; primer frame host 146,800→141,490 ms. ELF mínimo/persistente Small intactos, PT_LOAD +120/+100 B, mismas páginas estáticas normales. Debug instrumentado añade una página; normal no. 40 sesiones/360 capturas exactas. [Resultados, coste y límites](docs/24-boot-speed.md).
 
+Rutas calientes (H26, comprobado localmente, CI pendiente): primitivas de memoria por bloques, consola que duerme en WFI, ELF embebidos compactos y sin espera activa de autoprueba al arrancar. Instrucciones de invitado hasta el primer frame 19,92→1,20 M; primer frame host 158,9→77,8 ms; shell en reposo 100→0,5 % de un núcleo; ELF persistente 127.600→86.640 B. TCG, no hardware. [Perfil, diseño y límites](docs/26-hot-paths.md).
+
 ## Objetivos de diseño
 
 | Decisión | NanoOS |
@@ -202,6 +204,8 @@ docs/                         Diseño, decisiones, hitos y bitácora
 - [Hito 23: recuperar memoria de arranque](docs/23-boot-memory.md).
 - [Hito 24: saneado y mapa rápidos](docs/24-boot-speed.md).
 - [ADR 0025: saneado u64 y comprobación por bitmap](docs/adr/0025-boot-speed.md).
+- [Hito 26: auditoría de rutas calientes](docs/26-hot-paths.md).
+- [ADR 0026: primitivas de memoria y consola por eventos](docs/adr/0026-hot-paths.md).
 - [Decisión ADR-023: plazo GPU y backend IRQ](docs/adr/0023-gpu-wait.md).
 - [Hoja de ruta](docs/roadmap.md).
 - [Decisión ADR-001: AArch64, Zig y QEMU](docs/adr/0001-aarch64-zig-qemu.md).
