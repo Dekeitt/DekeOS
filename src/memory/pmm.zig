@@ -68,6 +68,24 @@ pub const Allocator = struct {
         for (reservations) |r| try self.reserve(r);
     }
 
+    /// Solo arranque directo: tras consumir el DTB, guardar una página y el
+    /// kernel, sin retirar reservas reales del firmware ni consumir sus slots.
+    /// No hay operación general de "desreservar" en tiempo de ejecución.
+    pub fn initBoot(self: *Allocator, map: *const ranges.MemoryMap, base: u64, kernel: Range, reclaim: bool) !void {
+        const end = try kernel.end();
+        if ((base | kernel.start | end) % page_size != 0 or kernel.start <= base or kernel.size == 0)
+            return error.InvalidKernelBounds;
+        const boot = Range{ .start = base, .size = end - base };
+        if (!map.contains(boot)) return error.BootOutsideRAM;
+        for (map.reservedRanges()) |r| {
+            const top = try r.end();
+            if (r.start < end and top > kernel.start) return error.KernelOverlapsReservation;
+        }
+        try self.init(map.ramRanges(), map.reservedRanges());
+        try self.reserve(.{ .start = base, .size = if (reclaim) page_size else boot.size });
+        if (reclaim) try self.reserve(kernel);
+    }
+
     fn reserve(self: *Allocator, r: Range) !void {
         const end = try r.end();
         if (r.size == 0) return;
@@ -294,4 +312,51 @@ test "tramo atraviesa palabra de bitmap sin atravesar región" {
     try a.freeRun(addr, 4);
     try t.expectEqual(@as(usize, 7), a.free_pages);
     try t.expectEqual(@as(?u64, addr), a.allocate());
+}
+
+test "arranque: hueco reclamable, reservas parciales y adyacentes, guarda y kernel" {
+    const t = @import("std").testing;
+    const base: u64 = 0x40000000;
+    const kernel = Range{ .start = base + 8 * page_size, .size = 2 * page_size };
+    var map: ranges.MemoryMap = .{};
+    try map.addRam(.{ .start = base, .size = 16 * page_size });
+    // Un rango cruza dos páginas; el último byte del hueco también se reserva.
+    try map.addReserved(.{ .start = base + 2 * page_size - 1, .size = 2 });
+    try map.addReserved(.{ .start = kernel.start - 1, .size = 1 });
+    try map.addReserved(.{ .start = base + 12 * page_size, .size = 1 });
+    var a: Allocator = undefined;
+    try a.initBoot(&map, base, kernel, false);
+    try t.expectEqual(@as(usize, 5), a.free_pages);
+    try a.initBoot(&map, base, kernel, true);
+    try t.expectEqual(@as(usize, 9), a.free_pages);
+    for ([_]usize{ 0, 1, 2, 7, 8, 9, 12 }) |i| {
+        try t.expectEqual(State.reserved, a.state(base + i * page_size));
+        try t.expectError(error.ReservedPage, a.free(base + i * page_size));
+    }
+    try t.expectEqual(@as(?u64, base + 3 * page_size), a.allocateRun(4));
+    try a.freeRun(base + 3 * page_size, 4);
+    for ([_]usize{ 3, 4, 5, 6, 10, 11, 13, 14, 15 }) |i|
+        try t.expectEqual(@as(?u64, base + i * page_size), a.allocate());
+    try t.expect(a.allocate() == null);
+}
+
+test "arranque: sin hueco util, mapa lleno, errores sin liberar reservas" {
+    const t = @import("std").testing;
+    const base: u64 = 0x40000000;
+    const kernel = Range{ .start = base + 2 * page_size, .size = page_size };
+    var map: ranges.MemoryMap = .{};
+    var a: Allocator = undefined;
+    try t.expectError(error.BootOutsideRAM, a.initBoot(&map, base, kernel, true));
+    try map.addRam(.{ .start = base, .size = 4 * page_size });
+    // Todos los slots reales ocupados; la reserva del kernel no usa otro.
+    for (0..ranges.max_reserved_regions) |_| try map.addReserved(.{ .start = base + page_size, .size = 1 });
+    try a.initBoot(&map, base, kernel, true);
+    try t.expectEqual(@as(usize, 1), a.free_pages);
+    try t.expectEqual(@as(?u64, base + 3 * page_size), a.allocate());
+    try t.expect(a.allocate() == null);
+    map.reserved[0] = .{ .start = kernel.start - 1, .size = 2 };
+    try t.expectError(error.KernelOverlapsReservation, a.initBoot(&map, base, kernel, true));
+    try t.expectError(error.InvalidKernelBounds, a.initBoot(&map, base + 1, kernel, true));
+    try t.expectError(error.InvalidKernelBounds, a.initBoot(&map, base, .{ .start = base, .size = page_size }, true));
+    try t.expectError(error.AddressOverflow, a.initBoot(&map, base, .{ .start = ~@as(u64, 0), .size = 2 }, true));
 }

@@ -111,3 +111,13 @@ jobs:
             python3 tests/check_elf.py "$RUNNER_TEMP/nano-gpuwait-$mode-normal/bin/nano-persistent.elf"
             python3 tests/persistent_smoke.py "$RUNNER_TEMP/nano-gpuwait-$mode-normal/bin/nano-persistent.elf" "$min"
           done
+
+      - name: Memoria de arranque A/B (QEMU TCG)
+        run: |
+          for mode in ReleaseSmall Debug; do
+            for reclaim in false true; do
+              zig build persistent-image -Doptimize="$mode" -Dreclaim-boot="$reclaim" -Dboot-benchmark=true --prefix "$RUNNER_TEMP/nano-bootmem-$mode-$reclaim"
+            done
+            if [ "$mode" = ReleaseSmall ]; then memory="8 32 64"; else memory="32 64"; fi
+            python3 tests/boot_memory_performance.py --keep "$RUNNER_TEMP/nano-bootmem-$mode-false/bin/nano-persistent.elf" --reclaim "$RUNNER_TEMP/nano-bootmem-$mode-true/bin/nano-persistent.elf" --label "$mode" --memory $memory
+          done

@@ -64,6 +64,8 @@ Espera de disco (H21, verificado): IRQ + WFI con plazo físico de 3 s, `-Dblock-
 
 Espera de GPU (H22, verificado): IRQ + WFI con plazo físico de 3 s, `-Dgpu-irq=false` conserva el sondeo. En CI #129, 24.323.114→1.113 consultas y 146,40→51,50 ms de tiempo invitado acumulado; P95 1810→176 µs, mediana 55→74 µs, 104 páginas dinámicas intactas. [Resultados, coste y límites](docs/22-gpu-wait.md), [CI #129](https://github.com/Dekeitt/nano-os/actions/runs/52254179756) y [CI #130](https://github.com/Dekeitt/nano-os/actions/runs/52300076698).
 
+Recuperación de memoria de arranque (H23, rama en verificación): `-Dreclaim-boot=false` conserva el comportamiento anterior. Se mantiene una guarda y todas las reservas del firmware; [diseño y pruebas](docs/23-boot-memory.md).
+
 ## Objetivos de diseño
 
 | Decisión | NanoOS |

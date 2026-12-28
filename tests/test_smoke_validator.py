@@ -1,6 +1,6 @@
 """Prueba el oráculo del host con salidas deliberadamente sintéticas."""
 import unittest
-from boot_smoke import validate
+from boot_smoke import validate, validate_boot_memory
 
 # No es un registro de ejecución; solo un fixture del protocolo esperado.
 VALID = b"""NanoOS 0.1 | AArch64 / Zig
@@ -9,7 +9,8 @@ NANO_BOOT_OK
 VECTORS: VBAR=0x0000000040100800
 EXC: BRK slot=4 ESR=0x00000000f2004e41 ELR=0x0000000040101400 FAR=0x0000000000000000 SPSR=0x00000000000003c5
 NANO_EXCEPTION_OK
-DTB: size=104857 ram_regions=1 reserved_regions=1
+DTB: size=104857 ram_regions=1 reserved_regions=0
+BOOTMEM: reclaim=0 pages=0
 PMM: total=8192 reserved=270 free=7922 bitmap=2048 capacity=4096
 NANO_PMM_READY
 PMM: probe_pages=7922 restored=7922
@@ -18,6 +19,7 @@ MMU: layout text=0x0000000040100000 rodata=0x0000000040104000 data=0x00000000401
 MMU: root=0x000000004010f000 tables=8 pages=260 blocks=15 scratch=1 free=7913
 MMU: SCTLR=0x0000000000cd183d TCR=0x00000000b5993519 MAIR=0x000000000000ff00 TTBR0=0x000000004010f000
 NANO_MMU_READY
+BOOTMEM: mappings verified
 MMU: alias=0x0000000080000000 physical=0x000000004010e000 PAR=0xff0000004010e000
 EXC: DATA_ABORT slot=4 ESR=0x000000009600004f ELR=0x0000000040101900 FAR=0x0000000080000000 SPSR=0x00000000000003c5
 EXC: DATA_ABORT slot=4 ESR=0x000000009600004f ELR=0x0000000040101900 FAR=0x0000000040104000 SPSR=0x00000000000003c5
@@ -91,6 +93,30 @@ class TestValidator(unittest.TestCase):
     def test_valid(self):
         self.assertEqual(validate(VALID.replace(b"\n", b"\r\n")), 11)
 
+    def test_reclaimed_frames(self):
+        reused = (VALID.replace(b"reclaim=0 pages=0", b"reclaim=1 pages=255")
+                  .replace(b"reserved=270 free=7922", b"reserved=15 free=8177")
+                  .replace(b"probe_pages=7922 restored=7922", b"probe_pages=8177 restored=8177")
+                  .replace(b"NANO_PMM_READY\n", b"NANO_PMM_READY\nBOOTMEM: scrub verified\n")
+                  .replace(b"root=0x000000004010f000 tables=8 pages=260 blocks=15 scratch=1 free=7913",
+                           b"root=0x0000000040002000 tables=8 pages=515 blocks=15 scratch=1 free=8168"))
+        memory = validate_boot_memory(reused, 32, True, expected_reclaim=1)
+        self.assertEqual(memory["remaining"], 8168)
+        self.assertTrue(memory["frame"](0x40001000))
+        self.assertFalse(memory["frame"](0x40000000))
+        self.assertFalse(memory["frame"](0x400ff000, 2))
+        self.assertFalse(memory["frame"](0x40100000))
+        self.assertTrue(memory["frame"](0x4010e000))
+        for bad in (reused.replace(b"40002000 tables=", b"40000000 tables="),
+                    reused.replace(b"pages=255", b"pages=256"),
+                    reused.replace(b"reserved_regions=0", b"reserved_regions=1"),
+                    reused.replace(b"BOOTMEM: scrub verified\n", b""),
+                    reused.replace(b"BOOTMEM: mappings verified\n", b"")):
+            with self.assertRaises(ValueError):
+                validate_boot_memory(bad, 32, True)
+        with self.assertRaises(ValueError):
+            validate_boot_memory(reused, 32, True, expected_reclaim=0)
+
     def test_missing_marker(self):
         with self.assertRaises(ValueError):
             validate(VALID.replace(b"NANO_EXCEPTION_OK\n", b""))
@@ -138,7 +164,7 @@ class TestValidator(unittest.TestCase):
     def test_normal(self):
         normal = b"\n".join(line for line in VALID.splitlines() if not line.startswith((
             b"EXC: ", b"NANO_EXCEPTION_OK", b"PMM: probe_pages=", b"NANO_PMM_OK",
-            b"MMU: alias=", b"MMU: rodata=", b"NANO_MMU_OK", b"HEAP: packed=", b"NANO_HEAP_OK", b"SCHED: stack_a=", b"SCHED: switches=", b"NANO_SCHED_OK", b"USER: ", b"USER stdout:", b"SYSCALL: ", b"NANO_USER_READY", b"NANO_USER_OK", b"NANO_SYSCALL_OK", b"PROC: ", b"ELF stdout:", b"ELF cross:", b"NANO_PROCESS_OK", b"VFS:", b"VFS user:", b"NANO_VFS_OK", b"TIMER: IRQ count=", b"NANO_TIMER_OK",
+            b"BOOTMEM: mappings verified", b"BOOTMEM: scrub verified", b"MMU: alias=", b"MMU: rodata=", b"NANO_MMU_OK", b"HEAP: packed=", b"NANO_HEAP_OK", b"SCHED: stack_a=", b"SCHED: switches=", b"NANO_SCHED_OK", b"USER: ", b"USER stdout:", b"SYSCALL: ", b"NANO_USER_READY", b"NANO_USER_OK", b"NANO_SYSCALL_OK", b"PROC: ", b"ELF stdout:", b"ELF cross:", b"NANO_PROCESS_OK", b"VFS:", b"VFS user:", b"NANO_VFS_OK", b"TIMER: IRQ count=", b"NANO_TIMER_OK",
         ))) + b"\nNANO_IDLE_READY\n"
         normal = normal.replace(b"tables=8 pages=260 blocks=15 scratch=1 free=7913",
                                 b"tables=6 pages=259 blocks=15 scratch=0 free=7916")

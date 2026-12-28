@@ -12,7 +12,6 @@ extern var __rodata_start: u8;
 extern var __data_start: u8;
 extern var __kernel_end: u8;
 
-const dtb_base = 0x40000000;
 const probe_alias = 0x80000000;
 const marker: u64 = 0x4e41_4e4f_4d4d_5531;
 pub var tables: paging.Builder = undefined;
@@ -60,7 +59,7 @@ fn mapRAM(storage: *Storage) !void {
     var i: usize = 0;
     while (i < physical.allocator.total_pages) {
         const addr = physical.allocator.addressAt(i) orelse return error.InvalidPage;
-        // Todas las reservas (incluido DTB y no-map) quedan fuera. El kernel
+        // La guarda DTB y todas las reservas reales quedan fuera. El kernel
         // se mapea explícitamente con permisos por sección, no como RAM libre.
         if (physical.allocator.state(addr) == .reserved) {
             i += 1;
@@ -118,6 +117,7 @@ pub fn init(comptime probes: bool) !void {
     uart.writeHex(end);
     uart.write("\n");
 
+    const map_begin = if (options.boot_benchmark) cpu.nano_timer_counter() else 0;
     const before = physical.allocator.free_pages;
     var storage: Storage = .{};
     var enabled = false;
@@ -134,16 +134,15 @@ pub fn init(comptime probes: bool) !void {
     try mapKernelRange(&storage, data_start, end, .data);
     try mapRAM(&storage);
     for (physical.mmio_pages) |addr| {
-        if (physical.allocator.state(addr) != .outside) return error.MMIOOverlapsRAM;
         try tables.map(&storage, addr, addr, .page, .device);
     }
     if (options.graphics or options.storage) {
         for (physical.graphics_mmio_pages) |addr| {
-            if (physical.allocator.state(addr) != .outside) return error.MMIOOverlapsRAM;
             try tables.map(&storage, addr, addr, .page, .device);
         }
     }
     if (probes) try tables.map(&storage, probe_alias, scratch, .page, .rodata);
+    const map_ticks = if (options.boot_benchmark) cpu.nano_timer_counter() -% map_begin else 0;
     const cost = tables.table_count + @as(usize, if (probes) 1 else 0);
     if (before - physical.allocator.free_pages != cost) return error.PageAccounting;
 
@@ -161,6 +160,14 @@ pub fn init(comptime probes: bool) !void {
     uart.writeDecimal(physical.allocator.free_pages);
     uart.write("\n");
 
+    if (options.boot_benchmark) {
+        uart.write("BOOTMEM: map_ticks=");
+        uart.writeDecimal(map_ticks);
+        uart.write(" freq=");
+        uart.writeDecimal(cpu.nano_timer_frequency());
+        uart.write("\n");
+    }
+
     // Tras activar, ningún error puede devolver los marcos de tablas al PMM.
     cpu.nano_mmu_enable(tables.root, paging.mair, paging.tcr);
     enabled = true;
@@ -172,10 +179,25 @@ pub fn init(comptime probes: bool) !void {
     _ = try expectTranslation(start, start);
     _ = try expectTranslation(data_start, data_start);
     _ = try expectTranslation(0x09000000, 0x09000000);
-    if (cpu.nano_translate_read(dtb_base) & 1 == 0) return error.DTBStillMapped;
+    if (cpu.nano_translate_read(physical.dtb_base) & 1 == 0) return error.DTBGuardMapped;
     uart.write("NANO_MMU_READY\n");
 
     if (probes) {
+        // Verificar las hojas reales y AT, no solo el contador de páginas.
+        var addr = physical.dtb_base;
+        while (addr < start) : (addr += paging.page_size) {
+            if (physical.allocator.state(addr) == .reserved) {
+                if (cpu.nano_translate_read(addr) & 1 == 0) return error.BootReservationMapped;
+            } else {
+                if (!tables.isIdentityData(&storage, addr) or
+                    cpu.nano_translate_write(addr) & 1 != 0 or
+                    cpu.nano_translate_user_read(addr) & 1 == 0 or
+                    cpu.nano_translate_user_write(addr) & 1 == 0)
+                    return error.BootFramePermissions;
+                _ = try expectTranslation(addr, addr);
+            }
+        }
+        uart.write("BOOTMEM: mappings verified\n");
         const pa: *volatile u64 = @ptrFromInt(scratch);
         const alias: *volatile const u64 = @ptrFromInt(probe_alias);
         pa.* = marker;

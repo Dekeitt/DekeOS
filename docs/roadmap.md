@@ -40,7 +40,7 @@ La placa física queda por acordar.
 | 20 Reposo eficiente | Comparar reposo periódico/tickless, despertar IRQ sin pérdidas, plazos y reloj coherentes, sin ampliar RAM dinámica | Verificado en [CI #110](https://github.com/Dekeitt/nano-os/actions/runs/52248334589), 8/32/64 MiB Small y 32/64 MiB Debug |
 | 21 Espera de disco | IRQ de VirtIO Block, deadline y WFI, comparar sondeos/CPU y conservar integridad/FLUSH | Verificado en [CI #120](https://github.com/Dekeitt/nano-os/actions/runs/52252138072), 8/32/64 MiB Small y 32/64 MiB Debug |
 | 22 Espera de GPU | Sondeo/IRQ con plazo, preservar píxeles, fences, protección DMA y huella dinámica | Verificado en [CI #129](https://github.com/Dekeitt/nano-os/actions/runs/52254179756) y [CI #130](https://github.com/Dekeitt/nano-os/actions/runs/52300076698), 8/32/64 MiB Small y 32/64 MiB Debug |
-| 23 Memoria de arranque | Auditar vida del DTB, recuperar hueco reclamable, preservar reservas reales, guardas y W^X, medir ganancia neta | [Propuesto](https://github.com/Dekeitt/nano-os/issues/23) |
+| 23 Memoria de arranque | Auditar vida del DTB, recuperar hueco reclamable, preservar reservas reales, guardas y W^X, medir ganancia neta | Implementado en rama H23, pendiente de CI ([issue #23](https://github.com/Dekeitt/nano-os/issues/23)) |
 
 ## Portabilidad
 
