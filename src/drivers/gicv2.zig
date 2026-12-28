@@ -71,9 +71,9 @@ pub fn end(token: u32) void {
 
 /// Configurar únicamente un SPI de un transporte validado por DTB, IRQ
 /// enmascaradas; no tocar temporizador, grupo ni otras líneas habilitadas.
-pub fn enableInput(id: u32, edge: bool) !void {
+pub fn enableVirtio(id: u32, edge: bool) !void {
     const banks = (dist(0x004).* & 0x1f) + 1;
-    if (!cpu.irqsMasked() or id < 48 or id >= 80 or id >= banks * 32) return error.InputIntid;
+    if (!cpu.irqsMasked() or id < 48 or id >= 80 or id >= banks * 32) return error.VirtioIntid;
     const bank: usize = id / 32;
     const mask = @as(u32, 1) << @as(u5, @truncate(id));
     dist(0x180 + 4 * bank).* = mask;
@@ -90,7 +90,7 @@ pub fn enableInput(id: u32, edge: bool) !void {
     cpu.nano_dsb();
 }
 
-pub fn disableInput(id: u32) void {
+pub fn disableVirtio(id: u32) void {
     dist(0x180 + 4 * (id / 32)).* = @as(u32, 1) << @as(u5, @truncate(id));
     cpu.nano_dsb();
     dist(0x280 + 4 * (id / 32)).* = @as(u32, 1) << @as(u5, @truncate(id));

@@ -10,6 +10,7 @@ pub extern fn nano_timer_counter() u64;
 pub extern fn nano_timer_frequency() u64;
 pub extern fn nano_timer_disable() void;
 pub extern fn nano_timer_program(ticks: u64) void;
+pub extern fn nano_timer_program_absolute(deadline: u64) void;
 pub extern fn nano_timer_control() u64;
 pub extern fn nano_exception_probe() u64;
 pub extern fn nano_test_brk() void;

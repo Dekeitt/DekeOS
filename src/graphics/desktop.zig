@@ -140,6 +140,10 @@ fn runPersistent() !void {
     uart.write(" ro=");
     uart.writeDecimal(@intFromBool(owner.dev.read_only));
     uart.write("\n");
+    if (options.block_timeout_probe) {
+        try blockTimeoutProbe(&owner,initial);
+        return;
+    }
     var store = suite.FatStore{.device=&owner.dev};
     var rejected_mount = false;
     if (store.mount()) |_| {
@@ -155,6 +159,7 @@ fn runPersistent() !void {
         if (owner.dev.writes != 0 or owner.dev.flushes != 0) return error.PersistentRejectWrite;
     }
     try owner.close();
+    if (options.block_irq and options.block_benchmark) @import("../drivers/block_irq.zig").report();
     if (physical.allocator.free_pages != initial or physical.allocator.state(owner.dev.dma) != .free)
         return error.PersistentLeak;
     uart.write("PERSIST: restored=");
@@ -195,6 +200,35 @@ fn runPersistent() !void {
     }
     uart.write("NANO_PERSIST_TIMER_OK\n");
 }
+
+/// Imagen de prueba exclusivamente, disco RO desechable. Publicar una
+/// lectura sin doorbell: comprobar IRQ de plazo, fail-stop, no reciclaje
+/// hasta reset y posterior funcionamiento del reloj.
+fn blockTimeoutProbe(owner: *@import("../fs/desktop_disk.zig").Owner, initial: usize) !void {
+    const Block = @import("../drivers/virtio_block.zig");
+    if (!owner.dev.read_only) return error.BlockTimeoutProbeRequiresReadOnly;
+    var sector: Block.Sector = [_]u8{0xa5} ** Block.sector_size;
+    if (owner.dev.readSector(0,&sector)) |_| return error.BlockUnexpectedCompletion else |err| {
+        if (err != error.BlockTimeout) return err;
+    }
+    if (owner.dev.ready or owner.dev.reads != 0 or owner.dev.writes != 0 or owner.dev.flushes != 0 or
+        physical.allocator.state(owner.dev.dma) != .allocated or physical.allocator.free_pages+1 != initial)
+        return error.BlockTimeoutAccounting;
+    if (owner.dev.readSector(0,&sector)) |_| return error.BlockReusedDma else |err| {
+        if (err != error.BlockNotReady) return err;
+    }
+    for (sector) |v| if (v != 0xa5) return error.BlockTimeoutCopied;
+    uart.write("BLOCK TIMEOUT retained=1 retry=denied copied=0\n");
+    try owner.close();
+    if (physical.allocator.state(owner.dev.dma) != .free or physical.allocator.free_pages != initial)
+        return error.BlockTimeoutReset;
+    uart.write("BLOCK TIMEOUT reset=ok restored="); uart.writeDecimal(initial); uart.write("\n");
+    const tick = timer.ticks();
+    cpu.nano_enable_irq();
+    while (timer.ticks() == tick) cpu.nano_wait_irq();
+    uart.write("NANO_BLOCK_TIMEOUT_OK\n");
+}
+
 fn runDesktop(backing: ?*suite.FatStore) !void {
     const initial = physical.allocator.free_pages;
     const base = try gpu_driver.find();

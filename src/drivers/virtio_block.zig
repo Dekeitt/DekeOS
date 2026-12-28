@@ -1,5 +1,8 @@
 //! VirtIO 1.2 Block MMIO moderno, 512 B, una petición en vuelo.
 //! Una página DMA, sin DMA de usuario ni acceso a discos físicos.
+const options = @import("boot_options");
+const irq = @import("block_irq.zig");
+const timer = @import("generic_timer.zig");
 const cpu = @import("../arch/aarch64/cpu.zig");
 const std = @import("std");
 const uart = @import("pl011.zig");
@@ -13,6 +16,7 @@ const UsedEntry = extern struct { id: u32, len: u32 };
 const Used = extern struct { flags: u16, idx: u16, ring: [n]UsedEntry };
 const Header = extern struct { kind: u32, reserved: u32 = 0, sector: u64 };
 const poll_budget = 20_000_000;
+const WaitStats = struct { probes: u64 = 0, waits: u64 = 0 };
 comptime {
     if (@sizeOf(Desc) != 16 or @sizeOf(Avail) != 12 or @sizeOf(Used) != 36 or @sizeOf(Header) != 16)
         @compileError("layout block");
@@ -67,6 +71,7 @@ pub const Block = struct {
         return @ptrFromInt(b.dma + 1024);
     }
     pub fn reset(b: *Block) !void {
+        if (options.block_irq) irq.stop(b.base);
         b.write(0x70, 0);
         cpu.nano_dsb();
         for (0..poll_budget) |_| {
@@ -98,7 +103,7 @@ pub const Block = struct {
         if (b.read(0x34) < n or b.read(0x44) != 0) return error.BlockQueue;
         const memory: *[4096]u8 = @ptrFromInt(b.dma);
         @memset(memory, 0);
-        b.avail().flags = 1;
+        b.avail().flags = if (options.block_irq) 0 else 1;
         b.write(0x38, n);
         b.address(0x80, b.dma);
         b.address(0x90, b.dma + 64);
@@ -115,6 +120,8 @@ pub const Block = struct {
             if (generation == b.read(0xfc)) {
                 b.capacity = @as(u64, hi) << 32 | lo;
                 if (b.capacity == 0) return error.BlockCapacity;
+                if (options.block_irq) try irq.start(b.base);
+                if (options.block_benchmark) uart.write(if (options.block_irq) "BLOCK: backend=irq\n" else "BLOCK: backend=poll\n");
                 b.ready = true;
                 return;
             }
@@ -123,6 +130,13 @@ pub const Block = struct {
     }
     fn request(b: *Block, kind: u32, lba: u64) !void {
         if (!b.ready or b.read(0x70) & 0xc0 != 0) return error.BlockNotReady;
+        if (options.block_irq) {
+            if (!cpu.irqsMasked() or cpu.nano_read_current_el() != 1) return error.BlockIrqContext;
+            if (irq.configChanged()) {
+                b.ready = false;
+                return error.BlockConfigChanged;
+            }
+        }
         const old = b.avail().idx;
         if (b.used().idx != old) {
             b.ready = false;
@@ -140,7 +154,9 @@ pub const Block = struct {
         const next = old +% 1;
         b.avail().idx = next;
         cpu.nano_dsb();
-        b.write(0x50, 0);
+        const measured_start = if (options.block_irq or options.block_benchmark) cpu.nano_timer_counter() else 0;
+        const irq_before = if (options.block_irq and options.block_benchmark) irq.count() else 0;
+        if (!options.block_timeout_probe) b.write(0x50, 0);
         // Tras publicación, cualquier fallo de transporte prohíbe reutilizar DMA
         // hasta reset confirmado; errores de estado completados también son fail-stop.
         errdefer |err| {
@@ -148,23 +164,81 @@ pub const Block = struct {
             uart.write("BLOCK: request failed kind="); uart.writeDecimal(kind);
             uart.write(" reason="); uart.write(@errorName(err)); uart.write("\n");
         }
-        // Un límite de iteraciones no equivale a un plazo: FLUSH puede
-        // esperar a I/O del host mientras TCG ejecuta millones de vueltas.
-        // Leer el contador cada 256 consultas para acotar tanto Small como Debug.
-        const start = cpu.nano_timer_counter();
+        const start = if (options.block_irq or options.block_benchmark) measured_start else cpu.nano_timer_counter();
         const limit = cpu.nano_timer_frequency() * 3;
-        var probe: u8 = 0;
-        while (b.used().idx == old) : (probe +%= 1) {
-            if (probe == 0 and cpu.nano_timer_counter() -% start >= limit)
-                return error.BlockTimeout;
+        var stats: WaitStats = .{};
+        if (options.block_irq) {
+            try b.waitIrq(old,start,limit,&stats);
+        } else {
+            // Sondeo histórico: comprobar el plazo cada 256 lecturas.
+            var probe: u8 = 0;
+            while (b.used().idx == old) : (probe +%= 1) {
+                if (options.block_benchmark) stats.probes += 1;
+                if (probe == 0 and cpu.nano_timer_counter() -% start >= limit)
+                    return error.BlockTimeout;
+            }
+            if (options.block_benchmark) stats.probes += 1;
         }
         cpu.nano_dsb();
         if (b.used().idx != next) return error.BlockUsedIndex;
         const entry = b.used().ring[old % n];
         if (entry.id != 0 or entry.len != @as(u32, if (kind == 0) 513 else 1)) return error.BlockReply;
         if (b.status().* != 0) return error.BlockIo;
-        const irq = b.read(0x60) & 3;
-        if (irq != 0) b.write(0x64, irq);
+        if (options.block_irq) {
+            // Permitir que se atienda una IRQ ya pendiente cuando used.idx
+            // fue visible antes del primer WFI. Una IRQ tardía también es
+            // válida: el ISR nunca accede a descriptores ni decide éxito.
+            cpu.nano_enable_irq();
+            cpu.nano_mask_all();
+            if (irq.configChanged() or b.read(0x70) & 0xc0 != 0) return error.BlockConfigChanged;
+        } else {
+            const status_irq = b.read(0x60) & 3;
+            if (status_irq != 0) b.write(0x64, status_irq);
+        }
+        if (options.block_benchmark) {
+            const elapsed = cpu.nano_timer_counter() -% measured_start;
+            uart.write("BLOCK REQUEST seq="); uart.writeDecimal(b.reads+b.writes+b.flushes+1);
+            uart.write(" kind="); uart.writeDecimal(kind);
+            uart.write(" lba="); uart.writeDecimal(lba);
+            uart.write(" probes="); uart.writeDecimal(stats.probes);
+            uart.write(" waits="); uart.writeDecimal(stats.waits);
+            uart.write(" irq="); uart.writeDecimal(if (options.block_irq) irq.count()-irq_before else 0);
+            uart.write(" ticks="); uart.writeDecimal(elapsed); uart.write("\n");
+        }
+    }
+
+    fn waitIrq(b: *Block, old: u16, start: u64, limit: u64, stats: *WaitStats) !void {
+        var armed = false;
+        defer if (armed) timer.finishIoDeadline();
+        while (true) {
+            if (options.block_benchmark) stats.probes += 1;
+            // used.idx es autoritativo; una IRQ sola jamás completa una petición.
+            if (b.used().idx != old) return;
+            if (irq.configChanged() or b.read(0x70) & 0xc0 != 0) return error.BlockConfigChanged;
+            const elapsed = cpu.nano_timer_counter() -% start;
+            if (timer.ioExpired() or elapsed >= limit) {
+                if (options.block_timeout_probe) {
+                    if (!armed or !timer.ioExpired()) return error.BlockTimeoutIrqMissing;
+                    uart.write("BLOCK DEADLINE elapsed="); uart.writeDecimal(elapsed);
+                    uart.write(" limit="); uart.writeDecimal(limit);
+                    uart.write(" irq=1 ctl="); uart.writeDecimal(cpu.nano_timer_control() & 1); uart.write("\n");
+                }
+                return error.BlockTimeout;
+            }
+            if (!armed) {
+                // Comparador absoluto: nunca ampliar los tres segundos por
+                // despertares espurios ni por trabajo de entrada.
+                timer.armIoDeadline(start +% limit);
+                armed = true;
+            }
+            if (options.block_benchmark) stats.waits += 1;
+            // DAIF.I=1 desde la última lectura used.idx. Una IRQ pendiente
+            // despierta WFI; no se puede consumir antes de dormir.
+            cpu.nano_dsb();
+            cpu.nano_wait_irq();
+            cpu.nano_enable_irq();
+            cpu.nano_mask_all();
+        }
     }
     pub fn readSector(b: *Block, lba: u64, dest: *Sector) !void {
         if (lba >= b.capacity) return error.OutOfRange;

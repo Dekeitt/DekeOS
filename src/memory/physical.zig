@@ -22,7 +22,7 @@ pub fn init() !void {
     const ptr: [*]const u8 = @ptrFromInt(dtb_base);
     var map: region.MemoryMap = undefined;
     try fdt.parse(ptr[0..kernel_base - dtb_base], &map);
-    if (options.input_irq) virtio_routes = try fdt.virtioRoutes(ptr[0..map.dtb_size]);
+    if (options.input_irq or options.block_irq) virtio_routes = try fdt.virtioRoutes(ptr[0..map.dtb_size]);
     const boot = region.Range{ .start = dtb_base, .size = end - dtb_base };
     if (!map.contains(boot)) return error.BootOutsideRAM;
     // No remapear una reserva del firmware como código/datos del kernel.

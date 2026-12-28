@@ -53,7 +53,7 @@ pub fn start(keyboard: *input.Input, mouse: *input.Input) !void {
             const route = physical.virtio_routes[(dev.base - 0x0a000000) / 0x200];
             if (route.id == 0) return error.InputDtbRoute;
             ports[i] = .{ .base = dev.base, .id = route.id };
-            try gic.enableInput(route.id, route.edge);
+            try gic.enableVirtio(route.id, route.edge);
         }
         uart.write("INPUT: irq keyboard=");
         uart.writeDecimal(ports[0].id);
@@ -67,7 +67,7 @@ pub fn start(keyboard: *input.Input, mouse: *input.Input) !void {
 pub fn stop() void {
     if (options.input_irq) for (&ports) |*port| {
         if (port.id != 0) {
-            gic.disableInput(port.id);
+            gic.disableVirtio(port.id);
             _ = input.ack(port.base);
             port.* = .{};
         }
