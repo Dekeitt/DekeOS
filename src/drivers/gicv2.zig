@@ -96,3 +96,12 @@ pub fn disableInput(id: u32) void {
     dist(0x280 + 4 * (id / 32)).* = @as(u32, 1) << @as(u5, @truncate(id));
     cpu.nano_dsb();
 }
+
+
+// Solo el coordinador EL1, con IRQ enmascaradas y CNTP desarmado.
+// El PPI es de nivel: descartar únicamente un plazo de scheduling ya inútil.
+pub fn clearTimerPending() void {
+    cpu.nano_dsb();
+    dist(0x280).* = @as(u32, 1) << @as(u5, @intCast(timer_intid));
+    cpu.nano_dsb();
+}

@@ -380,3 +380,8 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
   8 MiB Small 1748 páginas restauradas (1644 durante sesión). Mínimo 25.120/40.860 B intacto.
   [Muestras y límites](19-gpu-damage.md). Siguiente propuesta H20: reposo
   tickless del escritorio persistente, sin cambiar otros perfiles/ABI.
+
+## H20 — Reposo eficiente (28-12-2026)
+
+- Separar reloj de IRQ, desarmar CNTP exclusivamente al dormir con todas las ramas bloqueadas y rearmar al despertar. PPI de nivel, WFI enmascarado, plazo one-shot de cierre.
+- A/B de 6 ventanas por sesión, reloj, entrada, preempción y escritura. 42/42 Python local; no Zig/QEMU local, pendiente de CI.

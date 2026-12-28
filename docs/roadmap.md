@@ -36,7 +36,7 @@ La placa física queda por acordar.
 | 17b Integración | Apps gráficas con backend FAT persistente y aislamiento | Verificado en [CI #79](https://github.com/Dekeitt/nano-os/actions/runs/52169265289), 8/32/64 MiB |
 | 18 IRQ y latencia | Entrada por interrupción, medir latencia evento→aplicación y repintado | Verificado en [CI #84](https://github.com/Dekeitt/nano-os/actions/runs/52172542078) |
 | 19 GPU y latencia | Medir comandos/bytes y latencia de repintado; optimizar regiones y transferencias sin ampliar RAM | Verificado en [CI #87](https://github.com/Dekeitt/nano-os/actions/runs/52175268197), 8/32/64 MiB Small y 32/64 MiB Debug |
-| 20 Reposo eficiente | Comparar reposo periódico/tickless, despertar IRQ sin pérdidas, plazos y reloj coherentes, sin ampliar RAM dinámica | Propuesto |
+| 20 Reposo eficiente | Comparar reposo periódico/tickless, despertar IRQ sin pérdidas, plazos y reloj coherentes, sin ampliar RAM dinámica | Implementado, pendiente CI |
 
 ## Portabilidad
 

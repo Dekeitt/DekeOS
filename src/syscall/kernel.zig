@@ -130,7 +130,7 @@ pub const Window = struct {
     }
 
     pub fn ticks(_: *Window) u64 {
-        return timer.ticks();
+        return timer.clockTicks();
     }
 
     pub fn writeConsole(_: *Window, bytes: []const u8) usize {

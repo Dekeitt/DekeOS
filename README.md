@@ -58,6 +58,8 @@ Entrada IRQ (H18, verificado): `-Dinput-irq=false` conserva el sondeo de referen
 
 Daño gráfico preciso (H19, verificado): `-Dgpu-optimized=false` conserva la unión de referencia y `-Dgpu-benchmark=true` registra raster y transferencias. 5.549.956→738.824 B transferidos por sesión A/B (-86,69 %), 104 páginas dinámicas intactas, 440 capturas exactas y kernel mínimo sin crecimiento. [Resultados, coste y límites](docs/19-gpu-damage.md), [CI #87](https://github.com/Dekeitt/nano-os/actions/runs/52175268197).
 
+Reposo eficiente (H20, pendiente de CI): `-Didle-tickless=false` conserva el tick periódico para A/B; solo desarmar cuando no queda trabajo en escritorio IRQ. [Diseño y prueba](docs/20-idle-tickless.md).
+
 ## Objetivos de diseño
 
 | Decisión | NanoOS |

@@ -1,11 +1,18 @@
 //! Temporizador genérico ARM: CNTP de EL1, conectado al PPI 30.
 //! Es un reloj periódico aproximado para la planificación preventiva; no un RTC.
 
+const options = @import("boot_options");
+const clock = @import("clock_math.zig");
+const gic = @import("gicv2.zig");
 const cpu = @import("../arch/aarch64/cpu.zig");
 
 pub const tick_hz: u64 = 10;
 var interval: u64 = 0;
 var counter: u64 = 0;
+var origin: if (options.apps_disk) u64 else void = if (options.apps_disk) 0 else {};
+const Mode = enum { periodic, stopped, deadline };
+var mode: Mode = .periodic;
+fn modeStorage() *volatile Mode { return &mode; }
 
 fn tickStorage() *volatile u64 {
     // Solo un núcleo; IRQ y código EL1 leen/escriben el mismo contador alineado.
@@ -22,11 +29,13 @@ pub fn prepare() ?u64 {
     // TVAL interpreta el intervalo como entero con signo de 32 bits.
     if (period_ticks > 0x7fff_ffff) return null;
     interval = period_ticks;
+    if (options.apps_disk) origin = cpu.nano_timer_counter();
     return frequency;
 }
 
 /// Debe ejecutarse después de prepare() y GIC.init().
 pub fn start() void {
+    if (options.idle_tickless) modeStorage().* = .periodic;
     cpu.nano_timer_program(interval);
 }
 
@@ -34,11 +43,61 @@ pub fn start() void {
 pub fn onInterrupt() bool {
     // ISTATUS (bit 2) confirma que el comparador físico realmente expiró.
     if ((cpu.nano_timer_control() & (1 << 2)) == 0) return false;
-    cpu.nano_timer_program(interval); // Desactiva nivel IRQ rearmando el comparador.
+    if (options.idle_tickless and modeStorage().* == .deadline) {
+        cpu.nano_timer_disable();
+        modeStorage().* = .stopped;
+    } else {
+        cpu.nano_timer_program(interval); // Desactiva nivel IRQ rearmando el comparador.
+    }
     tickStorage().* = tickStorage().* +% 1;
     return true;
 }
 
 pub fn ticks() u64 {
     return tickStorage().*;
+}
+
+/// Contador de tiempo, distinto del número de IRQ realmente atendidas.
+/// Solo cambia la fuente del reloj del perfil persistente; mismo selector
+/// ABI y unidades nominales de 100 ms. Los probes históricos cuentan IRQ.
+pub fn clockTicks() u64 {
+    if (options.apps_disk) return clock.elapsedTicks(cpu.nano_timer_counter(), origin, interval);
+    return ticks();
+}
+
+pub fn clockAt(now: u64) u64 {
+    if (options.apps_disk) return clock.elapsedTicks(now, origin, interval);
+    return ticks();
+}
+
+/// Invocado solo al comprobar que no queda trabajo y con DAIF.I=1.
+pub fn suspendIdle() void {
+    if (!options.idle_tickless) return;
+    if (!cpu.irqsMasked() or modeStorage().* != .periodic) unreachable;
+    cpu.nano_timer_disable();
+    gic.clearTimerPending();
+    modeStorage().* = .stopped;
+}
+
+/// Restaurar quantum antes de devolver un evento o ejecutar otra rama.
+pub fn resumeIdle() void {
+    if (!options.idle_tickless) return;
+    if (!cpu.irqsMasked() or modeStorage().* != .stopped) unreachable;
+    start();
+}
+
+/// Plazo relativo de un quantum: se usa al retirar DMA/procesos para
+/// verificar un despertar real sin reactivar la periodicidad.
+pub fn armIdleDeadline() void {
+    if (!options.idle_tickless) unreachable;
+    suspendIdle();
+    modeStorage().* = .deadline;
+    cpu.nano_timer_program(interval);
+}
+pub fn deadlineComplete() bool {
+    if (!options.idle_tickless) return false;
+    return modeStorage().* == .stopped and (cpu.nano_timer_control() & 1) == 0;
+}
+pub fn quantum() u64 {
+    return interval;
 }

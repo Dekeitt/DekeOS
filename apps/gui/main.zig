@@ -3,6 +3,7 @@ const std = @import("std");
 const protocol = @import("protocol.zig");
 const font = @import("font.zig");
 const optimized = @import("gui_options").gpu_optimized;
+const idle_benchmark = @import("gui_options").idle_benchmark;
 const damage = @import("damage");
 extern fn nano_call(u64,u64,u64,u64) i64;
 var marker: u64 = 0x4e414e4f;
@@ -188,9 +189,20 @@ export fn _start() callconv(.c) noreturn {
     var s=State{};
     for(0..3) |id| s.receive(id);
     render(&s);
+    var probe_pending = idle_benchmark;
     while(true) {
         const value=nano_call(12,0,0,0);
         if(value<0) exit(5);
+        // Solo imagen de benchmark: demostrar que tras dormir vuelve a
+        // preemptarse EL0. Un evento inicial de calentamiento, no medido.
+        if (idle_benchmark and probe_pending) {
+            probe_pending = false;
+            const start = nano_call(0,1,0,0);
+            if (start < 0) exit(6);
+            while (nano_call(0,1,0,0) - start < 3) {
+                for (0..256) |_| asm volatile ("nop");
+            }
+        }
         const bits:u64=@bitCast(value);
         s.event(@truncate(bits>>48),@truncate(bits>>32),@bitCast(@as(u32,@truncate(bits))));
         render(&s);

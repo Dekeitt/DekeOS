@@ -35,6 +35,7 @@ var timer_only: u64 = 0;
 var delivered: u64 = 0;
 var last_event: u64 = 0;
 var last_counter: u64 = 0;
+var idle_seq: if (options.idle_benchmark) u64 else void = if (options.idle_benchmark) 0 else {};
 fn irqData(i: usize) *volatile IrqData {
     return &irq_data[i];
 }
@@ -45,6 +46,7 @@ fn totalIrq() u64 {
 /// IRQ enmascaradas; dispositivos ya configurados, todavía no hay EL0 activo.
 pub fn start(keyboard: *input.Input, mouse: *input.Input) !void {
     if (!cpu.irqsMasked()) return error.InputIrqState;
+    if (options.idle_benchmark) uart.write(if (options.idle_tickless) "IDLE: tickless=1\n" else "IDLE: tickless=0\n");
     if (options.input_irq) {
         errdefer stop();
         for ([_]*input.Input{ keyboard, mouse }, 0..) |dev, i| {
@@ -148,6 +150,13 @@ pub fn waitEvent(keyboard: *input.Input, mouse: *input.Input, prefer_mouse: *boo
         }
         if (progress) continue;
         const before_irq = totalIrq();
+        if (options.idle_tickless) timer.suspendIdle();
+        const before_waits = waits;
+        const before_timer = timer.ticks();
+        if (options.idle_benchmark) {
+            idle_seq += 1;
+            idleMark("WAIT", before_waits, before_timer);
+        }
         while (true) {
             const before_tick = timer.ticks();
             waits += 1;
@@ -159,7 +168,22 @@ pub fn waitEvent(keyboard: *input.Input, mouse: *input.Input, prefer_mouse: *boo
             cpu.nano_mask_all();
             if (!options.input_irq or totalIrq() != before_irq) break;
             if (timer.ticks() != before_tick) timer_only += 1;
-            // El reloj sigue a 10 Hz; no sondear ambas colas por ese tick.
+            // En A, no sondear ambas colas solo por ese tick.
         }
+        if (options.idle_benchmark) idleMark("WAKE", before_waits, before_timer);
+        if (options.idle_tickless) timer.resumeIdle();
     }
+}
+
+fn idleMark(label: []const u8, before_waits: u64, before_timer: u64) void {
+    const now = cpu.nano_timer_counter();
+    uart.write("IDLE "); uart.write(label);
+    uart.write(" seq="); uart.writeDecimal(idle_seq);
+    uart.write(" counter="); uart.writeDecimal(now);
+    uart.write(" clock="); uart.writeDecimal(timer.clockAt(now));
+    uart.write(" irq="); uart.writeDecimal(timer.ticks()-before_timer);
+    uart.write(" waits="); uart.writeDecimal(waits-before_waits);
+    uart.write(" total_input="); uart.writeDecimal(totalIrq());
+    uart.write(" ctl="); uart.writeDecimal(cpu.nano_timer_control() & 1);
+    uart.write("\n");
 }

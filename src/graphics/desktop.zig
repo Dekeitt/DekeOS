@@ -167,9 +167,32 @@ fn runPersistent() !void {
     uart.writeDecimal(owner.dev.flushes);
     uart.write("\n");
     uart.write(if (rejected_mount) "NANO_PERSIST_REJECT_OK\n" else "NANO_PERSIST_OK\n");
-    cpu.nano_enable_irq();
-    const tick = timer.ticks();
-    while (timer.ticks() == tick) cpu.nano_wait_irq();
+    if (options.idle_tickless) {
+        // Un plazo real, sin periódico: IRQ enmascaradas hasta WFI, como
+        // en el camino de entrada. No hay DMA ni proceso pendiente.
+        const tick = timer.ticks();
+        const start_counter = cpu.nano_timer_counter();
+        timer.armIdleDeadline();
+        while (timer.ticks() == tick) {
+            cpu.nano_dsb();
+            cpu.nano_wait_irq();
+            cpu.nano_enable_irq();
+            cpu.nano_mask_all();
+        }
+        const elapsed = cpu.nano_timer_counter() -% start_counter;
+        if (timer.ticks() -% tick != 1 or !timer.deadlineComplete() or elapsed < timer.quantum())
+            return error.IdleDeadline;
+        if (options.idle_benchmark) {
+            uart.write("IDLE DEADLINE elapsed="); uart.writeDecimal(elapsed);
+            uart.write(" quantum="); uart.writeDecimal(timer.quantum());
+            uart.write(" irq=1 ctl=0\n");
+        }
+        cpu.nano_enable_irq();
+    } else {
+        cpu.nano_enable_irq();
+        const tick = timer.ticks();
+        while (timer.ticks() == tick) cpu.nano_wait_irq();
+    }
     uart.write("NANO_PERSIST_TIMER_OK\n");
 }
 fn runDesktop(backing: ?*suite.FatStore) !void {
