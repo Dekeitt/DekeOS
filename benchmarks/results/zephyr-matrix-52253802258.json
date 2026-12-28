@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "run_id": 52253802258,
+  "artifact_id": 18033855706,
+  "head_sha": "7eaec6990108827b97545ae90e82517f0c755d3f",
+  "system_version": "Zephyr 4.1.0",
+  "rounds": 12,
+  "samples_per_system": 120,
+  "paired_median_time_ratio": {
+    "zephyr": 0.983082,
+    "nano": 0.994525
+  },
+  "reference": "bare",
+  "limitations": "Rounded console ratios. Raw matrix and exact revisions in CI artifact. Zephyr GICv3/128 MiB; other profiles GICv2/32 MiB; TCG."
+}

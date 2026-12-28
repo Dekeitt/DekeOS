@@ -23,14 +23,16 @@
     {
       "name": "Zephyr",
       "architecture": "aarch64",
-      "status": "experimental",
-      "notes": "Manifest succeeded in 52252364321; Linux cross-compiler LSE libgcc constructor failed to link; minimal libc and no-outline-atomics retry pending"
+      "status": "verified",
+      "notes": "v4.1.0; native GICv3/128 MiB; build, boot and 12-round same-runner compute matrix passed in 52253802258",
+      "source": "https://github.com/zephyrproject-rtos/zephyr"
     },
     {
       "name": "ThreadX",
       "architecture": "aarch64",
-      "status": "pending",
-      "notes": "validate port"
+      "status": "experimental",
+      "notes": "6.4.2 commit 06dabb0ad0403f59889ce85eeb3d48dbd9d3759b; Cortex-A53 GNU EL1 port; board glue and timer/peer proof; CI pending",
+      "source": "https://github.com/eclipse-threadx/threadx"
     },
     {
       "name": "BareMetal OS",

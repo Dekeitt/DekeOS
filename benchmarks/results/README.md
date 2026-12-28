@@ -23,3 +23,7 @@ Second [CI 52252364331](https://github.com/Dekeitt/nano-os/actions/runs/52252364
 ## First verified FreeRTOS compute campaign
 
 [CI 52253397825](https://github.com/Dekeitt/nano-os/actions/runs/52253397825) passed: pinned V11.1.0, scheduler proof (two ticks and two peer task runs), native GICv2 Cortex-A53, 12 balanced rounds. FreeRTOS/bare median paired time ratio 0.999126; NanoOS/bare 1.007056. Complete reports in [artifact 18033121369](https://github.com/Dekeitt/nano-os/actions/runs/52253397825/artifacts/18033121369). MMU/EL/IRQ differ; no generalized OS ranking. The first compute/syscall trend report also passed [CI 52253397864](https://github.com/Dekeitt/nano-os/actions/runs/52253397864), bootstrap (no prior successful main report), [artifact 18032681671](https://github.com/Dekeitt/nano-os/actions/runs/52253397864/artifacts/18032681671).
+
+## First verified Zephyr compute campaign
+
+[CI 52253802258](https://github.com/Dekeitt/nano-os/actions/runs/52253802258) passed. Zephyr v4.1.0 built with minimal libc and no outline atomics; standalone checksum and 12 balanced same-runner rounds passed. Zephyr/bare median paired time ratio 0.983082; NanoOS/bare 0.994525. [Artifact 18033855706](https://github.com/Dekeitt/nano-os/actions/runs/52253802258/artifacts/18033855706) includes raw samples, manifest, actual revisions and configuration. This checks compute in a running Zephyr main thread, not its scheduling latency; native GICv3/128 MiB differs from other machines (GICv2/32 MiB).

@@ -10,7 +10,7 @@ from pathlib import Path
 from nanobench import distribution
 
 SYSTEMS = {"bare": "baremetal-arm64", "bare-mmu": "baremetal-arm64-mmu",
-           "nano": "NanoOS-EL0", "zephyr": "Zephyr", "freertos": "FreeRTOS"}
+           "nano": "NanoOS-EL0", "zephyr": "Zephyr", "freertos": "FreeRTOS", "threadx": "ThreadX"}
 EXPECTED = 8189327137530073953
 
 def validate(report, mode):
