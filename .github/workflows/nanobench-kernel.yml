@@ -1,0 +1,60 @@
+name: NanoBench kernel latency and footprint
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  kernel-bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Install pinned Zig and QEMU
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-arm
+          curl --fail --silent --show-error --location --retry 3 https://ziglang.org/download/0.15.2/zig-x86_64-linux-0.15.2.tar.xz -o /tmp/zig.tar.xz
+          echo "02aa270f183da276e5b5920b1dac44a63f1a49e55050ebde3aecc9eb82f93239  /tmp/zig.tar.xz" | sha256sum -c -
+          tar -xf /tmp/zig.tar.xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/zig-x86_64-linux-0.15.2" >> "$GITHUB_PATH"
+      - name: Host tests
+        run: python3 -m unittest discover -s benchmarks
+      - name: Build unmodified production images
+        run: |
+          zig build
+          zig build ipc-image
+      - name: Build instrumented source archive
+        shell: bash
+        run: |
+          mkdir "$RUNNER_TEMP/kernel-bench-src"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/kernel-bench-src"
+          python3 benchmarks/instrument_kernel.py "$RUNNER_TEMP/kernel-bench-src"
+          cd "$RUNNER_TEMP/kernel-bench-src"
+          zig build probe-image
+          zig build ipc-image
+      - name: Find previous successful main baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 benchmarks/baseline.py "$RUNNER_TEMP/kernel-baseline.json" nanobench-kernel.yml nanobench-kernel kernel-campaign.json
+      - name: Scheduler, IPC, RAM and idle campaigns
+        shell: bash
+        run: |
+          baseline=()
+          if [ -f "$RUNNER_TEMP/kernel-baseline.json" ]; then baseline=(--baseline "$RUNNER_TEMP/kernel-baseline.json"); fi
+          python3 benchmarks/kernel_campaign.py --probe "$RUNNER_TEMP/kernel-bench-src/zig-out/bin/nano-probe.elf" --ipc-bench "$RUNNER_TEMP/kernel-bench-src/zig-out/bin/nano-ipc.elf" --normal zig-out/bin/nano.elf --ipc zig-out/bin/nano-ipc.elf --logs "$RUNNER_TEMP/kernel-logs" --output "$RUNNER_TEMP/kernel-campaign.json" "${baseline[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Preserve reports and serial transcripts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: nanobench-kernel
+          path: |
+            ${{ runner.temp }}/kernel-campaign.json
+            ${{ runner.temp }}/kernel-logs/
+          retention-days: 90
