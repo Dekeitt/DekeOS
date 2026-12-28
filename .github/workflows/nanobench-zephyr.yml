@@ -2,6 +2,12 @@ name: NanoBench Zephyr experimental
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main, feat/nanobench]
+    paths:
+      - 'benchmarks/zephyr/**'
+      - 'benchmarks/baremetal/**'
+      - '.github/workflows/nanobench-zephyr.yml'
   pull_request:
     paths:
       - 'benchmarks/zephyr/**'
@@ -30,7 +36,12 @@ jobs:
           cd "$RUNNER_TEMP/zws"
           west update
           pip install -r zephyr/scripts/requirements.txt
-          west manifest --freeze > "$RUNNER_TEMP/zephyr-manifest.yml"
+          # west manifest --freeze fails on inactive, uncloned optional modules.
+          west manifest --resolve > "$RUNNER_TEMP/zephyr-manifest.yml"
+          python3 "$GITHUB_WORKSPACE/benchmarks/zephyr/revisions.py" "$RUNNER_TEMP/zephyr-revisions.json"
+          pip freeze > "$RUNNER_TEMP/zephyr-python.txt"
+          aarch64-linux-gnu-gcc --version
+          qemu-system-aarch64 --version
       - name: Build Cortex-A53
         env:
           ZEPHYR_TOOLCHAIN_VARIANT: cross-compile
@@ -39,7 +50,8 @@ jobs:
           app="$GITHUB_WORKSPACE/benchmarks/zephyr"
           cd "$RUNNER_TEMP/zws"
           west build -b qemu_cortex_a53 "$app" -d "$RUNNER_TEMP/zbuild"
-      - name: Measure shared workload
+      - name: Measure shared workload (native GICv3 profile)
+        shell: bash
         run: |
           python3 benchmarks/baremetal/run.py "$RUNNER_TEMP/zbuild/zephyr/zephyr.elf" zephyr | tee "$RUNNER_TEMP/zephyr.json"
       - name: Preserve reports
@@ -50,4 +62,8 @@ jobs:
           path: |
             ${{ runner.temp }}/zephyr.json
             ${{ runner.temp }}/zephyr-manifest.yml
+            ${{ runner.temp }}/zephyr-revisions.json
+            ${{ runner.temp }}/zephyr-python.txt
+            ${{ runner.temp }}/zbuild/zephyr/.config
+          include-hidden-files: true
           retention-days: 90

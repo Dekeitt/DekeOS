@@ -11,7 +11,7 @@
       "name": "Bare metal ARM64",
       "architecture": "aarch64",
       "status": "verified",
-      "notes": "Original no-OS reference verified in run 52191973195; MMU-enabled variant experimental"
+      "notes": "Original and MMU-enabled references validated; balanced matrix run 52250030653"
     },
     {
       "name": "FreeRTOS",
@@ -23,7 +23,7 @@
       "name": "Zephyr",
       "architecture": "aarch64",
       "status": "experimental",
-      "notes": "qemu_cortex_a53 adapter implemented; CI validation pending"
+      "notes": "qemu_cortex_a53 native GICv3/128 MiB adapter; manifest fix and build/boot validation pending"
     },
     {
       "name": "ThreadX",
