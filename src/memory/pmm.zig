@@ -149,6 +149,44 @@ pub const Allocator = struct {
         return if (self.used[index / 64] & mask != 0) .allocated else .free;
     }
 
+    /// ¿El tramo lógico describe RAM físicamente contigua, no reservada?
+    /// Incluye páginas asignadas (p. ej. las propias tablas de la MMU).
+    /// Los índices están ordenados por PA, sin duplicados, y los sucesivos
+    /// distan al menos una página. Si los extremos coinciden, no hay huecos.
+    /// El backend de referencia conserva el recorrido H23; contar consultas
+    /// solo en builds de benchmark (sin estado persistente).
+    pub fn unreservedRun(self: *const Allocator, first: usize, base: u64, count: usize,
+        comptime by_word: bool, comptime measure: bool, checks: *usize) bool
+    {
+        if (count == 0 or first >= self.total_pages or count > self.total_pages - first or base % page_size != 0)
+            return false;
+        const last = @addWithOverflow(base, @as(u64, count - 1) * page_size);
+        if (last[1] != 0) return false;
+        if (by_word) {
+            if (self.addressAt(first) != base or self.addressAt(first + count - 1) != last[0])
+                return false;
+            var index = first;
+            const end = first + count;
+            while (index < end) {
+                const offset: u6 = @intCast(index % 64);
+                const length = @min(end - index, 64 - @as(usize, offset));
+                const mask = if (length == 64) ~@as(u64, 0) else
+                    ((@as(u64, 1) << @as(u6, @intCast(length))) - 1) << offset;
+                if (measure) checks.* += 1;
+                if (self.reserved[index / 64] & mask != 0) return false;
+                index += length;
+            }
+        } else {
+            for (0..count) |offset| {
+                const addr = base + @as(u64, offset) * page_size;
+                if (measure) checks.* += 1;
+                if (self.addressAt(first + offset) != addr or self.state(addr) == .reserved)
+                    return false;
+            }
+        }
+        return true;
+    }
+
     /// Solo desde un contexto serializado; con multitarea, IRQ enmascaradas.
     pub fn allocate(self: *Allocator) ?u64 {
         if (self.free_pages == 0) return null;
@@ -359,4 +397,83 @@ test "arranque: sin hueco util, mapa lleno, errores sin liberar reservas" {
     try t.expectError(error.InvalidKernelBounds, a.initBoot(&map, base + 1, kernel, true));
     try t.expectError(error.InvalidKernelBounds, a.initBoot(&map, base, .{ .start = base, .size = page_size }, true));
     try t.expectError(error.AddressOverflow, a.initBoot(&map, base, .{ .start = ~@as(u64, 0), .size = 2 }, true));
+}
+
+
+test "consulta por palabras: 512 hojas alineadas, 8/9 palabras, asignadas y márgenes" {
+    const t = @import("std").testing;
+    var a: Allocator = undefined;
+    const base: u64 = 0x200000;
+    try a.init(&.{.{ .start = base, .size = 600 * page_size }}, &.{
+        .{ .start = base + 512 * page_size, .size = 1 },
+    });
+    _ = a.allocate() orelse return error.OutOfMemory;
+    var slow: usize = 0;
+    var fast: usize = 0;
+    try t.expect(a.unreservedRun(0, base, 512, false, true, &slow));
+    try t.expect(a.unreservedRun(0, base, 512, true, true, &fast));
+    try t.expectEqual(@as(usize, 512), slow);
+    try t.expectEqual(@as(usize, 8), fast);
+    try t.expect(!a.unreservedRun(1, base + page_size, 512, true, false, &fast));
+    try t.expect(!a.unreservedRun(0, base, 0, true, false, &fast));
+    try t.expect(!a.unreservedRun(599, base + 599 * page_size, 2, true, false, &fast));
+    try t.expect(!a.unreservedRun(0, base + 1, 1, true, false, &fast));
+    try t.expect(!a.unreservedRun(600, base, 1, true, false, &fast));
+    try t.expect(!a.unreservedRun(0, ~@as(u64, 0) - (page_size - 1), 2, true, false, &fast));
+    try t.expectEqual(@as(usize, 8), fast); // instrumentación eliminable
+
+    // Tres páginas anteriores desplazan el índice lógico, aunque PA esté
+    // alineada a 2 MiB. Dos regiones físicamente adyacentes deben funcionar.
+    try a.init(&.{
+        .{ .start = base + 257 * page_size, .size = 343 * page_size },
+        .{ .start = base, .size = 257 * page_size },
+        .{ .start = 0x1000, .size = 3 * page_size },
+    }, &.{.{ .start = base - 1, .size = 1 }});
+    fast = 0;
+    try t.expect(a.unreservedRun(3, base, 512, true, true, &fast));
+    try t.expectEqual(@as(usize, 9), fast);
+    try t.expect(!a.unreservedRun(2, 0x3000, 512, true, false, &fast));
+    try t.expect(!a.unreservedRun(3, base + page_size, 512, true, false, &fast));
+}
+
+test "consulta por palabras: diferencial determinista con reservas parciales y huecos" {
+    const t = @import("std").testing;
+    var a: Allocator = undefined;
+    const base: u64 = 0x1000;
+    try a.init(&.{
+        .{ .start = base + 67 * page_size, .size = 70 * page_size },
+        .{ .start = base, .size = 67 * page_size },
+        .{ .start = base + 140 * page_size, .size = 131 * page_size },
+    }, &.{
+        .{ .start = base + 64 * page_size - 1, .size = 2 },
+        .{ .start = base + 72 * page_size, .size = 1 },
+        .{ .start = base + 142 * page_size + 1, .size = 1 },
+    });
+    _ = a.allocate() orelse return error.OutOfMemory;
+    var ignored: usize = 0;
+    var pass: usize = 0;
+    var fail: usize = 0;
+    // Todos los índices iniciales, longitudes que cruzan bits/palabras,
+    // últimos bits de la región, agujeros y extremos de bitmap.
+    for (0..a.total_pages + 1) |first| {
+        const addr = a.addressAt(first) orelse base;
+        for ([_]usize{0, 1, 2, 3, 7, 31, 63, 64, 65, 127, 128, 129, 256, 512}) |count| {
+            const expected = a.unreservedRun(first, addr, count, false, false, &ignored);
+            try t.expectEqual(expected, a.unreservedRun(first, addr, count, true, false, &ignored));
+            if (expected) pass += 1 else fail += 1;
+        }
+    }
+    var seed: u32 = 0x4e414e4f;
+    for (0..4096) |_| {
+        seed = seed *% 1664525 +% 1013904223;
+        const first = @as(usize, seed) % (a.total_pages + 2);
+        seed = seed *% 1664525 +% 1013904223;
+        const count = @as(usize, seed) % 300;
+        const addr = a.addressAt(first) orelse base;
+        const expected = a.unreservedRun(first, addr, count, false, false, &ignored);
+        try t.expectEqual(expected, a.unreservedRun(first, addr, count, true, false, &ignored));
+        if (expected) pass += 1 else fail += 1;
+    }
+    try t.expect(pass > 0 and fail > 0);
+    try t.expectEqual(@as(usize, 0), ignored);
 }

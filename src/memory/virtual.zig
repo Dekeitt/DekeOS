@@ -43,19 +43,13 @@ fn mapKernelRange(storage: *Storage, start: u64, end: u64, kind: paging.Kind) !v
     }
 }
 
-fn blockIsAvailable(first: usize, base: u64) bool {
-    const allocator = &physical.allocator;
+fn blockIsAvailable(first: usize, base: u64, checks: *usize) bool {
+    if (base % paging.block_size != 0) return false;
     const pages = paging.block_size / paging.page_size;
-    if (base % paging.block_size != 0 or allocator.total_pages - first < pages) return false;
-    for (0..pages) |offset| {
-        const addr = base + @as(u64, offset) * paging.page_size;
-        if (allocator.addressAt(first + offset) != addr or allocator.state(addr) == .reserved)
-            return false;
-    }
-    return true;
+    return physical.allocator.unreservedRun(first, base, pages, options.boot_map_bitmap, options.boot_benchmark, checks);
 }
 
-fn mapRAM(storage: *Storage) !void {
+fn mapRAM(storage: *Storage, checks: *usize) !void {
     var i: usize = 0;
     while (i < physical.allocator.total_pages) {
         const addr = physical.allocator.addressAt(i) orelse return error.InvalidPage;
@@ -65,7 +59,7 @@ fn mapRAM(storage: *Storage) !void {
             i += 1;
             continue;
         }
-        if (blockIsAvailable(i, addr)) {
+        if (blockIsAvailable(i, addr, checks)) {
             try tables.map(storage, addr, addr, .block, .data);
             i += paging.block_size / paging.page_size;
         } else {
@@ -132,7 +126,8 @@ pub fn init(comptime probes: bool) !void {
     try mapKernelRange(&storage, start, ro_start, .code);
     try mapKernelRange(&storage, ro_start, data_start, .rodata);
     try mapKernelRange(&storage, data_start, end, .data);
-    try mapRAM(&storage);
+    var range_checks: usize = 0;
+    try mapRAM(&storage, &range_checks);
     for (physical.mmio_pages) |addr| {
         try tables.map(&storage, addr, addr, .page, .device);
     }
@@ -161,7 +156,9 @@ pub fn init(comptime probes: bool) !void {
     uart.write("\n");
 
     if (options.boot_benchmark) {
-        uart.write("BOOTMEM: map_ticks=");
+        uart.write(if (options.boot_map_bitmap) "BOOTMEM: range_backend=bitmap checks=" else "BOOTMEM: range_backend=page checks=");
+        uart.writeDecimal(range_checks);
+        uart.write("\nBOOTMEM: map_ticks=");
         uart.writeDecimal(map_ticks);
         uart.write(" freq=");
         uart.writeDecimal(cpu.nano_timer_frequency());

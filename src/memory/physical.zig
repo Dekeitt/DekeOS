@@ -5,6 +5,7 @@ const pmm = @import("pmm.zig");
 const uart = @import("../drivers/pl011.zig");
 const options = @import("boot_options");
 const cpu = @import("../arch/aarch64/cpu.zig");
+const scrub = @import("boot_scrub.zig");
 
 pub const dtb_base: u64 = 0x40000000;
 pub const kernel_base: u64 = 0x40100000;
@@ -58,8 +59,7 @@ pub fn init() !void {
         var addr = dtb_base + pmm.page_size;
         while (addr < start) : (addr += pmm.page_size) {
             if (allocator.state(addr) != .free) continue;
-            const page: *[pmm.page_size]u8 = @ptrFromInt(addr);
-            @memset(page, 0);
+            scrub.clearPage(options.boot_scrub_words, @ptrFromInt(addr));
             reclaimed += 1;
         }
     }
@@ -77,6 +77,7 @@ pub fn init() !void {
     uart.writeDecimal(reclaimed);
     uart.write("\n");
     if (options.boot_benchmark) {
+        uart.write(if (options.boot_scrub_words) "BOOTMEM: scrub_backend=word\n" else "BOOTMEM: scrub_backend=memset\n");
         uart.write("BOOTMEM: scrub_ticks=");
         uart.writeDecimal(scrub_ticks);
         uart.write("\n");

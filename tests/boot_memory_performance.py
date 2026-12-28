@@ -28,19 +28,25 @@ def parse(serial, memory, reclaim):
     result = validate_boot_memory(serial, memory, False, mmio_count=7,
                                   expected_reclaim=int(reclaim))
     del result["frame"]
+    scrub_backend = re.search(rb"BOOTMEM: scrub_backend=(memset|word)\r?\n", serial)
+    range_backend = re.search(rb"BOOTMEM: range_backend=(page|bitmap) checks=(\d+)\r?\n", serial)
     scrub = re.search(rb"BOOTMEM: scrub_ticks=(\d+)\r?\n", serial)
     mapping = re.search(rb"BOOTMEM: map_ticks=(\d+) freq=(\d+)\r?\n", serial)
     active = re.search(rb"APPS: contexts=4 private_pages=25 mailbox=\d+ free=(\d+)", serial)
     initial = re.search(rb"PERSIST: initial=(\d+) ro=0", serial)
     restored = re.search(rb"PERSIST: restored=(\d+) reads=(\d+) writes=(\d+) flushes=(\d+)", serial)
-    assert scrub and mapping and active and initial and restored
+    assert scrub_backend and range_backend and scrub and mapping and active and initial and restored
+    backend = range_backend[1].decode()
+    checks = int(range_backend[2])
+    assert checks == result["blocks"] * (8 if backend == "bitmap" else 512)
     scrub_ticks = int(scrub[1])
     map_ticks, hz = map(int, mapping.groups())
     assert hz > 0 and map_ticks > 0 and (not reclaim or scrub_ticks > 0)
     active = int(active[1])
     assert result["remaining"] == int(initial[1]) == int(restored[1])
     assert result["remaining"] - active == 104
-    result.update(scrub_ticks=scrub_ticks, map_ticks=map_ticks, frequency=hz,
+    result.update(scrub_backend=scrub_backend[1].decode(), range_backend=backend, range_checks=checks,
+                  scrub_ticks=scrub_ticks, map_ticks=map_ticks, frequency=hz,
                   scrub_ms=scrub_ticks*1000/hz, map_ms=map_ticks*1000/hz,
                   active_pages=active, restored_pages=int(restored[1]),
                   reads=int(restored[2]), writes=int(restored[3]), flushes=int(restored[4]))

@@ -26,15 +26,19 @@ pub fn build(b: *std.Build) void {
     const storage_benchmark = b.option(bool, "storage-benchmark", "Instrumentar solo el perfil FAT16 para el benchmark A/B") orelse false;
     const reclaim_boot = b.option(bool, "reclaim-boot", "Reutilizar el hueco DTB del arranque directo QEMU") orelse true;
     const boot_benchmark = b.option(bool, "boot-benchmark", "Medir saneado y construcción de tablas iniciales") orelse false;
-    const kernel = makeKernel(b, target, optimize, reclaim_boot, boot_benchmark, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false);
-    const probe_kernel = makeKernel(b, target, optimize, reclaim_boot, boot_benchmark, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false);
+    // Small limita tamaño y puede elegir un memset byte a byte; los otros
+    // modos conservan el memset hasta medir una alternativa mejor.
+    const boot_scrub_words = b.option(bool, "boot-scrub-words", "Sanear DTB con stores alineados de 64 bits") orelse (optimize == .ReleaseSmall);
+    const boot_map_bitmap = b.option(bool, "boot-map-bitmap", "Comprobar continuidad y reservas por palabras del bitmap") orelse true;
+    const kernel = makeKernel(b, target, optimize, reclaim_boot, boot_benchmark, boot_scrub_words, boot_map_bitmap, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false);
+    const probe_kernel = makeKernel(b, target, optimize, reclaim_boot, boot_benchmark, boot_scrub_words, boot_map_bitmap, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false);
     // Compilar un ELF de usuario real, independiente del kernel.
     const app = makeApp(b, target);
     const embed = b.addSystemCommand(&.{ "python3", "tests/embed_elf.py" });
     embed.addArtifactArg(app);
     probe_kernel.root_module.addAssemblyFile(embed.addOutputFileArg("process_image.S"));
     b.installArtifact(kernel);
-    const shell_kernel = makeKernel(b, target, optimize, reclaim_boot, boot_benchmark, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false);
+    const shell_kernel = makeKernel(b, target, optimize, reclaim_boot, boot_benchmark, boot_scrub_words, boot_map_bitmap, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false);
     for ([_]struct { name: []const u8, source: []const u8, symbol: []const u8 }{
         .{ .name = "shell", .source = "apps/shell/main.zig", .symbol = "nano_shell_image" },
         .{ .name = "demo", .source = "apps/demo/main.zig", .symbol = "nano_demo_image" },
@@ -46,7 +50,7 @@ pub fn build(b: *std.Build) void {
         embed_program.addArg(program.symbol);
         shell_kernel.root_module.addAssemblyFile(assembly);
     }
-    const ipc_kernel = makeKernel(b, target, optimize, reclaim_boot, boot_benchmark, false, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false);
+    const ipc_kernel = makeKernel(b, target, optimize, reclaim_boot, boot_benchmark, boot_scrub_words, boot_map_bitmap, false, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false);
     const ipc_app = makeProgram(b, target, "ipc", "apps/ipc/main.zig", "apps/shell/linker.ld");
     const ipc_embed = b.addSystemCommand(&.{ "python3", "tests/embed_elf.py" });
     ipc_embed.addArtifactArg(ipc_app);
@@ -55,7 +59,7 @@ pub fn build(b: *std.Build) void {
     ipc_kernel.root_module.addAssemblyFile(ipc_assembly);
     const ipc_install = b.addInstallArtifact(ipc_kernel, .{});
     b.step("ipc-image", "Instalar el kernel de IPC experimental").dependOn(&ipc_install.step);
-    const gfx_kernel = makeKernel(b, target, optimize, reclaim_boot, boot_benchmark, false, false, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false);
+    const gfx_kernel = makeKernel(b, target, optimize, reclaim_boot, boot_benchmark, boot_scrub_words, boot_map_bitmap, false, false, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false);
     const gfx_install = b.addInstallArtifact(gfx_kernel, .{});
     b.step("graphics-image", "Instalar el kernel gráfico de demostración").dependOn(&gfx_install.step);
     const gfx_run = b.addSystemCommand(&.{
@@ -67,7 +71,7 @@ pub fn build(b: *std.Build) void {
     gfx_run.addArtifactArg(gfx_kernel);
     gfx_run.stdio = .inherit;
     b.step("graphics", "Mostrar la escena original NanoOS con VirtIO GPU").dependOn(&gfx_run.step);
-    const desktop_kernel = makeKernel(b, target, optimize, reclaim_boot, boot_benchmark, false, false, false, true, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false);
+    const desktop_kernel = makeKernel(b, target, optimize, reclaim_boot, boot_benchmark, boot_scrub_words, boot_map_bitmap, false, false, false, true, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false);
     const desktop_app = makeProgram(b, target, "desktop", "apps/desktop/main.zig", "apps/shell/linker.ld");
     const desktop_embed = b.addSystemCommand(&.{ "python3", "tests/embed_elf.py" });
     desktop_embed.addArtifactArg(desktop_app);
@@ -86,8 +90,8 @@ pub fn build(b: *std.Build) void {
     desktop_run.addArtifactArg(desktop_kernel);
     desktop_run.stdio = .inherit;
     b.step("desktop", "Arrancar el escritorio NanoOS").dependOn(&desktop_run.step);
-    const apps_kernel = makeKernel(b, target, optimize, reclaim_boot, boot_benchmark, false, false, false, true, true, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false);
-    const persistent_kernel = makeKernel(b, target, optimize, reclaim_boot, boot_benchmark, false, false, false, true, true, true, false, false, true, input_irq, input_benchmark, gpu_optimized, gpu_benchmark, idle_tickless and input_irq, idle_benchmark and input_irq, block_irq, block_benchmark, block_timeout_probe, gpu_irq, gpu_wait_benchmark, gpu_timeout_probe);
+    const apps_kernel = makeKernel(b, target, optimize, reclaim_boot, boot_benchmark, boot_scrub_words, boot_map_bitmap, false, false, false, true, true, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false);
+    const persistent_kernel = makeKernel(b, target, optimize, reclaim_boot, boot_benchmark, boot_scrub_words, boot_map_bitmap, false, false, false, true, true, true, false, false, true, input_irq, input_benchmark, gpu_optimized, gpu_benchmark, idle_tickless and input_irq, idle_benchmark and input_irq, block_irq, block_benchmark, block_timeout_probe, gpu_irq, gpu_wait_benchmark, gpu_timeout_probe);
     for ([_]*std.Build.Step.Compile{ apps_kernel, persistent_kernel }, 0..) |profile, mode| {
         const persistent = mode == 1;
         for ([_]struct { name: []const u8, source: []const u8, symbol: []const u8 }{
@@ -128,7 +132,7 @@ pub fn build(b: *std.Build) void {
     apps_run.addArtifactArg(apps_kernel);
     apps_run.stdio = .inherit;
     b.step("apps", "Arrancar las aplicaciones gráficas EL0").dependOn(&apps_run.step);
-    const storage_kernel = makeKernel(b, target, optimize, reclaim_boot, boot_benchmark, false, false, false, false, false, false, true, storage_benchmark, false, false, false, false, false, false, false, false, false, false, false, false, false);
+    const storage_kernel = makeKernel(b, target, optimize, reclaim_boot, boot_benchmark, boot_scrub_words, boot_map_bitmap, false, false, false, false, false, false, true, storage_benchmark, false, false, false, false, false, false, false, false, false, false, false, false, false);
     const storage_app = makeProgram(b, target, "storage", "apps/storage/main.zig", "apps/shell/linker.ld");
     const storage_embed = b.addSystemCommand(&.{ "python3", "tests/embed_elf.py" });
     storage_embed.addArtifactArg(storage_app);
@@ -173,7 +177,7 @@ pub fn build(b: *std.Build) void {
     b.step("check", "Validar el ELF AArch64 sin ejecutar QEMU").dependOn(&check.step);
 
     const unit = b.step("unit", "Pruebas nativas del DTB, PMM, MMU, heap, scheduler, protocolo EL0, syscalls, ELF y VFS");
-    for ([_][]const u8{ "src/memory/fdt.zig", "src/memory/pmm.zig", "src/memory/paging.zig", "src/memory/heap.zig", "src/scheduler/table.zig", "src/user/protocol.zig", "src/test_vfs.zig", "src/user/elf.zig", "apps/shell/line.zig", "src/ipc/mailbox.zig", "src/graphics/raster.zig", "src/graphics/damage.zig", "src/drivers/clock_math.zig", "src/graphics/desktop_abi.zig", "apps/desktop/model.zig", "src/ipc/star.zig", "apps/gui/protocol.zig", "apps/gui/editor_model.zig", "apps/gui/note_model.zig", "apps/gui/calc_model.zig", "src/fs/test_fat.zig" }) |source| {
+    for ([_][]const u8{ "src/memory/fdt.zig", "src/memory/pmm.zig", "src/memory/boot_scrub.zig", "src/memory/paging.zig", "src/memory/heap.zig", "src/scheduler/table.zig", "src/user/protocol.zig", "src/test_vfs.zig", "src/user/elf.zig", "apps/shell/line.zig", "src/ipc/mailbox.zig", "src/graphics/raster.zig", "src/graphics/damage.zig", "src/drivers/clock_math.zig", "src/graphics/desktop_abi.zig", "apps/desktop/model.zig", "src/ipc/star.zig", "apps/gui/protocol.zig", "apps/gui/editor_model.zig", "apps/gui/note_model.zig", "apps/gui/calc_model.zig", "src/fs/test_fat.zig" }) |source| {
         const tests = b.addTest(.{ .root_module = b.createModule(.{
             .root_source_file = b.path(source),
             .target = b.graph.host,
@@ -250,7 +254,7 @@ pub fn build(b: *std.Build) void {
     }
 }
 
-fn makeKernel(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, reclaim_boot: bool, boot_benchmark: bool, probes: bool, shell: bool, ipc: bool, graphics: bool, desktop: bool, apps: bool, storage: bool, storage_benchmark: bool, apps_disk: bool, input_irq: bool, input_benchmark: bool, gpu_optimized: bool, gpu_benchmark: bool, idle_tickless: bool, idle_benchmark: bool, block_irq: bool, block_benchmark: bool, block_timeout_probe: bool, gpu_irq: bool, gpu_wait_benchmark: bool, gpu_timeout_probe: bool) *std.Build.Step.Compile {
+fn makeKernel(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, reclaim_boot: bool, boot_benchmark: bool, boot_scrub_words: bool, boot_map_bitmap: bool, probes: bool, shell: bool, ipc: bool, graphics: bool, desktop: bool, apps: bool, storage: bool, storage_benchmark: bool, apps_disk: bool, input_irq: bool, input_benchmark: bool, gpu_optimized: bool, gpu_benchmark: bool, idle_tickless: bool, idle_benchmark: bool, block_irq: bool, block_benchmark: bool, block_timeout_probe: bool, gpu_irq: bool, gpu_wait_benchmark: bool, gpu_timeout_probe: bool) *std.Build.Step.Compile {
     const module = b.createModule(.{
         .root_source_file = b.path("src/kernel.zig"),
         .target = target,
@@ -264,6 +268,8 @@ fn makeKernel(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
     const options = b.addOptions();
     options.addOption(bool, "reclaim_boot", reclaim_boot);
     options.addOption(bool, "boot_benchmark", boot_benchmark);
+    options.addOption(bool, "boot_scrub_words", boot_scrub_words);
+    options.addOption(bool, "boot_map_bitmap", boot_map_bitmap);
     options.addOption(bool, "probes", probes);
     options.addOption(bool, "shell", shell);
     options.addOption(bool, "ipc", ipc);
