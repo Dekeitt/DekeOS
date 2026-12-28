@@ -424,3 +424,40 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
   Normal 8 MiB restaura 1747 (1643 durante sesión). Mínimo 25.120/40.860 B.
   Sin hardware real ni concurrencia asíncrona; no se probó reset fallido.
   [Muestras y límites](21-block-irq.md). Propuesta H22: auditar espera GPU.
+
+## H22 — Espera de GPU con plazo físico (28-12-2026)
+
+- Se factoriza el manejo de rutas SPI y ACK VirtIO, con estado separado
+  por dispositivo. GPU síncrona conserva una petición, fences y dos
+  descriptores; sondeo persistente con plazo físico de 3 s, IRQ con
+  comparador absoluto CNTP y WFI, sin ampliar DMA. Fail-stop ante fallo
+  post-publicación; conservar framebuffer y cola hasta reset.
+- [CI #129](https://github.com/Dekeitt/nano-os/actions/runs/52254179756):
+  46 Python, 80 Zig, 124/124 pasos por modo, success. Regresiones H01–H21.
+  H22: 10 sesiones, 450 frames, 440 capturas exactas, 1130 comandos,
+  2 probes con IRQ vacía y timeout real, 8 sesiones smoke adicionales
+  de GPU IRQ, Block por sondeo. 104 páginas dinámicas recuperadas.
+- A/B de #129: 24.323.114→1.113 consultas, 146,395→51,501 ms de suma
+  invitada, P95 1810→176 µs, P99 2047→338 µs; mediana 55→74 µs, 50→0
+  comandos >=1 ms. CPU QEMU 1990→1880 ms, total host 12067→11419 ms;
+  mediana QMP→frame 3,380→3,359 ms. No confundir con FPS ni energía.
+- Timeout Small/Debug 3003,233/3003,331 ms: una IRQ vacía atendida,
+  una IRQ de plazo, fence 4, reintento rechazado, las 76 páginas
+  retenidas hasta reset y recuperadas; tick vuelve a funcionar.
+- Basándose en la reducción de esperas largas, se cambia default
+  persistente a GPU IRQ en `61718ca`; A queda disponible. Se requiere
+  nueva CI con GPU y bloque IRQ por defecto, sin instrumentación.
+
+- [CI #130](https://github.com/Dekeitt/nano-os/actions/runs/52300076698):
+  success; 46 Python, 80 Zig, 124/124 pasos por modo; rutas GPU/Block
+  simultáneas, 68 smoke históricos + 42 H17a + 10 H18 + 10 H19 + 10 H20
+  + 40 sesiones y 2 probes H21 + 10 sesiones, 2 probes y 8 smoke H22.
+  Repetición H22: 16.573.213→1.106 consultas, suma 176,017→79,825 ms,
+  P95 1763→277 µs, mediana 78→129 µs; 67→0 comandos >=1 ms; 565 fences
+  por lado, todo píxel, disco y página correctos. CPU host 2260→2200 ms.
+- Small normal 127.600/151.320 B ELF/PT_LOAD; Debug 1.671.920/454.620 B;
+  +1 página estática frente a H21 por modo, 104 dinámicas intactas.
+  8 MiB normal 1746 libres restauradas; mínimo 25.120/40.860 B.
+  [Resultados y límites](22-gpu-wait.md). Integrar B por defecto; no
+  hardware real ni garantías de latencia/consumo. Propuesta H23: auditar
+  recuperación segura del DTB, hasta 255 páginas posibles, no medidas.
