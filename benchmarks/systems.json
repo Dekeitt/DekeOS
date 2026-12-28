@@ -55,8 +55,8 @@
     {
       "name": "Bare metal x86",
       "architecture": "x86_64",
-      "status": "pending",
-      "notes": "reference without OS"
+      "status": "experimental",
+      "notes": "Original Multiboot x86_64 reference; 32-bit entry, long mode, same LCG workload, independent TCG wall and icount clock models; CI pending. Not comparable directly with ARM64."
     }
   ]
 }
