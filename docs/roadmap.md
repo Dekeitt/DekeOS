@@ -25,9 +25,10 @@ Cada fase deberá pasar su prueba antes de marcarse como terminada. «Implementa
 
 Los 16 hitos iniciales están verificados en QEMU, todavía como perfiles
 de experimentación separados. No equivalen a un sistema completo de
-uso general. Integrados almacenamiento, entrada IRQ, daño GPU preciso y reposo
-tickless, la siguiente prioridad propuesta es reducir sondeo activo de
-I/O sin comprometer plazos, aislamiento ni regresiones de persistencia.
+uso general. Integrados almacenamiento, entrada IRQ, daño GPU preciso, reposo
+tickless y espera IRQ del disco, la siguiente prioridad propuesta es
+auditar el sondeo restante de GPU sin comprometer latencia de dibujo,
+plazos, aislamiento ni regresiones de persistencia.
 La placa física queda por acordar.
 
 | Subhito | Criterio | Estado |
@@ -37,7 +38,8 @@ La placa física queda por acordar.
 | 18 IRQ y latencia | Entrada por interrupción, medir latencia evento→aplicación y repintado | Verificado en [CI #84](https://github.com/Dekeitt/nano-os/actions/runs/52172542078) |
 | 19 GPU y latencia | Medir comandos/bytes y latencia de repintado; optimizar regiones y transferencias sin ampliar RAM | Verificado en [CI #87](https://github.com/Dekeitt/nano-os/actions/runs/52175268197), 8/32/64 MiB Small y 32/64 MiB Debug |
 | 20 Reposo eficiente | Comparar reposo periódico/tickless, despertar IRQ sin pérdidas, plazos y reloj coherentes, sin ampliar RAM dinámica | Verificado en [CI #110](https://github.com/Dekeitt/nano-os/actions/runs/52248334589), 8/32/64 MiB Small y 32/64 MiB Debug |
-| 21 Espera de disco | Estudiar IRQ de VirtIO Block, deadline y WFI, comparar sondeos/CPU y conservar integridad/FLUSH | Propuesto |
+| 21 Espera de disco | IRQ de VirtIO Block, deadline y WFI, comparar sondeos/CPU y conservar integridad/FLUSH | Verificado en [CI #120](https://github.com/Dekeitt/nano-os/actions/runs/52252138072), 8/32/64 MiB Small y 32/64 MiB Debug |
+| 22 Espera de GPU | Auditar tiempo de comandos, comparar sondeo/IRQ con plazo, preservar píxeles, fences, protección DMA y huella dinámica | Propuesto |
 
 ## Portabilidad
 

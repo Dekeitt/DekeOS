@@ -400,3 +400,27 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
   8 MiB restaura 1748 páginas; mínimo 25.120/40.860 B sin cambio.
   [Muestras y límites](20-idle-tickless.md). Propuesta H21: reducir
   sondeo de VirtIO Block conservando deadline, FLUSH y recuperación.
+
+
+## H21 — Espera eficiente de VirtIO Block (28-12-2026)
+
+- DTB/SPI, ACK MMIO, EOI GIC; esperar used.idx con WFI enmascarado y
+  CNTP_CVAL absoluto de tres segundos; solo armar cuando pendiente y
+  restaurar quantum al salir. Fail-stop hasta reset; conservar una
+  petición, una página DMA, FLUSH y ABI. 44/44 Python local.
+- [CI #120](https://github.com/Dekeitt/nano-os/actions/runs/52252138072):
+  44 Python, 80 Zig, 124/124 pasos por modo, success. 68 smoke, 42 H17a,
+  10 H18, 10 H19, 10 H20; H21 40 sesiones + 2 probes, 300 capturas exactas,
+  280 peticiones (140 por backend), diez escrituras y diez FLUSH por
+  backend, disco íntegro esperado. Timeouts 3003,539/3003,695 ms con
+  IRQ real, destino no copiado, reintento negado, reset y reloj restaurados.
+- Sin límite: 30.542.999→136 consultas, CPU QEMU 1740→1630 ms.
+  A 20 IOPS: 214.207.452→138, CPU 2610→1540 ms (-41 %), tiempo host
+  total 5397→5425 ms (+0,51 %). 140 IRQ used, cero config/empty.
+  Mediana de plazo libre 60→110 µs; beneficio es menor sondeo, no
+  mejora demostrada de tiempo total, ni de energía física.
+- 104 páginas dinámicas recuperadas, Small 123.504/149.748 B ELF/PT_LOAD,
+  Debug 1.662.304/449.300 B; +1 página estática por modo contra H20.
+  Normal 8 MiB restaura 1747 (1643 durante sesión). Mínimo 25.120/40.860 B.
+  Sin hardware real ni concurrencia asíncrona; no se probó reset fallido.
+  [Muestras y límites](21-block-irq.md). Propuesta H22: auditar espera GPU.
