@@ -1,6 +1,7 @@
 import unittest
 from baremetal.syscall_protocol import sample, report, OPS, CALLS
-from syscall_campaign import summarize
+from syscall_campaign import summarize, source_commit
+from unittest.mock import patch
 
 class SyscallBenchmarkTest(unittest.TestCase):
     def test_batch_and_units(self):
@@ -14,6 +15,13 @@ class SyscallBenchmarkTest(unittest.TestCase):
         self.assertEqual(len(d["info-version"]["samples"]),50)
         with self.assertRaises(ValueError):
             sample("NB SVC info-version 500 1000",samples)
+
+    def test_archived_guest_identity(self):
+        with patch("syscall_campaign.subprocess.check_output",return_value="a"*40+"\n"):
+            self.assertEqual(source_commit(),"a"*40)
+            self.assertEqual(source_commit("b"*40),"b"*40)
+        for invalid in ("HEAD","b"*39,"g"*40):
+            with self.assertRaises(ValueError):source_commit(invalid)
 
     def test_bad_guest_results(self):
         for line in ("NB SVC bogus 1 1000","NB SVC info-version 0 1000","NB SVC info-version 1 999"):

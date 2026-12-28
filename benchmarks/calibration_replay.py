@@ -66,7 +66,7 @@ def main(a):
         run(['zig','build','shell-image','-Dcompute-benchmark=true'],cwd=src,env=env)
         image=src/'zig-out/bin/nano-shell.elf'
         run([sys.executable,'benchmarks/compute_matrix.py','--profile',f'bare-mmu={mmu}','--profile',f'bare={bare}','--profile',f'nano={image}','--output',dest/'compute-matrix.json'],env=env)
-        run([sys.executable,'benchmarks/syscall_campaign.py',image,dest/'syscall-campaign.json'],env=env)
+        run([sys.executable,'benchmarks/syscall_campaign.py',image,dest/'syscall-campaign.json','--source-commit',sha],env=env)
         run([sys.executable,'benchmarks/compute_regression.py','--matrix',dest/'compute-matrix.json','--syscalls',dest/'syscall-campaign.json','--commit',sha,'--output',dest/'compute-regression.json'],env=env)
         reports[sha]=json.loads((dest/'compute-regression.json').read_text())
     provenance=dict(schema=1,canonical_harness_commit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),manifest=json.loads(a.manifest.read_text()),execution_order=[r['sha'] for r in replay_order(rows)],platforms=sorted({r['platform'] for r in reports.values()}),limitation='Ten distinct successful source revisions on one hosted runner; independent guest boots, one host session, not between-day hardware validation. No automatic policy approval.')

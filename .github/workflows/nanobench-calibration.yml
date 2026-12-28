@@ -6,6 +6,8 @@ on:
     paths:
       - 'benchmarks/calibration/**'
       - 'benchmarks/calibration_replay.py'
+      - 'benchmarks/syscall_campaign.py'
+      - 'benchmarks/test_syscall_campaign.py'
       - 'benchmarks/test_calibration_replay.py'
       - '.github/workflows/nanobench-calibration.yml'
 permissions:

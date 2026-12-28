@@ -2,6 +2,7 @@
 import argparse
 import json
 import platform
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -30,18 +31,26 @@ def summarize(boots):
         raise ValueError("frequency changed between boots")
     return {op:distribution(samples) for op,samples in values.items()}
 
+def source_commit(explicit=None):
+    value=explicit if explicit is not None else subprocess.check_output(
+        ["git","rev-parse","HEAD"],text=True).strip()
+    if not re.fullmatch(r"[0-9a-f]{40}",value):
+        raise ValueError("invalid source commit")
+    return value
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("elf",type=Path)
     parser.add_argument("output",type=Path)
+    parser.add_argument("--source-commit",help="SHA of archived guest source (default: current checkout)")
     args=parser.parse_args()
+    commit=source_commit(args.source_commit)
     boots=[]
     for _ in range(5):
         boots.append(json.loads(subprocess.check_output([sys.executable,
                      str(Path(__file__).parent/"baremetal/run.py"),str(args.elf),"nano-syscall"],text=True)))
     metrics=summarize(boots)
-    result=dict(schema=1,workload="nano-abi-v1-batches-1000",commit=subprocess.check_output(
-        ["git","rev-parse","HEAD"],text=True).strip(),unit="ns/call (batch average)", boots=boots,metrics=metrics,
+    result=dict(schema=1,workload="nano-abi-v1-batches-1000",commit=commit,unit="ns/call (batch average)", boots=boots,metrics=metrics,
         host=dict(qemu=subprocess.check_output(["qemu-system-aarch64","--version"],text=True).splitlines()[0],
                   machine=platform.machine(),
                   cpu=next((x for x in Path("/proc/cpuinfo").read_text().splitlines() if x.startswith("model name")),"unknown")),
