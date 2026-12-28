@@ -35,7 +35,7 @@ jobs:
           west init -m https://github.com/zephyrproject-rtos/zephyr --mr v4.1.0 "$RUNNER_TEMP/zws"
           cd "$RUNNER_TEMP/zws"
           west update
-          pip install -r zephyr/scripts/requirements.txt
+          pip install -r zephyr/scripts/requirements-base.txt
           # west manifest --freeze fails on inactive, uncloned optional modules.
           west manifest --resolve > "$RUNNER_TEMP/zephyr-manifest.yml"
           python3 "$GITHUB_WORKSPACE/benchmarks/zephyr/revisions.py" "$RUNNER_TEMP/zephyr-revisions.json"

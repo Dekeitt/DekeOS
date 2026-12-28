@@ -72,3 +72,5 @@ The dedicated nanobench-kernel.yml workflow runs on commits and PRs. It builds u
 - **v18:** five normal idle boots, wait after validated marker and measure aggregate QEMU process CPU time over 2 seconds via Linux procfs. This is host CPU duty (one host-core equivalent), not guest cycles, watts or battery impact.
 
 Baseline is the previous successful main artifact of this workflow. Deterministic minimum tested RAM and reserved-page increases fail; timings/size growth warn under the existing >25% median and p95 policy only on matching platforms. Raw serial transcripts, guest ticks and per-trial status are retained.
+
+Zephyr retry: runs 52250446736 and 52250713975 failed during revision reporting because West may name its self project `manifest`. Revision reporting now identifies the checkout by resolved path and validates its HEAD; install only base build dependencies. Build/boot remains unverified.
