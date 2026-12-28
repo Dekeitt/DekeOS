@@ -57,6 +57,8 @@ compute_matrix.py ejecuta las seis permutaciones de tres perfiles dos veces, 12 
 
 La ejecución [52191979030](https://github.com/Dekeitt/nano-os/actions/runs/52191979030) falló al congelar el manifiesto por un módulo opcional inactivo (canopennode). Ahora se conservan el manifiesto resuelto, revisiones Git reales de los proyectos clonados (null si ausente), dependencias Python y configuración Kconfig. La placa v4.1.0 usa GICv3 y 128 MiB según su board.cmake y DTS: el runner lo declara explícitamente, en modo no seguro, sin icount. NanoOS/bare siguen usando GICv2 y 32 MiB. No interpretar comparaciones cruzadas como coste aislado ni clasificar ambas máquinas como idénticas. Las líneas finales de consola se emiten al fallar, sin introducirlas en el JSON válido.
 
-## Latencia de llamadas al sistema (v14, experimental)
+## Latencia de llamadas al sistema (v14, validada en TCG)
 
 El mismo demo EL0, después del marcador NB DONE de cómputo, ejecuta lotes de 1000 llamadas reales a info(0): versión ABI, write(stdout, NULL, 0) y un ID desconocido (ENOSYS). Comprueba el retorno de cada llamada. No añade una syscall artificial ni altera el dispatcher. Cinco arranques independientes, 10 lotes medidos por ruta y arranque, un calentamiento; 50 000 llamadas medidas por ruta. Conserva ticks, frecuencia y distribución de promedios en ns/llamada. Incluye wrapper SVC, validación, bucle y posibles interrupciones; p95/p99 son de medias de lotes, no latencias individuales. No comparar con una función RTOS que no cruza privilegios. El workflow de cómputo conserva syscall-campaign.json; no se aplica aún umbral temporal automático.
+
+Primera campaña validada: [CI 52250713887](https://github.com/Dekeitt/nano-os/actions/runs/52250713887), nueve pruebas host y todos los pasos de cómputo/syscall superados. Medianas y enlaces a los datos en `results/README.md`.

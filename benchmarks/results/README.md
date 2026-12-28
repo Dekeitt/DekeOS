@@ -9,3 +9,7 @@ CI [52188399963](https://github.com/Dekeitt/nano-os/actions/runs/52188399963) pa
 ## MMU-enabled reference
 
 [CI 52250030653](https://github.com/Dekeitt/nano-os/actions/runs/52250030653) passed, including validation of the MMU reference state and all 12 matrix rounds. Median paired time ratio bare/bare-mmu = 1.005041; NanoOS/bare-mmu = 1.011796 (relative throughput ≈98.83%). Raw samples and all rounds in [artifact 18029839996](https://github.com/Dekeitt/nano-os/actions/runs/52250030653/artifacts/18029839996). Archived ratios rounded to console precision. No assertion of physical CPU speed or isolated OS overhead.
+
+## First production-ABI syscall campaign
+
+[CI 52250713887](https://github.com/Dekeitt/nano-os/actions/runs/52250713887) passed. 150,000 measured calls and 15,000 warmup calls, five boots, validated returns. Median batch averages (ns/call): info-version 2192.160, write-zero 2223.984, ENOSYS 2194.312. Paired compute matrix NanoOS/bare-mmu 0.999510; bare/bare-mmu 0.999371. Raw sample ticks and distributions in [artifact 18032170987](https://github.com/Dekeitt/nano-os/actions/runs/52250713887/artifacts/18032170987). Not per-call percentile or physical hardware latency.

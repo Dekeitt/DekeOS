@@ -1,0 +1,30 @@
+{
+  "run": 52250713887,
+  "commit": "22151b3e4bc88b4915d0d7d0594b23df695db4b4",
+  "artifact": 18032170987,
+  "source": "job 161581098789 console, rounded to 3 decimals; raw observations in syscall-campaign.json artifact",
+  "boots": 5,
+  "calls_per_batch": 1000,
+  "measured_batches_per_operation": 50,
+  "measured_calls_per_operation": 50000,
+  "unit": "ns/call (batch average)",
+  "metrics": {
+    "info-version": {
+      "median": 2192.16,
+      "p95": 4525.472
+    },
+    "write-zero": {
+      "median": 2223.984,
+      "p95": 4530.896
+    },
+    "unknown-id": {
+      "median": 2194.312,
+      "p95": 2741.632
+    }
+  },
+  "matrix_median_paired_ratios": {
+    "bare/bare-mmu": 0.999371,
+    "nano/bare-mmu": 0.99951
+  },
+  "limitations": "TCG, includes call wrapper, loop and validation; batch-mean percentiles, not individual latency; no physical hardware or isolated syscall overhead claim"
+}
