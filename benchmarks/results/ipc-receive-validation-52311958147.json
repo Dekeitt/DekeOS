@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "run_id": 52311958147,
+  "artifact_id": 18057840897,
+  "head_sha": "e2d05b140b59691894afb09c9f52ecd4febc2eef",
+  "architecture": "aarch64",
+  "workload": "ipc-rtt-per-message-v1",
+  "experiment": "receive-validation",
+  "rounds": 8,
+  "samples_per_variant_per_size": 320,
+  "reference": "control",
+  "paired_median_time_ratio": {
+    "8B": 0.95162,
+    "64B": 0.953518
+  },
+  "paired_p95_ratio": {
+    "8B": 0.961136,
+    "64B": 0.987142
+  },
+  "ipc_ab": {
+    "8B": {
+      "control": {
+        "median": 96.312,
+        "p95": 181.008
+      },
+      "candidate": {
+        "median": 91.592,
+        "p95": 106.016
+      }
+    },
+    "64B": {
+      "control": {
+        "median": 98.064,
+        "p95": 183.744
+      },
+      "candidate": {
+        "median": 92.992,
+        "p95": 124.304
+      }
+    }
+  },
+  "tick_crossed_count": 0,
+  "limitations": "Third campaign; paired median gain reproduced; aggregate p95 varied across campaigns. No hard tail guarantee."
+}

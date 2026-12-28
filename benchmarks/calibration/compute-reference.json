@@ -1,0 +1,58 @@
+{
+  "schema": 1,
+  "system": "NanoOS-compute-trends-v1",
+  "source_history_run": 52317035146,
+  "source_history_artifact": 18059746358,
+  "commits": [
+    {
+      "sha": "01f39cb8f2e1355d71eaf493d25c56dff207b9b2",
+      "run_id": 52300656688,
+      "role": "train"
+    },
+    {
+      "sha": "c9ecf9ba8e1c6900fb5581fa5a4d270812f9c83b",
+      "run_id": 52301348981,
+      "role": "train"
+    },
+    {
+      "sha": "ff138e15ae6542f5f7bb8e9332df43a3f47d65e8",
+      "run_id": 52301944382,
+      "role": "train"
+    },
+    {
+      "sha": "5948f5de9890f5301e8481c9af557367d2699810",
+      "run_id": 52302680316,
+      "role": "train"
+    },
+    {
+      "sha": "be1611cf17c399deaf4e1892fce5521052de73fa",
+      "run_id": 52309652690,
+      "role": "train"
+    },
+    {
+      "sha": "4c94ea13d082c3d3a07e10fb3258fe64b01dfd83",
+      "run_id": 52310057942,
+      "role": "train"
+    },
+    {
+      "sha": "fa7d68d95a353df3666b78f909cf0dceaee89382",
+      "run_id": 52310920380,
+      "role": "train"
+    },
+    {
+      "sha": "e2d05b140b59691894afb09c9f52ecd4febc2eef",
+      "run_id": 52311958054,
+      "role": "train"
+    },
+    {
+      "sha": "ee88628b4a887d8cd200b22a41a8b606121d0478",
+      "run_id": 52312680758,
+      "role": "holdout"
+    },
+    {
+      "sha": "b47f74d0b70569e35500a9358c8cfbb94b6e3ab6",
+      "run_id": 52312988938,
+      "role": "holdout"
+    }
+  ]
+}

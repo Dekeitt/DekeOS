@@ -1,0 +1,75 @@
+name: NanoBench physical ARM64 (KVM)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  hardware:
+    # Never run untrusted PR code on a persistent physical runner.
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Linux, ARM64, nanobench-kvm]
+    timeout-minutes: 30
+    concurrency:
+      group: nanobench-physical-arm64
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Require dedicated ARM64/KVM environment (no installation or fallback)
+        env:
+          NANOBENCH_HARDWARE_ID: ${{ vars.NANOBENCH_HARDWARE_ID }}
+        run: |
+          PYTHONPATH=benchmarks python3 -c 'from hardware_arm64 import host_identity; import json; print(json.dumps(host_identity(),indent=2))'
+          python3 -m unittest discover -s benchmarks
+      - name: Build unmodified kernel and isolated benchmark copies
+        shell: bash
+        run: |
+          zig build
+          zig build ipc-image
+          zig cc -target aarch64-freestanding-none -O2 -ffreestanding -fno-stack-protector -nostdlib -Wl,-T,benchmarks/baremetal/link.ld benchmarks/baremetal/start.S benchmarks/baremetal/main.c benchmarks/baremetal/work.S -o "$RUNNER_TEMP/nb-bare.elf"
+          zig cc -target aarch64-freestanding-none -O2 -DNB_MMU -ffreestanding -fno-stack-protector -nostdlib -Wl,-T,benchmarks/baremetal/link_mmu.ld benchmarks/baremetal/start_mmu.S benchmarks/baremetal/main.c benchmarks/baremetal/work.S -o "$RUNNER_TEMP/nb-bare-mmu.elf"
+          compute=$(mktemp -d "$RUNNER_TEMP/nb-compute.XXXXXX")
+          kernel=$(mktemp -d "$RUNNER_TEMP/nb-kernel.XXXXXX")
+          git archive HEAD | tar -x -C "$compute"
+          git archive HEAD | tar -x -C "$kernel"
+          python3 - "$compute" <<'PY'
+          from pathlib import Path
+          import sys
+          p=Path(sys.argv[1])/"src/arch/aarch64/boot.S"
+          s=p.read_text()
+          anchor="    msr cpacr_el1, x1"
+          assert s.count(anchor)==1
+          p.write_text(s.replace(anchor,anchor+"\n    mrs x1, cntkctl_el1\n    orr x1, x1, #1\n    msr cntkctl_el1, x1"))
+          PY
+          python3 benchmarks/instrument_kernel.py "$kernel"
+          (cd "$compute" && zig build shell-image -Dcompute-benchmark=true)
+          (cd "$kernel" && zig build probe-image && zig build ipc-image)
+          echo "NB_COMPUTE=$compute" >> "$GITHUB_ENV"
+          echo "NB_KERNEL=$kernel" >> "$GITHUB_ENV"
+      - name: 12 balanced physical-CPU compute rounds
+        env:
+          NANOBENCH_HARDWARE_ID: ${{ vars.NANOBENCH_HARDWARE_ID }}
+        shell: bash
+        run: |
+          python3 benchmarks/hardware_arm64.py --bare "$RUNNER_TEMP/nb-bare.elf" --bare-mmu "$RUNNER_TEMP/nb-bare-mmu.elf" --nano "$NB_COMPUTE/zig-out/bin/nano-shell.elf" --output "$RUNNER_TEMP/nb-kvm-compute.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Physical-CPU scheduler, IPC, footprint and idle
+        env:
+          NANOBENCH_HARDWARE_ID: ${{ vars.NANOBENCH_HARDWARE_ID }}
+        shell: bash
+        run: |
+          python3 benchmarks/kernel_campaign.py --kvm --probe "$NB_KERNEL/zig-out/bin/nano-probe.elf" --ipc-bench "$NB_KERNEL/zig-out/bin/nano-ipc.elf" --normal zig-out/bin/nano.elf --ipc zig-out/bin/nano-ipc.elf --logs "$RUNNER_TEMP/nb-kvm-logs" --output "$RUNNER_TEMP/nb-kvm-kernel.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Check frozen hardware policies
+        run: |
+          python3 benchmarks/regression_policy.py check --report "$RUNNER_TEMP/nb-kvm-compute.json"
+          python3 benchmarks/regression_policy.py check --report "$RUNNER_TEMP/nb-kvm-kernel.json"
+      - name: Preserve KVM results separately from TCG
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: nanobench-arm64-kvm-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/nb-kvm-compute.json
+            ${{ runner.temp }}/nb-kvm-kernel.json
+            ${{ runner.temp }}/nb-kvm-logs/
+          retention-days: 90

@@ -1,0 +1,36 @@
+name: NanoBench historical dashboard
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["NanoBench ARM64 compute", "NanoBench kernel latency and footprint", "NanoBench RTOS latency", "NanoBench IA32 and KolibriOS"]
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  history:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Validate archive and dashboard
+        run: |
+          python3 -m unittest discover -s benchmarks -p test_history.py
+          python3 benchmarks/history.py --output "$RUNNER_TEMP/nanobench-history"
+      - name: Fetch recent successful reports (read only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 benchmarks/history.py --live --limit 10 --output "$RUNNER_TEMP/nanobench-history" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Preserve dashboard and machine-readable index
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: nanobench-history
+          path: ${{ runner.temp }}/nanobench-history/
+          retention-days: 90

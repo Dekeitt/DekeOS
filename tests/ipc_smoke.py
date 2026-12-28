@@ -29,29 +29,7 @@ def smoke(image, memory):
                 transcript.extend(data)
                 if b"BOOT ERROR" in transcript or b"FATAL EXCEPTION" in transcript:
                     raise RuntimeError("kernel error")
-        starts = re.findall(rb"IPC: session mode=(\d+) frames=(\d+) free=(\d+) mailbox=(\d+) context=(\d+)", transcript)
-        ends = re.findall(rb"IPC: restored=(\d+) switches=(\d+) blocked=(\d+) preemptions=(\d+) revoked=(\d+)", transcript)
-        reaps = re.findall(rb"IPC: reap id=(\d+) frames=(\d+) closed=(\d+) dropped=(\d+) free=(\d+) (?:exit=(\d+)|esr=(0x[0-9a-f]+) far=(0x[0-9a-f]+))", transcript)
-        assert len(starts) == len(ends) == 2 and len(reaps) == 4, (starts, ends, reaps)
-        for i, (start, end) in enumerate(zip(starts, ends)):
-            mode, total, free, boxes, context = map(int, start)
-            restored, switches, blocked, preemptions, revoked = map(int, end)
-            assert mode == i and total + free == restored and boxes > 0 and context > 0
-            assert switches >= 5 and blocked >= 1 and preemptions >= 2 and revoked == 1
-            b, a = reaps[2*i:2*i+2]
-            assert int(b[0]) == 2 and int(a[0]) == 1, (a, b)
-            assert int(b[1])+int(a[1])+1 == total
-            assert int(b[2]) == int(a[2]) == 1 and int(b[3]) == int(a[3]) == 0
-            assert int(a[4]) == restored and int(b[4]) == free + int(b[1])+1
-            assert a[5] == b"21"
-            if i == 0:
-                assert b[5] == b"22"
-            else:
-                assert b[7] == b"0x00000000c01fc000"
-                assert int(b[6],16) & 0x3f == 15
-        assert ends[0][0] == ends[1][0]
-        assert transcript.count(b"IPC user A: OK") == 2
-        assert b"IPC user B: OK" in transcript and b"IPC user B: RO fault expected" in transcript
+        validate(transcript)
         print(f"IPC OK: {memory} MiB, dos sesiones, 4 procesos, 2 revocaciones, sin fugas")
     finally:
         process.terminate()
@@ -61,6 +39,32 @@ def smoke(image, memory):
             process.kill()
             process.wait()
         print(transcript.decode("ascii", errors="replace"))
+
+
+def validate(transcript):
+    starts = re.findall(rb"IPC: session mode=(\d+) frames=(\d+) free=(\d+) mailbox=(\d+) context=(\d+)", transcript)
+    ends = re.findall(rb"IPC: restored=(\d+) switches=(\d+) blocked=(\d+) preemptions=(\d+) revoked=(\d+)", transcript)
+    reaps = re.findall(rb"IPC: reap id=(\d+) frames=(\d+) closed=(\d+) dropped=(\d+) free=(\d+) (?:exit=(\d+)|esr=(0x[0-9a-f]+) far=(0x[0-9a-f]+))", transcript)
+    assert len(starts) == len(ends) == 2 and len(reaps) == 4, (starts, ends, reaps)
+    for i, (start, end) in enumerate(zip(starts, ends)):
+        mode, total, free, boxes, context = map(int, start)
+        restored, switches, blocked, preemptions, revoked = map(int, end)
+        assert mode == i and total + free == restored and boxes > 0 and context > 0
+        assert switches >= 5 and blocked >= 1 and preemptions >= 2 and revoked == 1
+        b, a = reaps[2*i:2*i+2]
+        assert int(b[0]) == 2 and int(a[0]) == 1, (a, b)
+        assert int(b[1])+int(a[1])+1 == total
+        assert int(b[2]) == int(a[2]) == 1 and int(b[3]) == int(a[3]) == 0
+        assert int(a[4]) == restored and int(b[4]) == free + int(b[1])+1
+        assert a[5] == b"21"
+        if i == 0:
+            assert b[5] == b"22"
+        else:
+            assert b[7] == b"0x00000000c01fc000"
+            assert int(b[6],16) & 0x3f == 15
+    assert ends[0][0] == ends[1][0]
+    assert transcript.count(b"IPC user A: OK") == 2
+    assert b"IPC user B: OK" in transcript and b"IPC user B: RO fault expected" in transcript
 
 
 if __name__ == "__main__":

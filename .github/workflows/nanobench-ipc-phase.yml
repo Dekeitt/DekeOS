@@ -1,0 +1,66 @@
+name: NanoBench IPC timer phase
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, feat/nanobench]
+    paths:
+      - 'benchmarks/ipc_phase.py'
+      - 'benchmarks/ipc_diagnostic.py'
+      - 'benchmarks/test_ipc_phase.py'
+      - 'benchmarks/instrument_kernel.py'
+      - 'src/ipc/**'
+      - 'src/syscall/**'
+      - '.github/workflows/nanobench-ipc-phase.yml'
+  pull_request:
+    paths:
+      - 'benchmarks/ipc_phase.py'
+      - 'benchmarks/ipc_diagnostic.py'
+      - 'benchmarks/test_ipc_phase.py'
+      - 'benchmarks/instrument_kernel.py'
+      - 'src/ipc/**'
+      - 'src/syscall/**'
+      - '.github/workflows/nanobench-ipc-phase.yml'
+permissions:
+  contents: read
+jobs:
+  experiment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Install pinned Zig and QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-arm
+          curl --fail --silent --show-error --location --retry 3 https://ziglang.org/download/0.15.2/zig-x86_64-linux-0.15.2.tar.xz -o /tmp/zig.tar.xz
+          echo "02aa270f183da276e5b5920b1dac44a63f1a49e55050ebde3aecc9eb82f93239  /tmp/zig.tar.xz" | sha256sum -c -
+          tar -xf /tmp/zig.tar.xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/zig-x86_64-linux-0.15.2" >> "$GITHUB_PATH"
+      - name: Host protocol tests
+        run: python3 -m unittest discover -s benchmarks
+      - name: Build control and candidate from identical source
+        run: |
+          for name in control candidate; do
+            mkdir "$RUNNER_TEMP/$name"
+            git archive HEAD | tar -x -C "$RUNNER_TEMP/$name"
+            flag=()
+            if [ "$name" = candidate ]; then flag=(--candidate); fi
+            python3 benchmarks/ipc_phase.py prepare "$RUNNER_TEMP/$name" "${flag[@]}"
+            (cd "$RUNNER_TEMP/$name" && zig test src/ipc/mailbox.zig)
+            (cd "$RUNNER_TEMP/$name" && zig build ipc-image)
+          done
+      - name: Eight paired independent timer-phase boots
+        run: |
+          python3 benchmarks/ipc_phase.py campaign --control "$RUNNER_TEMP/control/zig-out/bin/nano-ipc.elf" --candidate "$RUNNER_TEMP/candidate/zig-out/bin/nano-ipc.elf" --output "$RUNNER_TEMP/ipc-phase.json" --logs "$RUNNER_TEMP/ipc-phase-logs" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Preserve reports and validated boot logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: nanobench-ipc-phase
+          path: |
+            ${{ runner.temp }}/ipc-phase.json
+            ${{ runner.temp }}/ipc-phase-logs/
+          retention-days: 90

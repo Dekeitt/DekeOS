@@ -9,6 +9,7 @@ pub fn build(b: *std.Build) void {
     });
     const optimize = b.option(std.builtin.OptimizeMode, "optimize", "Modo de compilación (por defecto ReleaseSmall)") orelse .ReleaseSmall;
 
+    const compute_benchmark = b.option(bool, "compute-benchmark", "Experimental EL0 compute demo") orelse false;
     const gpu_optimized = b.option(bool, "gpu-optimized", "Daño gráfico preciso en escritorio persistente") orelse true;
     const gpu_benchmark = b.option(bool, "gpu-benchmark", "Instrumentar raster y transferencias GPU") orelse false;
     const gpu_irq = b.option(bool, "gpu-irq", "Espera GPU por IRQ con plazo en escritorio persistente") orelse true;
@@ -46,7 +47,9 @@ pub fn build(b: *std.Build) void {
         .{ .name = "shell", .source = "apps/shell/main.zig", .symbol = "nano_shell_image" },
         .{ .name = "demo", .source = "apps/demo/main.zig", .symbol = "nano_demo_image" },
     }) |program| {
-        const image = makeProgram(b, target, program.name, program.source, "apps/shell/linker.ld");
+        const bench_demo = compute_benchmark and std.mem.eql(u8, program.name, "demo");
+        const image = makeProgram(b, target, program.name, if (bench_demo) "benchmarks/nano_el0/main.zig" else program.source, "apps/shell/linker.ld");
+        if (bench_demo) image.root_module.addAssemblyFile(b.path("benchmarks/baremetal/work.S"));
         const embed_program = b.addSystemCommand(&.{ "python3", "tests/embed_elf.py" });
         embed_program.addArtifactArg(image);
         const assembly = embed_program.addOutputFileArg("image.S");

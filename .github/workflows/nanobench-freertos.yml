@@ -1,0 +1,84 @@
+name: NanoBench FreeRTOS experimental
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, feat/nanobench]
+    paths:
+      - 'benchmarks/freertos/**'
+      - 'benchmarks/baremetal/**'
+      - 'benchmarks/compute_matrix.py'
+      - '.github/workflows/nanobench-freertos.yml'
+  pull_request:
+    paths:
+      - 'benchmarks/freertos/**'
+      - 'benchmarks/baremetal/**'
+      - 'benchmarks/compute_matrix.py'
+      - '.github/workflows/nanobench-freertos.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Install tools
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-arm gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+          curl --fail --silent --show-error --location --retry 3 https://ziglang.org/download/0.15.2/zig-x86_64-linux-0.15.2.tar.xz -o /tmp/zig.tar.xz
+          echo "02aa270f183da276e5b5920b1dac44a63f1a49e55050ebde3aecc9eb82f93239  /tmp/zig.tar.xz" | sha256sum -c -
+          tar -xf /tmp/zig.tar.xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/zig-x86_64-linux-0.15.2" >> "$GITHUB_PATH"
+      - name: Fetch pinned FreeRTOS kernel
+        shell: bash
+        run: |
+          git init "$RUNNER_TEMP/freertos"
+          git -C "$RUNNER_TEMP/freertos" fetch --depth 1 https://github.com/FreeRTOS/FreeRTOS-Kernel.git dbf70559b27d39c1fdb68dfb9a32140b6a6777a0
+          git -C "$RUNNER_TEMP/freertos" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/freertos" rev-parse HEAD)" = dbf70559b27d39c1fdb68dfb9a32140b6a6777a0
+          git -C "$RUNNER_TEMP/freertos" rev-parse HEAD > "$RUNNER_TEMP/freertos-revision.txt"
+          aarch64-linux-gnu-gcc --version > "$RUNNER_TEMP/freertos-toolchain.txt"
+      - name: Build and verify static tasks and timer
+        shell: bash
+        run: |
+          k="$RUNNER_TEMP/freertos"
+          port="$k/portable/GCC/ARM_AARCH64"
+          aarch64-linux-gnu-gcc -O2 -DGUEST -ffreestanding -fno-builtin -fno-stack-protector -mgeneral-regs-only -fno-pie -ffunction-sections -fdata-sections -nostdlib -static -no-pie -Ibenchmarks/freertos -I"$k/include" -I"$port" \
+            -Wl,--gc-sections,-T,benchmarks/freertos/link.ld \
+            benchmarks/freertos/start.S benchmarks/freertos/main.c benchmarks/baremetal/work.S \
+            "$k/tasks.c" "$k/list.c" "$port/port.c" "$port/portASM.S" \
+            -lgcc -o "$RUNNER_TEMP/freertos.elf"
+          python3 benchmarks/baremetal/run.py "$RUNNER_TEMP/freertos.elf" freertos | tee "$RUNNER_TEMP/freertos.json"
+      - name: Build NanoOS and bare metal references
+        shell: bash
+        run: |
+          zig cc -target aarch64-freestanding-none -O2 -ffreestanding -fno-stack-protector -nostdlib -Wl,-T,benchmarks/baremetal/link.ld benchmarks/baremetal/start.S benchmarks/baremetal/main.c benchmarks/baremetal/work.S -o "$RUNNER_TEMP/baremetal.elf"
+          mkdir "$RUNNER_TEMP/nano-compute-src"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/nano-compute-src"
+          cd "$RUNNER_TEMP/nano-compute-src"
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("src/arch/aarch64/boot.S")
+          s=p.read_text()
+          anchor="    msr cpacr_el1, x1"
+          assert s.count(anchor)==1
+          p.write_text(s.replace(anchor,anchor+"\n    mrs x1, cntkctl_el1\n    orr x1, x1, #1\n    msr cntkctl_el1, x1"))
+          PY
+          zig build shell-image -Dcompute-benchmark=true
+      - name: Balanced same-runner compute campaign
+        shell: bash
+        run: |
+          python3 benchmarks/compute_matrix.py --profile "bare=$RUNNER_TEMP/baremetal.elf" --profile "freertos=$RUNNER_TEMP/freertos.elf" --profile "nano=$RUNNER_TEMP/nano-compute-src/zig-out/bin/nano-shell.elf" --output "$RUNNER_TEMP/freertos-matrix.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Preserve reports and provenance
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: nanobench-freertos
+          path: |
+            ${{ runner.temp }}/freertos.json
+            ${{ runner.temp }}/freertos-matrix.json
+            ${{ runner.temp }}/freertos-revision.txt
+            ${{ runner.temp }}/freertos-toolchain.txt
+          retention-days: 90

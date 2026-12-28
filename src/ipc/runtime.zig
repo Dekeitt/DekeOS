@@ -91,12 +91,14 @@ fn receive(id: usize, frame: *const Frame) ?i64 {
     if (flags > 1 or cap == 0) return -22;
     if (cap > mailbox.max_message) return -90;
     const bytes = boxes.peek(id, cap) catch |err| return code(err);
-    slots[id].p.window.validateToUser(address, @intCast(cap)) catch return -14;
+    // copyToUser validates the entire requested capacity before copying.
+    // Empty queues must still validate before returning EAGAIN or blocking.
     if (bytes) |msg| {
         slots[id].p.window.copyToUser(address, msg, @intCast(cap)) catch return -14;
         boxes.consume(id);
         return @intCast(msg.len);
     }
+    slots[id].p.window.validateToUser(address, @intCast(cap)) catch return -14;
     if (flags == 0) return -11;
     if (slots[1 - id].state == .blocked) return -35; // impedir interbloqueo de dos extremos
     return null;

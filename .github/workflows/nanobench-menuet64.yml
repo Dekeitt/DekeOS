@@ -1,0 +1,56 @@
+name: NanoBench Menuet64 app and parser
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, feat/nanobench]
+    paths:
+      - 'benchmarks/menuet64/**'
+      - 'benchmarks/x86/work64.S'
+      - '.github/workflows/nanobench-menuet64.yml'
+  pull_request:
+    paths:
+      - 'benchmarks/menuet64/**'
+      - 'benchmarks/x86/work64.S'
+      - '.github/workflows/nanobench-menuet64.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Validate report parser and build original benchmark app
+        run: |
+          python3 -m unittest discover -s benchmarks/menuet64
+          as --64 benchmarks/menuet64/app.S -o "$RUNNER_TEMP/menuet-app.o"
+          as --64 benchmarks/x86/work64.S -o "$RUNNER_TEMP/menuet-work.o"
+          ld -m elf_x86_64 -T benchmarks/menuet64/app.ld "$RUNNER_TEMP/menuet-app.o" "$RUNNER_TEMP/menuet-work.o" -o "$RUNNER_TEMP/menuet-app.elf"
+          objcopy -O binary "$RUNNER_TEMP/menuet-app.elf" "$RUNNER_TEMP/NANOBEN"
+          sha256sum "$RUNNER_TEMP/NANOBEN" > "$RUNNER_TEMP/menuet-app.sha256"
+      - name: Verify the local QEMU floppy profile (blank image, no MenuetOS)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86
+          PYTHONPATH=benchmarks/menuet64 python3 - <<'PY'
+          from private_campaign import command
+          import pathlib, subprocess, tempfile
+          with tempfile.TemporaryDirectory() as root:
+              p=pathlib.Path(root)/"private.img"
+              with p.open("wb") as f: f.truncate(1474560)
+              cmd=command("wall")
+              cmd[cmd.index("-monitor")+1]="stdio"
+              cmd += ["-S","-display","none"]
+              subprocess.run(cmd,cwd=root,input=b"quit\n",check=True,timeout=20)
+          PY
+      - name: Publish only original benchmark binary (no operating system)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: nanobench-menuet64-app
+          path: |
+            ${{ runner.temp }}/NANOBEN
+            ${{ runner.temp }}/menuet-app.sha256
+          retention-days: 90

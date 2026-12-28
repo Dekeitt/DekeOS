@@ -1,0 +1,29 @@
+import unittest
+from collections import Counter
+from compute_matrix import orders, summarize, SYSTEMS, EXPECTED
+
+class ComputeMatrixTest(unittest.TestCase):
+    def test_balance(self):
+        modes = ["bare", "bare-mmu", "nano"]
+        sequence = orders(modes, 2)
+        self.assertEqual(len(sequence), 12)
+        for position in range(3):
+            self.assertEqual(Counter(x[position] for x in sequence), dict.fromkeys(modes, 4))
+        for bad in (["bare"], ["bare", "bare"], modes + ["zephyr"]):
+            with self.assertRaises(ValueError):
+                orders(bad, 2)
+
+    def test_ratios_and_validation(self):
+        modes = ["bare-mmu", "nano"]
+        reports = {m: dict(system=SYSTEMS[m], iterations=100000, checksum=EXPECTED,
+                           frequency=62500000, samples_ticks=[100+25*i]*10) for i,m in enumerate(modes)}
+        round = dict(order=modes, reports=reports)
+        summary = summarize([round], modes)
+        self.assertEqual(summary["ratios"]["nano"]["median"], 1.25)
+        reports["nano"]["frequency"] = 1
+        with self.assertRaises(ValueError):
+            summarize([round], modes)
+        reports["nano"]["frequency"] = 62500000
+        reports["nano"]["checksum"] = 0
+        with self.assertRaises(ValueError):
+            summarize([round], modes)

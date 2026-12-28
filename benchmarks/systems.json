@@ -1,0 +1,71 @@
+{
+  "schema": 1,
+  "systems": [
+    {
+      "name": "NanoOS",
+      "architecture": "aarch64",
+      "status": "implemented",
+      "source": "https://github.com/Dekeitt/nano-os"
+    },
+    {
+      "name": "Bare metal ARM64",
+      "architecture": "aarch64",
+      "status": "verified",
+      "notes": "Original and MMU-enabled references validated; balanced matrix run 52250030653"
+    },
+    {
+      "name": "FreeRTOS",
+      "architecture": "aarch64",
+      "status": "verified",
+      "notes": "V11.1.0 dbf70559b27d39c1fdb68dfb9a32140b6a6777a0; ARM_AARCH64 GUEST port, independent GICv2 timer and static tasks; balanced matrix run 52253397825 passed; RTOS latency idle + CPU load and all 36 guest serial logs verified in run 52312988710.",
+      "source": "https://github.com/FreeRTOS/FreeRTOS-Kernel"
+    },
+    {
+      "name": "Zephyr",
+      "architecture": "aarch64",
+      "status": "verified",
+      "notes": "v4.1.0; native GICv3/128 MiB; build, boot and 12-round same-runner compute matrix passed in 52253802258; RTOS latency idle + CPU load and all 36 guest serial logs verified in run 52312988710.",
+      "source": "https://github.com/zephyrproject-rtos/zephyr"
+    },
+    {
+      "name": "ThreadX",
+      "architecture": "aarch64",
+      "status": "verified",
+      "notes": "6.4.2 commit 06dabb0ad0403f59889ce85eeb3d48dbd9d3759b; EL1 static threads and timer proof; 12-round matrix passed 52300292505; RTOS latency idle + CPU load and all 36 guest serial logs verified in run 52312988710.",
+      "source": "https://github.com/eclipse-threadx/threadx"
+    },
+    {
+      "name": "BareMetal OS",
+      "architecture": "x86_64",
+      "status": "verified",
+      "notes": "Pinned Pure64 68b5ebd2acbec38a8342f15a22df58fee66402a1 and kernel 37a84f5ad8ef5da1834b9bf32fd11ac5c266fc05; 6 paired rounds per clock model vs shared x86_64 reference, CI 52301349310",
+      "source": "https://github.com/ReturnInfinity/BareMetal"
+    },
+    {
+      "name": "KolibriOS",
+      "architecture": "x86",
+      "status": "verified",
+      "notes": "Official pinned nightly 0.7.7.0-9286-g3bab28f5, SHA256 verified; native CPL3 IA-32 compute vs bare, CI 52309652780",
+      "source": "https://github.com/KolibriOS/kolibrios"
+    },
+    {
+      "name": "MenuetOS",
+      "architecture": "x86_64",
+      "status": "experimental",
+      "notes": "Native Menuet64 app and data collector build/tests passed CI 52310058062; private licensed guest boot remains unverified, no OS download/distribution.",
+      "source": "https://www.menuetos.net/download.htm"
+    },
+    {
+      "name": "Bare metal x86",
+      "architecture": "x86_64",
+      "status": "verified",
+      "notes": "x86_64 Multiboot reference verified in 52300656778; separate wall/icount models; same shared payload now also used in BareMetal OS adapter"
+    },
+    {
+      "name": "Bare metal IA-32",
+      "architecture": "x86",
+      "status": "verified",
+      "notes": "Multiboot IA-32 LCG shared with Kolibri; two clock models, CI 52309652780"
+    }
+  ]
+}

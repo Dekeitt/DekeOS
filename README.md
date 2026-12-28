@@ -206,6 +206,7 @@ docs/                         Diseño, decisiones, hitos y bitácora
 - [ADR 0025: saneado u64 y comprobación por bitmap](docs/adr/0025-boot-speed.md).
 - [Hito 26: auditoría de rutas calientes](docs/26-hot-paths.md).
 - [ADR 0026: primitivas de memoria y consola por eventos](docs/adr/0026-hot-paths.md).
+- [NanoBench: suite de rendimiento y regresiones](benchmarks/README.md) y [ADR 0027](docs/adr/0027-nanobench.md).
 - [Decisión ADR-023: plazo GPU y backend IRQ](docs/adr/0023-gpu-wait.md).
 - [Hoja de ruta](docs/roadmap.md).
 - [Decisión ADR-001: AArch64, Zig y QEMU](docs/adr/0001-aarch64-zig-qemu.md).

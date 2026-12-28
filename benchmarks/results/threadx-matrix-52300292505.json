@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "run_id": 52300292505,
+  "artifact_id": 18052426875,
+  "head_sha": "0bb227b829fe17e15c578e8177b0cb224912172c",
+  "version": "ThreadX 6.4.2",
+  "revision": "06dabb0ad0403f59889ce85eeb3d48dbd9d3759b",
+  "rounds": 12,
+  "samples_per_system": 120,
+  "paired_median_time_ratio": {
+    "threadx": 1.00258,
+    "nano": 1.001949
+  },
+  "reference": "bare",
+  "rtos_proof": {
+    "timer_ticks": 2,
+    "peer_runs": 2,
+    "current_el": 4,
+    "sctlr": 12912696
+  },
+  "limitations": "Rounded console ratios; full matrix in artifact; TCG."
+}

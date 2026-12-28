@@ -543,3 +543,20 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
   quedado oculto. #152 midió bien, pero no podía fallar por esa prueba;
   corregido con `shell: bash`.
 - H25 pierde prioridad: allocateRun/freeRun no aparecen en los perfiles.
+
+
+## NanoBench — integración en main
+
+- La rama partía de H19. Se fusiona con H20–H26; único conflicto, en
+  `ci.yml`. Los parches de instrumentación aplican sobre el kernel actual.
+- Local sobre el árbol combinado: 126/126 pasos y 88/88 pruebas Zig en
+  Small y Debug; pruebas de protocolo Python; campañas de kernel, IPC
+  (validación, envío directo, fase, retorno rápido) y cómputo/syscall; informe
+  de CI con referencia, que falla ante una regresión sintética.
+- Perfil IPC válido desde 2 MiB. Se mantiene la decisión de no promover
+  envío directo ni retorno rápido: el segundo mejora cerca del tick y
+  empeora lejos (ratios medianos 0,81–0,91 y 1,13–1,22).
+- `timeout` de la CI principal 15→25 min: H26 ya tardaba 12.
+- El 404 de KolibriOS no era una retirada: el servidor había comprimido la
+  misma imagen a `.img.zst`. SHA-256 idéntico tras descomprimir; el
+  descargador prueba ambos nombres. [ADR 0027](adr/0027-nanobench.md).
