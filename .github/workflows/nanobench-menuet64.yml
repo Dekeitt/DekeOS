@@ -2,16 +2,18 @@ name: NanoBench Menuet64 app and parser
 on:
   workflow_dispatch:
   push:
-    branches: [main, feat/nanobench]
+    branches: [main]
     paths:
       - 'benchmarks/menuet64/**'
       - 'benchmarks/x86/work64.S'
       - '.github/workflows/nanobench-menuet64.yml'
+      - '.github/actions/setup-tools/**'
   pull_request:
     paths:
       - 'benchmarks/menuet64/**'
       - 'benchmarks/x86/work64.S'
       - '.github/workflows/nanobench-menuet64.yml'
+      - '.github/actions/setup-tools/**'
 permissions:
   contents: read
 jobs:
@@ -31,10 +33,12 @@ jobs:
           ld -m elf_x86_64 -T benchmarks/menuet64/app.ld "$RUNNER_TEMP/menuet-app.o" "$RUNNER_TEMP/menuet-work.o" -o "$RUNNER_TEMP/menuet-app.elf"
           objcopy -O binary "$RUNNER_TEMP/menuet-app.elf" "$RUNNER_TEMP/NANOBEN"
           sha256sum "$RUNNER_TEMP/NANOBEN" > "$RUNNER_TEMP/menuet-app.sha256"
+      - name: Preparar herramientas
+        uses: ./.github/actions/setup-tools
+        with:
+          packages: qemu-system-x86
       - name: Verify the local QEMU floppy profile (blank image, no MenuetOS)
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qemu-system-x86
           PYTHONPATH=benchmarks/menuet64 python3 - <<'PY'
           from private_campaign import command
           import pathlib, subprocess, tempfile

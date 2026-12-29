@@ -6,18 +6,21 @@ import os
 from pathlib import Path
 import statistics
 from compute_matrix import orders,summarize as matrix_summary
-from syscall_campaign import summarize as syscall_summary
+from syscall_campaign import BOOTS,summarize as syscall_summary
 from nanobench import compare,distribution
+
+# Six permutations x4 = 24 rounds: one noisy round is not the p95.
+REPEATS=4
 
 def make_report(matrix,syscalls,commit):
     modes=["bare-mmu","bare","nano"]
-    if (matrix["schema"],matrix["workload"],matrix["reference"],matrix["repeats"])!=(1,"arm64-lcg-100000-v1","bare-mmu",2):
+    if (matrix["schema"],matrix["workload"],matrix["reference"],matrix["repeats"])!=(1,"arm64-lcg-100000-v1","bare-mmu",REPEATS):
         raise ValueError("matrix identity mismatch")
-    if Counter(tuple(r["order"]) for r in matrix["rounds"])!=Counter(orders(modes,2)):
+    if Counter(tuple(r["order"]) for r in matrix["rounds"])!=Counter(orders(modes,REPEATS)):
         raise ValueError("unbalanced matrix")
     if (syscalls["schema"],syscalls["workload"],syscalls["commit"])!=(1,"nano-abi-v1-batches-1000",commit):
         raise ValueError("syscall report identity mismatch")
-    if matrix["host"]!=syscalls["host"] or len(syscalls["boots"])!=5:
+    if matrix["host"]!=syscalls["host"] or len(syscalls["boots"])!=BOOTS:
         raise ValueError("host or boot-count mismatch")
     m=matrix_summary(matrix["rounds"],modes)
     s=syscall_summary(syscalls["boots"])
@@ -37,6 +40,8 @@ def make_report(matrix,syscalls,commit):
             statistics.median(b["operations"][op]["samples_ticks"])*1e9/b["frequency"]/b["calls_per_batch"]
             for b in syscalls["boots"]],"ns/call")
     platform=json.dumps(matrix["host"],sort_keys=True)+"/virt-8.2 cortex-a53 TCG Zig 0.15.2/32MiB/ReleaseSmall"
+    # The tail depends on the sample count: never compare different campaign sizes.
+    platform+=f"/{len(matrix['rounds'])} rounds/{len(syscalls['boots'])} syscall boots"
     return dict(schema=1,system="NanoOS-compute-trends-v1",commit=commit,platform=platform,metrics=metrics,
                 detail="Median per independent boot or paired round; p95 across boot medians/paired ratios, not individual latency")
 
@@ -56,7 +61,7 @@ def main():
         if base["system"]!=report["system"] or base["schema"]!=report["schema"]:
             raise ValueError("baseline identity mismatch")
         if base["platform"]!=report["platform"]:
-            print("WARN: platform changed; compute timing trend skipped")
+            print("WARN: platform or campaign size changed; compute timing trend skipped")
             return
         findings=compare(base,report)
         for finding in findings: print(*finding)

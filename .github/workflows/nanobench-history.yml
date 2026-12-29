@@ -1,7 +1,7 @@
 name: NanoBench historical dashboard
 on:
+  # push cubre todas las ramas; pull_request repetiría cada commit de un PR.
   push:
-  pull_request:
   workflow_dispatch:
   workflow_run:
     workflows: ["NanoBench ARM64 compute", "NanoBench kernel latency and footprint", "NanoBench RTOS latency", "NanoBench IA32 and KolibriOS"]

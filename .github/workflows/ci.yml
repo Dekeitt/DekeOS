@@ -1,8 +1,8 @@
 name: Kernel AArch64
 
 on:
+  # push cubre todas las ramas; pull_request repetiría cada commit de un PR.
   push:
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -17,21 +17,13 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - name: Instalar emulador
-        shell: bash
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qemu-system-arm binutils-aarch64-linux-gnu
-          qemu-system-aarch64 --version
-      - name: Instalar Zig (versión y SHA-256 fijados)
-        shell: bash
-        run: |
-          curl --fail --silent --show-error --location --retry 3 \
-            https://ziglang.org/download/0.15.2/zig-x86_64-linux-0.15.2.tar.xz \
-            -o /tmp/zig.tar.xz
-          echo "02aa270f183da276e5b5920b1dac44a63f1a49e55050ebde3aecc9eb82f93239  /tmp/zig.tar.xz" | sha256sum -c -
-          tar -xf /tmp/zig.tar.xz -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/zig-x86_64-linux-0.15.2" >> "$GITHUB_PATH"
+      - name: Preparar herramientas
+        uses: ./.github/actions/setup-tools
+        with:
+          packages: qemu-system-arm binutils-aarch64-linux-gnu
+          zig: true
+      - name: Versión del emulador
+        run: qemu-system-aarch64 --version
       - name: Compilar
         shell: bash
         run: |
