@@ -1,0 +1,94 @@
+//! Calculadora de enteros de 64 bits. Un desbordamiento o dividir por cero es un error
+//! visible, nunca un resultado falso.
+const disk = @import("disk.zig");
+const draw = @import("draw.zig");
+const main = @import("main.zig");
+
+const keys = "789/456*123-C0=+";
+const cell = 28;
+const tall = 17;
+const top = 34;
+
+pub fn press(c: u8) void {
+    const s = disk.session;
+    if (c == 'C' or s.failed != 0) clear();
+    switch (c) {
+        '0'...'9' => {
+            if (s.fresh != 0) s.entry = 0;
+            s.fresh = 0;
+            const ten = @mulWithOverflow(s.entry, 10);
+            const sum = @addWithOverflow(ten[0], c - '0');
+            if (ten[1] | sum[1] != 0) return; // la cifra no cabe: se ignora
+            s.entry = sum[0];
+        },
+        '+', '-', '*', '/', '=', '\n' => {
+            // Dos operadores seguidos: vale el último.
+            if (s.fresh == 0 or c == '=' or c == '\n') apply();
+            s.operator = c;
+            s.fresh = 1;
+        },
+        else => {},
+    }
+    const o = main.origin(.calc);
+    main.damage(.{ .x0 = o.x, .y0 = o.y + 14, .x1 = o.x + 122, .y1 = o.y + top - 2 });
+    main.touched();
+}
+fn clear() void {
+    const s = disk.session;
+    s.total = 0;
+    s.entry = 0;
+    s.operator = 0;
+    s.fresh = 0;
+    s.failed = 0;
+}
+fn apply() void {
+    const s = disk.session;
+    const a = s.total;
+    const b = s.entry;
+    const r: struct { i64, u1 } = switch (s.operator) {
+        '+' => @addWithOverflow(a, b),
+        '-' => @subWithOverflow(a, b),
+        '*' => @mulWithOverflow(a, b),
+        '/' => if (b == 0 or (b == -1 and a == @import("std").math.minInt(i64))) .{ 0, 1 } else .{ @divTrunc(a, b), 0 },
+        else => .{ b, 0 },
+    };
+    s.total = r[0];
+    s.entry = r[0];
+    s.failed = r[1];
+}
+pub fn click(x: i32, y: i32) void {
+    const column = @divFloor(x - 6, cell);
+    const row = @divFloor(y - top, tall);
+    if (column < 0 or column > 3 or row < 0 or row > 3) return;
+    press(keys[@intCast(row * 4 + column)]);
+}
+
+pub fn paint(x: i32, y: i32) void {
+    const s = disk.session;
+    if (draw.visible(y + 20)) {
+        var digits: [20]u8 = undefined;
+        var at: usize = digits.len;
+        if (s.failed != 0) {
+            draw.text(x + 80, y + 20, "ERROR", 0xe8eef5, .panel);
+        } else {
+            var v = @abs(s.entry);
+            while (true) {
+                at -= 1;
+                digits[at] = '0' + @as(u8, @intCast(v % 10));
+                v /= 10;
+                if (v == 0) break;
+            }
+            if (s.entry < 0) {
+                at -= 1;
+                digits[at] = '-';
+            }
+            draw.text(x + 116 - @as(i32, @intCast((digits.len - at) * 6)), y + 20, digits[at..], 0xe8eef5, .panel);
+        }
+    }
+    for (keys, 0..) |c, i| {
+        const bx = x + 6 + @as(i32, @intCast(i % 4 * cell));
+        const by = y + top + @as(i32, @intCast(i / 4 * tall));
+        draw.fill(bx, by, bx + cell - 3, by + tall - 3, .dim);
+        draw.text(bx + 10, by + 4, (&c)[0..1], 0xe8eef5, .dim);
+    }
+}

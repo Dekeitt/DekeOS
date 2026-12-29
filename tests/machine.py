@@ -1,0 +1,148 @@
+"""Una máquina virtual con dekeOS, manejada por QMP."""
+import json
+from pathlib import Path
+import select
+import socket
+import struct
+import subprocess
+import tempfile
+import time
+import zlib
+
+ROOT = Path(__file__).resolve().parents[1]
+ROM = ROOT / "zig-out/bin/dekeos.rom"
+WIDTH, HEIGHT = 320, 240
+DISK_BYTES = (8 + 8 * 2 * 8) * 512
+KEYS = {" ": "spc", "\n": "ret", ".": "dot", ",": "comma", "-": "minus", "=": "equal", "/": "slash",
+        ";": "semicolon", "'": "apostrophe", "[": "bracket_left", "]": "bracket_right"}
+SHIFTED = {"+": "=", "*": "8", ":": ";", "?": "/", "!": "1", "(": "9", ")": "0", '"': "'", "_": "-"}
+
+
+def command(rom=ROM, memory="24K", disk=None, qmp=None, display="none", pointer="tablet", extra=()):
+    args = ["qemu-system-aarch64", "-machine", "virt-8.2,gic-version=2", "-cpu", "cortex-a53", "-m", memory,
+            "-nic", "none", "-global", "virtio-mmio.force-legacy=false", "-bios", str(rom),
+            "-device", "virtio-gpu-device", "-device", "virtio-keyboard-device",
+            "-device", f"virtio-{pointer}-device", "-monitor", "none", "-serial", "stdio", "-display", display]
+    if disk is not None:
+        args += ["-drive", f"if=none,id=d,format=raw,file={disk}", "-device", "virtio-blk-device,drive=d"]
+    if qmp is not None:
+        args += ["-qmp", f"unix:{qmp},server=on,wait=off"]
+    return args + list(extra)
+
+
+class Machine:
+    def __init__(self, disk=None, **options):
+        self.work = tempfile.TemporaryDirectory()
+        path = self.work.name + "/qmp"
+        self.process = subprocess.Popen(command(disk=disk, qmp=path, **options), stdin=subprocess.DEVNULL,
+                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.serial = b""
+        self.socket = socket.socket(socket.AF_UNIX)
+        for _ in range(500):
+            try:
+                self.socket.connect(path)
+                break
+            except OSError:
+                if self.process.poll() is not None:
+                    raise RuntimeError(self.process.stderr.read().decode())
+                time.sleep(0.01)
+        self.file = self.socket.makefile("rwb")
+        self.file.readline()
+        self.qmp("qmp_capabilities")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.stop()
+
+    def stop(self):
+        """Corte de corriente: sin avisar al invitado."""
+        self.process.kill()
+        self.process.wait()
+        self.process.stdout.close()
+        self.process.stderr.close()
+        self.file.close()
+        self.socket.close()
+        self.work.cleanup()
+
+    def qmp(self, name, **arguments):
+        self.file.write(json.dumps({"execute": name, "arguments": arguments}).encode() + b"\n")
+        self.file.flush()
+        while True:
+            reply = json.loads(self.file.readline())
+            if "error" in reply:
+                raise RuntimeError(reply["error"])
+            if "return" in reply:
+                return reply["return"]
+
+    def wait_serial(self, wanted, timeout=10):
+        deadline = time.monotonic() + timeout
+        while self.serial.count(wanted[:1]) < len(wanted):
+            if not select.select([self.process.stdout], [], [], max(0, deadline - time.monotonic()))[0]:
+                raise AssertionError(f"sin {wanted}: {self.serial}")
+            self.serial += self.process.stdout.read1(64)
+
+    def screen(self):
+        path = self.work.name + "/s.ppm"
+        self.qmp("screendump", filename=path)
+        data = Path(path).read_bytes()
+        header = b"P6\n%d %d\n255\n" % (WIDTH, HEIGHT)
+        assert data.startswith(header), data[:20]
+        return data[len(header):]
+
+    def settled(self, quiet=0.06):
+        """Pantalla cuando deja de cambiar."""
+        last = self.screen()
+        stable = time.monotonic()
+        while time.monotonic() - stable < quiet:
+            time.sleep(0.01)
+            now = self.screen()
+            if now != last:
+                last, stable = now, time.monotonic()
+        return last
+
+    def key(self, name, down=None):
+        for state in ([True, False] if down is None else [down]):
+            self.qmp("input-send-event", events=[{"type": "key", "data": {
+                "down": state, "key": {"type": "qcode", "data": name}}}])
+
+    def type(self, text):
+        for c in text:
+            upper = c in SHIFTED or c.isupper()
+            base = SHIFTED.get(c, c).lower()
+            if upper:
+                self.key("shift", True)
+            self.key(KEYS.get(base, base))
+            if upper:
+                self.key("shift", False)
+
+    def move(self, x, y):
+        scale = lambda v, size: -(-v * 32768 // size)
+        self.qmp("input-send-event", events=[
+            {"type": "abs", "data": {"axis": "x", "value": scale(x, WIDTH)}},
+            {"type": "abs", "data": {"axis": "y", "value": scale(y, HEIGHT)}}])
+
+    def button(self, down):
+        self.qmp("input-send-event", events=[{"type": "btn", "data": {"button": "left", "down": down}}])
+
+    def click(self, x, y):
+        self.move(x, y)
+        self.button(True)
+        self.button(False)
+
+
+def blank_disk(path):
+    Path(path).write_bytes(bytes(DISK_BYTES))
+    return path
+
+
+def png(pixels, scale=1):
+    rows = []
+    for y in range(HEIGHT):
+        row = pixels[y * WIDTH * 3:(y + 1) * WIDTH * 3]
+        wide = b"".join(row[i:i + 3] * scale for i in range(0, len(row), 3))
+        rows += [b"\0" + wide] * scale
+    chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", WIDTH * scale, HEIGHT * scale, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(b"".join(rows))) + chunk(b"IEND", b""))

@@ -1,0 +1,319 @@
+//! dekeOS: un bucle, tres ventanas y ningún proceso.
+const hw = @import("hw.zig");
+const draw = @import("draw.zig");
+const disk = @import("disk.zig");
+const notes = @import("notes.zig");
+const calc = @import("calc.zig");
+const list = @import("list.zig");
+
+const Input = extern struct { kind: u16, code: u16, value: i32 };
+const Events = struct {
+    dev: usize,
+    queue: hw.Queue(16),
+    buffer: [16]Input,
+    seen: u16,
+};
+var inputs: [2]Events = undefined;
+var input_count: usize = undefined;
+
+pub const App = enum(u8) { notes, calc, list };
+const sizes = [3]struct { w: i32, h: i32, title: []const u8 }{
+    .{ .w = 164, .h = 208, .title = "Notas" },
+    .{ .w = 122, .h = 104, .title = "Calculadora" },
+    .{ .w = 122, .h = 98, .title = "Archivo" },
+};
+const bar = 14;
+const default_windows = [3]disk.Point{ .{ .x = 10, .y = 23 }, .{ .x = 187, .y = 23 }, .{ .x = 187, .y = 133 } };
+
+var damaged: [4]draw.Rect = undefined;
+var damaged_count: usize = undefined;
+var mouse: [2]i32 = undefined;
+var mouse_sent: [2]i32 = undefined;
+var button: bool = undefined;
+var drag: ?disk.Point = undefined;
+var shift: bool = undefined;
+var dirty_text: bool = undefined;
+var dirty: bool = undefined;
+var state: enum(u8) { saved, pending, failed } = undefined;
+
+/// Zonas por repintar. Se juntan solo si se tocan: unir dos zonas lejanas obligaría a
+/// pintar todo lo que hay entre ellas.
+pub fn damage(r: draw.Rect) void {
+    for (damaged[0..damaged_count]) |*d| if (d.touches(r)) return d.join(r);
+    if (damaged_count == damaged.len) return damaged[0].join(r);
+    damaged[damaged_count] = r;
+    damaged_count += 1;
+}
+pub fn origin(app: App) struct { x: i32, y: i32 } {
+    const p = (&disk.session.windows)[@intFromEnum(app)];
+    return .{ .x = p.x, .y = p.y };
+}
+fn frame(i: usize) draw.Rect {
+    const p = (&disk.session.windows)[i];
+    return .{ .x0 = p.x, .y0 = p.y, .x1 = p.x + sizes[i].w, .y1 = p.y + sizes[i].h };
+}
+/// Ha cambiado algo de la sesión: se guardará en cuanto haya medio segundo de calma.
+pub fn touched() void {
+    dirty = true;
+    hw.arm(31_250_000);
+    show(.pending);
+}
+pub fn changed() void {
+    dirty_text = true;
+    touched();
+}
+fn show(s: @TypeOf(state)) void {
+    if (state == s) return;
+    state = s;
+    damage(.{ .x0 = 242, .y0 = 0, .x1 = draw.width, .y1 = bar });
+}
+fn save() bool {
+    hw.timer_fired = false;
+    if (!dirty) return true;
+    if (!disk.save(dirty_text)) {
+        show(.failed);
+        return false;
+    }
+    if (dirty_text) list.damageRow(disk.session.note);
+    dirty = false;
+    dirty_text = false;
+    show(.saved);
+    return true;
+}
+pub fn openNote(n: u8) void {
+    if (n == disk.session.note) return;
+    if (!save()) return; // no perder lo que hay sin guardar
+    list.damageRow(disk.session.note);
+    list.damageRow(n);
+    disk.session.note = n;
+    disk.session.cursor = 0;
+    disk.session.top = 0;
+    const ok = disk.load();
+    notes.reset();
+    damage(frame(0));
+    touched();
+    if (!ok) show(.failed);
+}
+
+fn focus(app: u8) void {
+    const o = &disk.session.order;
+    if (o[2] == app) return;
+    damage(frame(o[2]));
+    damage(frame(app));
+    if (o[0] == app) o[0] = o[1];
+    o[1] = o[2];
+    o[2] = app;
+    touched();
+}
+
+const plain = "\x00\x001234567890-=\x00\x00qwertyuiop[]\n\x00asdfghjkl;'`\x00\\zxcvbnm,./\x00*\x00 ";
+const shifted = "\x00\x00!@#$%^&*()_+\x00\x00QWERTYUIOP{}\n\x00ASDFGHJKL:\"~\x00|ZXCVBNM<>?\x00*\x00 ";
+
+fn key(code: u16, value: i32) void {
+    switch (code) {
+        0x110 => return press(value != 0),
+        42, 54 => {
+            shift = value != 0;
+            return;
+        },
+        else => {},
+    }
+    if (value == 0) return;
+    const top = (&disk.session.order)[2];
+    switch (code) {
+        15 => return focus((&disk.session.order)[0]),
+        60 => {
+            _ = save();
+            return;
+        },
+        else => {},
+    }
+    const c = if (code < plain.len) (if (shift) shifted else plain)[code] else 0;
+    switch (@as(App, @enumFromInt(top))) {
+        .notes => if (c != 0) notes.insert(c) else notes.key(code),
+        .calc => calc.press(if (c == 'c') 'C' else c),
+        .list => list.key(code),
+    }
+}
+fn press(down: bool) void {
+    button = down;
+    drag = null;
+    if (!down) return;
+    var i: usize = 3;
+    while (i > 0) {
+        i -= 1;
+        const app = (&disk.session.order)[i];
+        const f = frame(app);
+        if (!f.covers(.{ .x0 = mouse[0], .y0 = mouse[1], .x1 = mouse[0] + 1, .y1 = mouse[1] + 1 })) continue;
+        focus(app);
+        const x = mouse[0] - f.x0;
+        const y = mouse[1] - f.y0;
+        if (y < 13) {
+            drag = .{ .x = @intCast(x), .y = @intCast(y) };
+        } else switch (@as(App, @enumFromInt(app))) {
+            .notes => notes.click(x, y),
+            .calc => calc.click(x, y),
+            .list => list.click(y),
+        }
+        return;
+    }
+}
+fn place(i: usize, x: i32, y: i32) void {
+    disk.session.windows[i] = .{
+        .x = @intCast(@min(@max(x, 24 - sizes[i].w), draw.width - 24)),
+        .y = @intCast(@min(@max(y, bar), draw.height - 12)),
+    };
+}
+/// Fin de un grupo de eventos: aquí se juntan todos los movimientos pendientes.
+fn settle() void {
+    for (&mouse, [2]i32{ draw.width - 1, draw.height - 1 }) |*m, limit| m.* = @min(@max(m.*, 0), limit);
+    if (mouse[0] == mouse_sent[0] and mouse[1] == mouse_sent[1]) return;
+    mouse_sent = mouse;
+    draw.movePointer(mouse[0], mouse[1]);
+    if (drag) |grab| {
+        const i = (&disk.session.order)[2];
+        damage(frame(i));
+        place(i, mouse[0] - grab.x, mouse[1] - grab.y);
+        damage(frame(i));
+        touched();
+    }
+}
+fn poll() bool {
+    var any = false;
+    for (inputs[0..input_count]) |*in| {
+        while (in.seen != in.queue.done()) {
+            const e = (&in.buffer)[in.seen % 16];
+            in.seen +%= 1;
+            in.queue.publish(in.seen +% 16);
+            any = true;
+            switch (e.kind) {
+                1 => {
+                    settle();
+                    key(e.code, e.value);
+                },
+                2 => if (e.code < 2) {
+                    mouse[e.code] +%= e.value;
+                },
+                3 => if (e.code < 2) {
+                    mouse[e.code] = (e.value *% @as(i32, if (e.code == 0) draw.width else draw.height)) >> 15;
+                },
+                else => {},
+            }
+        }
+    }
+    if (any) settle();
+    return any;
+}
+
+fn paint() void {
+    draw.begin();
+    for (damaged[0..damaged_count]) |r| region(r);
+    damaged_count = 0;
+    draw.kick();
+}
+fn region(r: draw.Rect) void {
+    draw.clip = .{
+        .x0 = @max(r.x0, 0),
+        .y0 = @max(r.y0, 0),
+        .x1 = @min(r.x1, draw.width),
+        .y1 = @min(r.y1, draw.height),
+    };
+    if (draw.clip.x0 >= draw.clip.x1 or draw.clip.y0 >= draw.clip.y1) return;
+    // Lo que tapa del todo una ventana no se pinta.
+    var from: usize = 3;
+    while (from > 0) {
+        from -= 1;
+        if (frame((&disk.session.order)[from]).covers(draw.clip)) break;
+    } else {
+        draw.fill(0, bar, draw.width, draw.height, .desk);
+        draw.fill(0, 0, draw.width, bar, .panel);
+        draw.text(8, 4, "dekeOS", 0x2fb39a, .panel);
+        const label = switch (state) {
+            .saved => "guardado",
+            .pending => "...",
+            .failed => "SIN DISCO",
+        };
+        draw.text(draw.width - 8 - @as(i32, @intCast(label.len * 6)), 4, label, 0x9fb0c6, .panel);
+    }
+    for (disk.session.order[from..]) |app| window(app);
+    draw.flush();
+}
+fn window(app: u8) void {
+    const f = frame(app);
+    if (!f.touches(draw.clip)) return;
+    const active = app == (&disk.session.order)[2];
+    const color: draw.Solid = if (active) .accent else .dim;
+    draw.fill(f.x0, f.y0, f.x1, f.y0 + 13, color);
+    draw.text(f.x0 + 5, f.y0 + 3, sizes[app].title, if (active) 0x10161f else 0xe8eef5, color);
+    draw.fill(f.x0, f.y0 + 13, f.x1, f.y1, .panel);
+    switch (@as(App, @enumFromInt(app))) {
+        .notes => notes.paint(f.x0, f.y0),
+        .calc => calc.paint(f.x0, f.y0),
+        .list => list.paint(f.x0, f.y0),
+    }
+}
+
+/// Una sesión con la suma correcta puede venir de otra versión: nada de ella se usa sin
+/// limitar, porque un fallo aquí se repetiría en cada arranque.
+fn restore() void {
+    const s = disk.session;
+    disk.restore();
+    var seen: u32 = 0;
+    for (s.order) |app| seen |= @as(u32, 1) << @intCast(app & 31);
+    if (seen != 7) {
+        s.windows = default_windows;
+        s.order = .{ 2, 1, 0 };
+    }
+    s.note &= 7;
+    for (0..3) |i| place(i, (&s.windows)[i].x, (&s.windows)[i].y);
+}
+
+export fn main() noreturn {
+    hw.initInterrupts();
+    var gpu: usize = 0;
+    var i: usize = 0;
+    while (hw.device(i)) |found| : (i += 1) switch (found[1]) {
+        .block => disk.init(found[0]), // el disco ya lee mientras se prepara lo demás
+        .gpu => gpu = found[0],
+        .input => if (input_count < inputs.len) {
+            const in = &inputs[input_count];
+            input_count += 1;
+            hw.open(found[0]);
+            for (&in.queue.desc, &in.queue.avail.ring, 0..) |*d, *r, n| {
+                d.* = .{ .addr = hw.physical(&in.buffer[n]), .len = 8, .flags = 2, .next = 0 };
+                r.* = @intCast(n);
+            }
+            in.queue.setup(found[0], 0);
+            in.queue.publish(16);
+            hw.run(found[0]);
+        },
+        else => {},
+    };
+    restore();
+    draw.init(gpu, disk.text[0..4096]);
+    draw.sync();
+    draw.initPointer(disk.text[0..4096]);
+    draw.finish();
+    const ok = disk.load() and disk.present;
+    notes.reset();
+    state = if (ok) .saved else .failed;
+    mouse = .{ draw.width / 2, draw.height / 2 };
+    damage(.{ .x0 = 0, .y0 = 0, .x1 = draw.width, .y1 = draw.height });
+    settle();
+    paint();
+    hw.reg(0x400000).* = 'D';
+    while (true) {
+        if (poll()) {
+            paint();
+        } else if (hw.timer_fired) {
+            _ = save();
+            paint();
+        } else hw.wait();
+    }
+}
+
+pub const panic = @import("std").debug.FullPanic(struct {
+    fn call(_: []const u8, _: ?usize) noreturn {
+        @trap(); // excepción → arranque limpio desde ROM
+    }
+}.call);
