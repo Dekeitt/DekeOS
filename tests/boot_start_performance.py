@@ -26,7 +26,7 @@ def compare(rows):
         assert row["active_pages"] == row["restored_pages"] - 104
         assert row["captures"] == reference["captures"] == 9
         assert row["disk_sha256"] == reference["disk_sha256"]
-        assert (row["reads"], row["writes"], row["flushes"]) == (7, 1, 1)
+        assert (row["reads"], row["writes"], row["flushes"]) == (10, 6, 2)
         assert row["frequency"] == reference["frequency"]
 
 

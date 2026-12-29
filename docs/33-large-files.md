@@ -85,4 +85,50 @@ Las escrituras van de sector en sector: agruparlas exigiría más RAM.
   un lector independiente en Python y, a mano, con mtools.
 - 137/137 pasos en Small, 136/136 en Debug.
 
-TCG no mide hardware; un disco real tendrá otras latencias.
+## Entrega 3: el editor
+
+![Editor con varias líneas](capturas/hito-31-qemu.png)
+
+- La nota pasa de 16 a **4.000 caracteres** en varias líneas. Intro, flechas, Inicio,
+  Fin, Retroceso y Supr. F2 guarda, y crea `NOTE.TXT` si no existe.
+- Se ven dos filas de 20 columnas con desplazamiento: es lo que cabe en el mensaje de
+  64 bytes entre el editor y el compositor. Las líneas largas se parten.
+- El cursor es un subrayado amarillo. No se dibuja justo detrás de la última letra,
+  donde ya es evidente; así escribir no repinta más que antes.
+- Si la nota no es texto ASCII o no cabe, muestra `NOTE ERROR` y no la guarda, para no
+  perder lo que contiene. Con el texto lleno, `NOTE FULL`.
+- Las notas antiguas de 16 bytes pierden al abrirse los espacios de relleno.
+- El explorador lista los ocho archivos posibles (antes, cuatro).
+
+**RAM:** ninguna página más. El texto ocupa el resto de la página de datos del
+editor, que solo usaba 8 bytes; `.bss` deja de alinearse a página en
+`apps/shell/linker.ld`.
+
+| Escritorio persistente, 32 MiB, TCG | H30 | H31 |
+|---|---:|---:|
+| Imagen en RAM | 26 páginas | 27 páginas |
+| Páginas de los cuatro programas | 25 | 25 |
+| Instrucciones hasta la primera pantalla | 366.940 | 368.013 (+0,3 %) |
+| Sesión completa | 647.616 | 660.109 (+1,9 %) |
+| Guardar la nota, peticiones | 3 | 12 |
+| Guardar la nota, disco | 2,8 ms | 5,2 ms |
+
+Guardar cuesta más por la garantía: dos FLUSH y las FAT. Antes, un corte entre
+sectores no podía ocurrir porque la nota cabía en uno.
+
+### Verificación
+
+- 36.000 teclas al azar contra un modelo ingenuo del texto y de las filas.
+- Dos sesiones nuevas en QEMU, comparadas píxel a píxel: varias líneas con cursor y
+  nota llena. Tras cada guardado se compara la **imagen de disco completa** con una
+  calculada aparte.
+- 135/135 pasos en Small y 134/134 en Debug (desaparece el módulo de la nota fija).
+  Benchmarks de CI en local; las cifras exactas de NanoBench no suben.
+
+## Límites
+
+- TCG no mide hardware; un disco real tendrá otras latencias.
+- La garantía supone que el dispositivo escribe cada sector de 512 B entero o nada.
+- El escritorio solo escribe `NOTE.TXT`; los archivos mayores se crean desde la shell
+  de disco (`save`, `cp`).
+- Un programa no puede cancelar un reemplazo sin terminar: cerrar lo confirma.

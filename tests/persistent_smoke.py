@@ -16,9 +16,13 @@ import time
 from apps_smoke import expected
 from desktop_smoke import key
 from gfx_smoke import WIDTH, HEIGHT, ppm, png
-from make_fat16 import make, NOTE_LBA, ORIGINAL, FAT_SECTORS
+from make_fat16 import make, saved_note, ORIGINAL, FAT_SECTORS
 
-NEW_NOTE = b"ORIGINAL NOTX   "
+NEW_NOTE = b"ORIGINAL NOTX"
+# Sesión de varias líneas sobre NEW_NOTE y nota que llena el editor.
+LINES_NOTE = b"ORIGINAL NOTX\nAB"
+FULL_NOTE = b"".join(b"LINE %03d\n" % i for i in range(445))[:4000]
+FULL_SAVED = FULL_NOTE[:-1]+b"X"
 
 # Sondas que publican sin notificar: al activar ioeventfd, QEMU se notifica solo
 # y con el host cargado podía completar la petición antes del plazo.
@@ -51,13 +55,17 @@ def phases(mode):
     original = ORIGINAL if mode=="write" else NEW_NOTE
     text = original.decode().rstrip()
     editor = [text,"","F2 SAVE / BACKSPACE"]
+    caret = None
+    if mode=="full":
+        rows=FULL_NOTE.decode().split("\n")
+        editor[:2] = rows[-2:]
     calc = ["0","","C CLEAR"]
     files = ["> WELCOME.TXT","  NOTE.TXT","F5 REFRESH / ENTER"]
     focus = 0
     lost = False
     editor_lost = False
     def state():
-        return expected(editor,calc,files,focus,(4,26),lost,editor_lost)
+        return expected(editor,calc,files,focus,(4,26),lost,editor_lost,caret)
     yield None,state()
     if mode=="write":
         editor[0] = text[:-1]
@@ -70,6 +78,31 @@ def phases(mode):
         editor[0] = text[:-1]
         yield "backspace",state()
         editor[2] = "SAVE ERROR"
+        yield "f2",state()
+    elif mode=="lines":
+        # Intro, escribir, moverse e insertar en medio, con el cursor a la vista.
+        caret=(1,0)
+        yield "ret",state()
+        editor[1],caret="B",None
+        yield "b",state()
+        caret=(1,0)
+        yield "left",state()
+        editor[1],caret="AB",(1,1)
+        yield "a",state()
+        caret=(0,1)
+        yield "up",state()
+        caret=(0,13)
+        yield "end",state()
+        editor[2]="SAVED NOTE.TXT"
+        yield "f2",state()
+    elif mode=="full":
+        editor[2]="NOTE FULL"
+        yield "x",state()
+        editor[1],editor[2]=rows[-1][:-1],"F2 SAVE / BACKSPACE"
+        yield "backspace",state()
+        editor[1]+="X"
+        yield "x",state()
+        editor[2]="SAVED NOTE.TXT"
         yield "f2",state()
     elif mode=="reboot":
         editor[:] = ["CLIENT LOST","",""]
@@ -87,7 +120,8 @@ def phases(mode):
     yield "tab",state()
     files[:2] = ["  WELCOME.TXT","> NOTE.TXT"]
     yield "down",state()
-    files[:] = ["NOTE.TXT",NEW_NOTE.decode(),"F5 BACK TO FILES"]
+    preview = {"lines":LINES_NOTE,"full":FULL_SAVED}.get(mode,NEW_NOTE)[:20]
+    files[:] = ["NOTE.TXT",preview.decode().replace("\n"," "),"F5 BACK TO FILES"]
     yield "ret",state()
 
 
@@ -178,7 +212,9 @@ def session(kernel,memory,image,mode,iops=0,measure=False):
             end=until(rb"PERSIST: restored=(\d+) reads=(\d+) writes=(\d+) flushes=(\d+)")
             assert int(start[1])==int(end[1])
             assert int(start[2])==(mode=="readonly")
-            assert int(end[3])==int(end[4])==(mode=="write")
+            # Guardar: datos, dos FAT, directorio y liberar en las dos FAT; dos FLUSH.
+            data_sectors={"write":1,"lines":1,"full":8}.get(mode)
+            assert (int(end[3]),int(end[4]))==((data_sectors+5,2) if data_sectors else (0,0))
             if mode!="corrupt":
                 gpu=until(rb"APPS: dma_pages=78 initial=(\d+)")
                 private=until(rb"APPS: contexts=4 private_pages=(\d+) mailbox=(\d+) free=(\d+)")
@@ -267,9 +303,7 @@ def smoke(kernel,memory):
         make(image)
         original=image.read_bytes()
         session(kernel,memory,image,"write")
-        desired=bytearray(original)
-        off=NOTE_LBA*512
-        desired[off:off+16]=NEW_NOTE
+        desired=saved_note(original,NEW_NOTE)
         assert image.read_bytes()==desired
         session(kernel,memory,image,"reboot")
         assert image.read_bytes()==desired
@@ -277,6 +311,11 @@ def smoke(kernel,memory):
         assert image.read_bytes()==desired
         quiet(kernel,memory,image)
         assert image.read_bytes()==desired
+        for mode,before,after in (("lines",desired,LINES_NOTE),("full",saved_note(desired,FULL_NOTE),FULL_SAVED)):
+            other=Path(work)/f"{mode}.img"
+            other.write_bytes(before)
+            session(kernel,memory,other,mode)
+            assert other.read_bytes()==saved_note(before,after)
         corrupt=Path(work)/"corrupt.img"
         make(corrupt)
         broken=bytearray(corrupt.read_bytes())

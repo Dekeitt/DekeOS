@@ -13,7 +13,8 @@ SECTIONS {
     .rodata ALIGN(4096) : { *(.rodata .rodata.* .srodata .srodata.*) } :ro
     . = 0xc0004000;
     .data ALIGN(4096) : { *(.data .data.* .sdata .sdata.* .got .got.*) } :data
-    .bss ALIGN(4096) (NOLOAD) : {
+    /* Sin alinear a página: el resto de la de .data ya está reservado. */
+    .bss ALIGN(16) (NOLOAD) : {
         *(.bss .bss.* .sbss .sbss.*) *(COMMON)
     } :data
     ASSERT(SIZEOF(.text) <= 8192, "text demasiado grande")

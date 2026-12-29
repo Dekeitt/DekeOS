@@ -64,6 +64,40 @@ def make(path, large=False):
 
 
 
+
+def saved_note(image, data):
+    """Imagen exacta tras guardar `data` en NOTE.TXT, según el ADR 0032: datos en el
+    hueco más grande, dos FAT, entrada de directorio y clústeres viejos libres."""
+    disk=bytearray(image)
+    clusters=range(2,TOTAL-DATA+2)
+    get=lambda c: struct.unpack_from("<H",disk,SECTOR+2*c)[0]
+    def put(c,value):
+        for first in (1,1+FAT_SECTORS): struct.pack_into("<H",disk,first*SECTOR+2*c,value)
+    offset=next(o for o in range(ROOT*SECTOR,DATA*SECTOR,32) if disk[o:o+11]==b"NOTE    TXT")
+    holes,start=[],None
+    for c in [*clusters,clusters.stop]:
+        free=c<clusters.stop and get(c)==0
+        if free and start is None: start=c
+        if not free and start is not None:
+            holes.append((c-start,-start))
+            start=None
+    count=(len(data)+SECTOR-1)//SECTOR
+    size,first=max(holes)
+    assert size>=count
+    chain=list(range(-first,-first+count))
+    old=[]
+    cluster=struct.unpack_from("<H",disk,offset+26)[0]
+    while 2<=cluster<0xfff8:
+        old.append(cluster)
+        cluster=get(cluster)
+    for c,value in zip(chain,chain[1:]+[0xffff]): put(c,value)
+    for c in old: put(c,0)
+    begin=(DATA+chain[0]-2)*SECTOR if chain else 0
+    disk[begin:begin+count*SECTOR]=data.ljust(count*SECTOR,b"\0")
+    struct.pack_into("<HI",disk,offset+26,chain[0] if chain else 0,len(data))
+    return bytes(disk)
+
+
 def read_files(image):
     """Lector independiente del kernel: {nombre: datos}. Exige espejos iguales y que
     la FAT no marque ningún clúster que no sea de un archivo."""

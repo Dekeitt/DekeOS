@@ -678,3 +678,15 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
 - Dieciséis errores introducidos a propósito: 15 detectados. El que faltaba (restos
   de memoria en el sobrante del último sector) tiene ahora su prueba.
 - Guardar 16 B pasa de 0,22 a 0,99 ms en TCG. Es el precio de la garantía.
+
+## Hito 31 — Editor de varias líneas
+
+- 4.000 caracteres sin gastar una página más. 135/135 en Small, 134/134 en Debug.
+- La sesión con la nota llena mostró que, al abrir un texto largo, el editor dejaba
+  vacía la segunda fila; corregido.
+- El primer cursor, una barra de un píxel entre letras, no se distinguía en una
+  captura. Sustituido por un subrayado.
+- NanoBench impide que editar transfiera más píxeles que `main`. No se ha tocado: el
+  cursor no se dibuja donde sobra.
+- Los benchmarks comprobaban una escritura y un FLUSH por guardado; ahora exigen seis
+  y dos, exactos, porque la nota se reemplaza entera. [Informe](33-large-files.md).

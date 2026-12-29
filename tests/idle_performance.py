@@ -16,7 +16,7 @@ from desktop_smoke import key, move
 from gfx_smoke import ppm
 from gpu_performance import FRAME, keypress
 from input_latency import EVENT, SUMMARY, distribution
-from make_fat16 import make, NOTE_LBA, ORIGINAL
+from make_fat16 import make, saved_note, ORIGINAL
 from persistent_smoke import command, NEW_NOTE
 
 MARK = rb"IDLE (WAIT|WAKE) seq=(\d+) counter=(\d+) clock=(\d+) irq=(\d+) waits=(\d+) total_input=(\d+) ctl=([01])\r?\n"
@@ -166,11 +166,11 @@ def session(kernel,memory,backend):
             assert summary["keyboard_irq"]>0 and summary["mouse_irq"]>0
             if tickless: assert summary["timer_only"]==0
             initial=until(rb"PERSIST: initial=(\d+) ro=0")[0]
-            restored=until(rb"PERSIST: restored=(\d+) reads=(\d+) writes=1 flushes=1")[0]
+            restored=until(rb"PERSIST: restored=(\d+) reads=(\d+) writes=6 flushes=2")[0]
             assert initial[1]==restored[1]
             private=until(rb"APPS: contexts=4 private_pages=(\d+) mailbox=\d+ free=(\d+)")[0]
             assert int(private[1])==25 and int(initial[1])-int(private[2])==104
-            desired=bytearray(original);desired[NOTE_LBA*512:NOTE_LBA*512+16]=NEW_NOTE
+            desired=saved_note(original,NEW_NOTE)
             assert image.read_bytes()==desired
             deadline=None
             if tickless:

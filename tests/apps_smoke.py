@@ -69,7 +69,7 @@ TITLES = ["EDITOR", "CALC", "FILES"]
 ACCENTS = [0x41c7b1, 0x91a7ff, 0xe8b96c]
 
 
-def expected(editor, calc, files, focus, cursor, lost=False, editor_lost=False):
+def expected(editor, calc, files, focus, cursor, lost=False, editor_lost=False, caret=None):
     data = bytearray(WIDTH*HEIGHT*3)
     def fill(x,y,w,h,color):
         pixel = color.to_bytes(3,"big")
@@ -101,6 +101,8 @@ def expected(editor, calc, files, focus, cursor, lost=False, editor_lost=False):
         fill(x+8,y+65,w-16,1,0x33465a)
         for row,line in enumerate(lines):
             text(x+8,y+32+(0,18,40)[row],line,1,0x9caec2 if row==2 else 0xf3f6fa,w-16)
+        if i==0 and caret:
+            fill(x+8+caret[1]*6,y+40+caret[0]*18,5,2,0xffd166)
     x,y=cursor
     fill(x,y,2,10,0xf3f6fa)
     fill(x+2,y+2,2,6,0xf3f6fa)
