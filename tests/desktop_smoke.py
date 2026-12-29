@@ -83,7 +83,7 @@ def smoke(image, memory):
                "-global", "virtio-mmio.force-legacy=false", "-device", "virtio-gpu-device",
                "-device", "virtio-keyboard-device", "-device", "virtio-mouse-device",
                "-display", "none", "-monitor", "none", "-qmp", f"unix:{qmp},server=on,wait=off",
-               "-serial", "stdio", "-no-reboot", "-kernel", image]
+               "-serial", "stdio", "-no-reboot", "-append", "frame-log", "-kernel", image]
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, bufsize=0)
         output = bytearray()
@@ -180,10 +180,10 @@ def smoke(image, memory):
                     send(key("esc", True))
                     until(rb"NANO_DESKTOP_TIMER_OK")
             start = re.search(rb"DESK: isolated EL0 pages=(\d+) dma_pages=78 initial=(\d+) free=(\d+)", output)
-            end = re.search(rb"DESK: restored=(\d+) rejected=3 frames=7", output)
+            end = re.search(rb"DESK: restored=(\d+) rejected=6 frames=7", output)
             assert start and end and int(start[2]) == int(end[1])
             assert int(start[1]) + 78 + int(start[3]) == int(start[2])
-            print(f"DESKTOP OK: {memory} MiB, 7 capturas exactas, 3 lotes rechazados, {78+int(start[1])} páginas recuperadas")
+            print(f"DESKTOP OK: {memory} MiB, 7 capturas exactas, 6 lotes rechazados, {78+int(start[1])} páginas recuperadas")
         finally:
             proc.terminate()
             try:

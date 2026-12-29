@@ -1,7 +1,6 @@
 //! Compositor EL0: posee geometría y foco; los clientes solo entregan texto.
 const std = @import("std");
 const protocol = @import("protocol.zig");
-const font = @import("font.zig");
 const optimized = @import("gui_options").gpu_optimized;
 const idle_benchmark = @import("gui_options").idle_benchmark;
 const damage = @import("damage");
@@ -18,7 +17,7 @@ const panels = [_]Rect{
 };
 const titles = [_][]const u8{"EDITOR","CALC","FILES"};
 const accents = [_]u32{0x41c7b1,0x91a7ff,0xe8b96c};
-const Command = extern struct {x:u16,y:u16,w:u16,h:u16,color:u32,reserved:u32=0};
+const Command = extern struct {x:u16,y:u16,w:u16,h:u16,color:u32,len:u8=0,scale:u8=0,skip_x:u8=0,skip_y:u8=0};
 comptime {
     if (@sizeOf(Command)!=16) @compileError("draw ABI");
 }
@@ -137,30 +136,25 @@ const Painter = struct {
         p.batch[p.count]=.{.x=@intCast(r.x),.y=@intCast(r.y),.w=@intCast(r.w),.h=@intCast(r.h),.color=color};
         p.count+=1;p.area+=area;
     }
+    /// Una orden por texto: el kernel pone los glifos (5×7, avance 6).
     fn text(p:*Painter,x:i32,y:i32,chars:[]const u8,scale:i32,color:u32,width:i32) void {
-        if(optimized and (y+7*scale<=p.dirty.y or y>=p.dirty.y+p.dirty.h)) return;
-        for(chars,0..) |c,i| {
-            const px=x+@as(i32,@intCast(i))*6*scale;
-            if(px+5*scale>x+width) break;
-            if(optimized) {
-                if(px>=p.dirty.x+p.dirty.w) break;
-                if(px+5*scale<=p.dirty.x) continue;
-            }
-            for(font.glyph(c),0..) |bits,row| {
-                // Un comando por tramo encendido; la columna 0 es el bit alto.
-                var rest=@as(u32,bits)<<27;
-                var col:i32=0;
-                while(rest!=0) {
-                    const gap=@clz(rest);
-                    rest<<=@intCast(gap);
-                    const run=@clz(~rest);
-                    rest<<=@intCast(run);
-                    col+=gap;
-                    p.box(px+col*scale,y+@as(i32,@intCast(row))*scale,@as(i32,run)*scale,scale,color);
-                    col+=run;
-                }
-            }
-        }
+        const step=6*scale;
+        // Caracteres enteros que caben, sin los espacios finales.
+        const line=std.mem.trimRight(u8,chars[0..@min(chars.len,@as(usize,@intCast(@divFloor(width+scale,step))))]," ");
+        if(line.len==0) return;
+        const r=(Rect{.x=x,.y=y,.w=@as(i32,@intCast(line.len))*step-scale,.h=7*scale}).intersect(p.dirty) orelse return;
+        const first=@divFloor(r.x-x,step);
+        const last=@divFloor(r.x+r.w-x+step-1,step);
+        const shown=line[@intCast(first)..@intCast(last)];
+        const slots=(shown.len+15)/16;
+        const area:u32=@intCast(r.w*r.h);
+        if(p.count+1+slots>16 or p.area+area>W*H*2) p.flush();
+        p.batch[p.count]=.{.x=@intCast(r.x),.y=@intCast(r.y),.w=@intCast(r.w),.h=@intCast(r.h),.color=color,
+            .len=@intCast(shown.len),.scale=@intCast(scale),.skip_x=@intCast(r.x-x-first*step),.skip_y=@intCast(r.y-y)};
+        const tail=std.mem.sliceAsBytes(p.batch[p.count+1..][0..slots]);
+        @memset(tail,0);
+        @memcpy(tail[0..shown.len],shown);
+        p.count+=1+slots;p.area+=area;
     }
 };
 fn paint(s:*const State,dirty:Rect) void {

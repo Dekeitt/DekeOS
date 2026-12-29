@@ -89,7 +89,7 @@ const Reader = struct {
 };
 
 /// Propiedades que consume algún nodo; las demás solo validan su estructura.
-const Key = enum { other, address_cells, size_cells, interrupt_cells, compatible, device_type, initrd, interrupts, interrupt_parent, phandle, ranges, reg, status };
+const Key = enum { other, address_cells, bootargs, size_cells, interrupt_cells, compatible, device_type, initrd, interrupts, interrupt_parent, phandle, ranges, reg, status };
 
 /// `strings` termina en NUL (ver terminated), así que la comparación nunca sale del
 /// bloque: el primer byte distinto, NUL incluido, la corta.
@@ -97,6 +97,7 @@ fn keyOf(strings: []const u8, offset: usize) Key {
     const Candidate = struct { name: [:0]const u8, key: Key };
     const candidates: []const Candidate = switch (strings[offset]) {
         '#' => &.{ .{ .name = "#address-cells", .key = .address_cells }, .{ .name = "#size-cells", .key = .size_cells }, .{ .name = "#interrupt-cells", .key = .interrupt_cells } },
+        'b' => &.{.{ .name = "bootargs", .key = .bootargs }},
         'c' => &.{.{ .name = "compatible", .key = .compatible }},
         'd' => &.{.{ .name = "device_type", .key = .device_type }},
         'i' => &.{ .{ .name = "interrupts", .key = .interrupts }, .{ .name = "interrupt-parent", .key = .interrupt_parent } },
@@ -314,7 +315,12 @@ fn scan(input: []const u8, map: *MemoryMap, comptime with_routes: bool, routes: 
                             else => {},
                         }
                     },
-                    2 => try child.prop(with_routes, keyOf(strings, nameoff), value),
+                    2 => {
+                        const key = keyOf(strings, nameoff);
+                        // Única opción admitida, valor exacto; cualquier otro se ignora.
+                        if (key == .bootargs and child.chosen) map.frame_log = eql(value, "frame-log\x00");
+                        try child.prop(with_routes, key, value);
+                    },
                     3 => if (child.reserved_parent and child.active)
                         try reserved_child.prop(false, keyOf(strings, nameoff), value),
                     else => {},
@@ -461,6 +467,36 @@ test "chosen: initrd no soportado por el perfil de arranque directo" {
     var chosen: Node = .{ .chosen = true };
     try std.testing.expectError(error.UnsupportedInitrd, chosen.prop(false, keyOf("linux,initrd-end\x00", 0), &.{0, 0, 0, 0}));
     try chosen.prop(false, keyOf("bootargs\x00", 0), "console=ttyAMA0\x00");
+}
+
+test "bootargs: solo frame-log exacto y solo en chosen" {
+    const fixture = @import("fdt_fixture.zig");
+    const insert = 304;
+    const property = "bootargs\x00";
+    const Case = struct { node: *const [8]u8, value: *const [12]u8, len: u8, log: bool };
+    for ([_]Case{
+        .{ .node = "chosen\x00\x00", .value = "frame-log\x00\x00\x00", .len = 10, .log = true },
+        .{ .node = "chosen\x00\x00", .value = "frame-logs\x00\x00", .len = 11, .log = false },
+        .{ .node = "chosen\x00\x00", .value = "frame-log\x00\x00\x00", .len = 9, .log = false },
+        .{ .node = "chosen\x00\x00", .value = "\x00" ** 12, .len = 0, .log = false },
+        .{ .node = "choser\x00\x00", .value = "frame-log\x00\x00\x00", .len = 10, .log = false },
+    }) |case| {
+        const node = [_]u8{ 0, 0, 0, 1 } ++ case.node.* ++ [_]u8{ 0, 0, 0, 3, 0, 0, 0, case.len, 0, 0, 0, 57 } ++ case.value.* ++ [_]u8{ 0, 0, 0, 2 };
+        // Valor vacío: el hueco sobrante son tokens NOP tras cerrar el nodo.
+        const full = if (case.len == 0) node[0..24].* ++ [_]u8{ 0, 0, 0, 2 } ++ [_]u8{ 0, 0, 0, 4 } ** 3 else node;
+        var blob: [fixture.valid.len + node.len + property.len]u8 align(4) = undefined;
+        @memcpy(blob[0..insert], fixture.valid[0..insert]);
+        @memcpy(blob[insert..][0..node.len], &full);
+        @memcpy(blob[insert + node.len ..][0..fixture.valid.len - insert], fixture.valid[insert..]);
+        @memcpy(blob[fixture.valid.len + node.len ..], property);
+        std.mem.writeInt(u32, blob[4..8], blob.len, .big);
+        std.mem.writeInt(u32, blob[12..16], 312 + node.len, .big);
+        std.mem.writeInt(u32, blob[32..36], 57 + property.len, .big);
+        std.mem.writeInt(u32, blob[36..40], 240 + node.len, .big);
+        var map: MemoryMap = undefined;
+        try parse(&blob, &map);
+        try std.testing.expectEqual(case.log, map.frame_log);
+    }
 }
 
 test "nombres de propiedad: exactos, prefijos rechazados y bloque sin terminador" {

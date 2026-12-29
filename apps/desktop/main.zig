@@ -92,6 +92,14 @@ export fn _start() callconv(.c) noreturn {
         nano_call(10, 0x0a000000, 1, 0) != -14 or
         nano_call(10, @intFromPtr(&cmd), 17, 0) != -22 or
         nano_call(11, 0, 0, 0) != 0) exit(4);
+    // Textos: sin hueco para sus caracteres, con uno no imprimible y fuera del glifo.
+    var text = [2]Command{ .{ .x = 0, .y = 0, .w = 1, .h = 1, .color = 0, .reserved = 0x0101 }, @bitCast([_]u8{'A'} ++ [_]u8{0} ** 15) };
+    if (nano_call(10, @intFromPtr(&text), 1, 0) != -22) exit(4);
+    text[0].reserved = 0x060101;
+    if (nano_call(10, @intFromPtr(&text), 2, 0) != -22) exit(4);
+    text[0].reserved = 0x0101;
+    text[1].x = 7;
+    if (nano_call(10, @intFromPtr(&text), 2, 0) != -22) exit(4);
     var state = model.State{};
     render(&state);
     while (true) {

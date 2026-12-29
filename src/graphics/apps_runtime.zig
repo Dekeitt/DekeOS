@@ -198,15 +198,18 @@ fn draw(id: usize, frame: *const Frame) i64 {
     slots[id].p.window.copyFromUser(frame.gpr[0], std.mem.sliceAsBytes(batch)) catch return pointerError();
     if (!abi.valid(batch)) return -22;
     const start = if (options.gpu_benchmark) cpu.nano_timer_counter() else 0;
-    for (batch) |c| {
-        // abi.valid() ya garantizó que cabe en 320x240, el tamaño de la superficie.
-        surface.fillInside(.{ .x = c.x, .y = c.y, .w = c.w, .h = c.h }, c.color);
+    var orders = abi.Orders{ .batch = batch };
+    while (orders.next()) |order| {
+        const c = order.command;
+        order.paint(surface);
         if (options.gpu_optimized) gpu_damage.add(.{ .x=c.x,.y=c.y,.w=c.w,.h=c.h },true);
-        if (options.gpu_benchmark) graphics_stats.pixels += @as(u64,c.w)*c.h;
+        if (options.gpu_benchmark) {
+            graphics_stats.pixels += @as(u64,c.w)*c.h;
+            graphics_stats.draws += 1;
+        }
     }
     if (options.gpu_benchmark) {
         graphics_stats.raster_ticks += cpu.nano_timer_counter() -% start;
-        graphics_stats.draws += count;
         graphics_stats.batches += 1;
     }
     return @intCast(count);
@@ -514,6 +517,7 @@ fn present(gpu: *gpu_driver.Gpu) !u64 {
         uart.write("\n");
         graphics_stats=.{};
     }
+    if (!physical.frame_log) return frame_num;
     uart.write("APPS: frame=");uart.writeDecimal(frame_num);
     uart.write(" rect=");logRegion(r);
     uart.write(" bytes=");uart.writeDecimal(bytes);

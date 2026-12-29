@@ -15,6 +15,8 @@ pub const graphics_mmio_pages = [_]u64{ 0x0a000000, 0x0a001000, 0x0a002000, 0x0a
 extern var __kernel_start: u8;
 extern var __kernel_end: u8;
 pub var virtio_routes: fdt.VirtioRoutes = undefined;
+/// Valor de /chosen/bootargs, copiado antes de recuperar el DTB.
+pub var frame_log: bool = false;
 pub var allocator: pmm.Allocator = undefined;
 
 pub fn init() !void {
@@ -26,6 +28,7 @@ pub fn init() !void {
     const blob = ptr[0..kernel_base - dtb_base];
     if (options.input_irq or options.block_irq or options.gpu_irq) try fdt.parseRoutes(blob, &map, &virtio_routes) else
         try fdt.parse(blob, &map);
+    frame_log = map.frame_log;
     // El mapa y las rutas deben validarse antes de sobrescribir el blob.
     // Nunca remapear una reserva del firmware como MMIO.
     for (map.reservedRanges()) |r| {

@@ -166,7 +166,7 @@ def smoke(image,memory):
              "-smp","1","-m",f"{memory}M","-nic","none","-global","virtio-mmio.force-legacy=false",
              "-device","virtio-gpu-device","-device","virtio-keyboard-device","-device","virtio-mouse-device",
              "-display","none","-monitor","none","-qmp",f"unix:{qmp},server=on,wait=off",
-             "-serial","stdio","-no-reboot","-kernel",image]
+             "-serial","stdio","-no-reboot","-append","frame-log","-kernel",image]
         proc=subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,bufsize=0)
         output=bytearray()
         def until(pattern):

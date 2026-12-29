@@ -20,8 +20,12 @@ from make_fat16 import make, NOTE_LBA, ORIGINAL, FAT_SECTORS
 
 NEW_NOTE = b"ORIGINAL NOTX   "
 
+# Sondas que publican sin notificar: al activar ioeventfd, QEMU se notifica solo
+# y con el host cargado podía completar la petición antes del plazo.
+NO_KICK = ["-global","virtio-mmio.ioeventfd=off"]
 
-def command(kernel, memory, image, readonly=False, qmp=None, display="none", iops=0):
+
+def command(kernel, memory, image, readonly=False, qmp=None, display="none", iops=0, log=True):
     image = Path(image)
     if not image.is_file() or image.is_symlink():
         raise ValueError("solo imagen regular desechable")
@@ -34,6 +38,8 @@ def command(kernel, memory, image, readonly=False, qmp=None, display="none", iop
             "-drive",f"if=none,id=persist,format=raw,cache=writeback,readonly={'on' if readonly else 'off'},file={image}{throttle}",
             "-device","virtio-blk-device,drive=persist","-monitor","none","-serial","stdio","-no-reboot",
             "-kernel",str(kernel)]
+    if log:
+        args += ["-append","frame-log"]
     if display is not None:
         args += ["-display", display]
     if qmp is not None:
@@ -219,6 +225,42 @@ def session(kernel,memory,image,mode,iops=0,measure=False):
             print(output.decode("ascii",errors="replace"))
 
 
+def quiet(kernel,memory,image):
+    """Arranque sin -append: primera pantalla correcta y ninguna línea por fotograma."""
+    _,wanted=next(iter(phases("readonly")))
+    with tempfile.TemporaryDirectory(prefix="nano-quiet-qmp-") as work:
+        qmp,frame=Path(work)/"qmp.sock",Path(work)/"frame.ppm"
+        with (Path(work)/"serial").open("w+b") as serial, \
+             subprocess.Popen(command(kernel,memory,image,True,qmp,log=False),stdin=subprocess.PIPE,stdout=serial,stderr=subprocess.STDOUT) as proc:
+            try:
+                deadline=time.monotonic()+20
+                while not qmp.exists():
+                    if time.monotonic()>deadline: raise RuntimeError("sin QMP")
+                    time.sleep(.05)
+                with socket.socket(socket.AF_UNIX) as sock:
+                    sock.settimeout(8);sock.connect(str(qmp))
+                    with sock.makefile("rwb") as stream:
+                        def execute(name,args=None):
+                            stream.write(json.dumps({"execute":name,"arguments":args or {}}).encode()+b"\n");stream.flush()
+                            while True:
+                                reply=json.loads(stream.readline())
+                                if "error" in reply: raise RuntimeError(reply)
+                                if "return" in reply: return
+                        stream.readline();execute("qmp_capabilities")
+                        while True:
+                            execute("screendump",{"filename":str(frame)})
+                            try:
+                                if ppm(frame)==wanted: break
+                            except ValueError: pass # 640x480 hasta que el invitado fija el modo
+                            if time.monotonic()>deadline: raise RuntimeError("sin primera pantalla")
+                            time.sleep(.05)
+                time.sleep(.1)
+            finally:
+                proc.kill()
+            serial.seek(0);output=serial.read()
+        assert b"APPS: contexts=4" in output and b"APPS: frame=" not in output,output
+
+
 def smoke(kernel,memory):
     with tempfile.TemporaryDirectory(prefix="nano-persistent-") as work:
         image=Path(work)/"fat.img"
@@ -232,6 +274,8 @@ def smoke(kernel,memory):
         session(kernel,memory,image,"reboot")
         assert image.read_bytes()==desired
         session(kernel,memory,image,"readonly")
+        assert image.read_bytes()==desired
+        quiet(kernel,memory,image)
         assert image.read_bytes()==desired
         corrupt=Path(work)/"corrupt.img"
         make(corrupt)

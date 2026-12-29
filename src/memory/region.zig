@@ -20,6 +20,8 @@ pub const MemoryMap = struct {
     ram_count: usize = 0,
     reserved_count: usize = 0,
     dtb_size: usize = 0,
+    /// `-append frame-log`: una línea serie por fotograma, para pruebas.
+    frame_log: bool = false,
 
     pub fn ramRanges(self: *const MemoryMap) []const Range {
         return self.ram[0..self.ram_count];
