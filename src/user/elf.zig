@@ -2,10 +2,12 @@
 const std = @import("std");
 
 pub const page_size: u64 = 4096;
-pub const image_base: u64 = 0xc0000000;
-pub const stack_va: u64 = 0xc01fe000;
+pub const image_base: u64 = 0xffff_ffff_fe00_0000;
+pub const stack_va: u64 = image_base + 0x1fe000;
 pub const stack_top: u64 = stack_va + page_size;
 pub const guard_va: u64 = stack_va - page_size;
+/// Pila que queda siempre, como mínimo, cuando los datos comparten su página.
+pub const min_stack = 3 * 1024;
 pub const max_pages = 16;
 pub const max_segments = 8;
 pub const max_file = 128 * 1024;
@@ -24,6 +26,7 @@ pub const Plan = struct {
     segment_count: usize = 0,
     pages: [max_pages]Page = undefined,
     page_count: usize = 0,
+    sp: u64 = stack_top, // más abajo si hay datos en la página de pila
 };
 
 /// Campos con su alineación natural: la imagen empieza alineada a 8 y phoff es
@@ -43,6 +46,8 @@ fn add(a: u64, b: u64) !u64 {
 /// a 4 KiB, sin intérprete, segmentos dinámicos ni páginas solapadas.
 /// El offset solo debe cumplir p_align (potencia de dos entre 16 y 4096),
 /// congruente con la VA; ver inPlace() para los que no se copian.
+/// Un único segmento RW puede ir al final de la página de pila, por encima del SP
+/// inicial: la pila crece alejándose de él y sigue topando con la guardia.
 pub fn parse(bytes: []const u8) !Plan {
     if (bytes.len < 64 or bytes.len > max_file) return error.InvalidFileSize;
     if (@intFromPtr(bytes.ptr) % 8 != 0) return error.Unaligned;
@@ -77,18 +82,24 @@ pub fn parse(bytes: []const u8) !Plan {
         const memsz = read(u64, ph, 40);
         const alignment = read(u64, ph, 48);
         if (alignment < 16 or alignment > page_size or !std.math.isPowerOfTwo(alignment) or
-            va % page_size != 0 or file_off % alignment != 0 or
-            va < image_base or va >= guard_va or memsz == 0 or filesz > memsz)
+            file_off % alignment != 0 or va < image_base or memsz == 0 or filesz > memsz)
             return error.InvalidSegment;
+        const beside_stack = kind == .rw and va >= stack_va + min_stack;
+        const limit = if (beside_stack) stack_top else guard_va;
+        if (va >= limit or va & ((if (beside_stack) alignment else page_size) - 1) != 0) return error.InvalidSegment;
         const file_end = try add(file_off, filesz);
         // Un segmento de solo lectura puede empezar en la cabecera; uno de datos, no.
         const with_header = file_off == 0 and kind != .rw;
         if (file_end > bytes.len or (filesz != 0 and file_off < phend and !with_header)) return error.Truncated;
         const end = try add(va, memsz);
-        if (end > guard_va) return error.InvalidSegment;
-        const rounded = (try add(end, page_size - 1)) & ~(page_size - 1);
+        if (end > limit) return error.InvalidSegment;
         var page = va;
-        while (page < rounded) : (page += page_size) {
+        if (beside_stack) {
+            if (plan.sp != stack_top) return error.OverlappingPages;
+            plan.sp = va;
+            page = end;
+        }
+        while (page < end) : (page += page_size) {
             if (plan.page_count == max_pages) return error.TooManyPages;
             for (plan.pages[0..plan.page_count]) |old| {
                 if (old.va == page) return error.OverlappingPages;
@@ -232,6 +243,38 @@ test "ELF compacto: p_align entre 16 y 4096, offset congruente" {
     put(u64, &bytes, 168, 16);
     put(u64, &bytes, 136, image_base + 8192 + 16);
     try t.expectError(error.InvalidSegment, parse(&bytes));
+}
+
+test "ELF con datos en la página de pila: encima del SP, sin tocar la guardia" {
+    const t = std.testing;
+    var bytes align(8) = fixture();
+    put(u64, &bytes, 160, 64);
+    put(u64, &bytes, 168, 16);
+    try t.expectEqual(stack_top, (try parse(&bytes)).sp);
+    for ([_]u64{ stack_top - 64, stack_top - 128, stack_va + min_stack }) |va| {
+        put(u64, &bytes, 136, va);
+        const plan = try parse(&bytes);
+        try t.expectEqual(va, plan.sp); // alineado a 16 por serlo a p_align
+        try t.expectEqual(@as(usize, 1), plan.page_count); // la pila ya se reserva siempre
+        try t.expectEqual(va, plan.segments[1].va);
+    }
+    // Pila insuficiente, desalineado, más allá de la página y en la guardia.
+    for ([_]u64{ stack_va, stack_va + 16, stack_va + min_stack - 16, stack_top - 72, stack_top - 48, stack_top, stack_top + 16, guard_va, guard_va + 64 }) |va| {
+        put(u64, &bytes, 136, va);
+        try t.expectError(error.InvalidSegment, parse(&bytes));
+    }
+    // Solo datos: ni código ni constantes en una página escribible.
+    put(u64, &bytes, 136, stack_top - 64);
+    put(u32, &bytes, 124, 4);
+    try t.expectError(error.InvalidSegment, parse(&bytes));
+    put(u32, &bytes, 124, 5);
+    try t.expectError(error.InvalidSegment, parse(&bytes));
+    // Y solo uno, aunque no se solapen.
+    put(u32, &bytes, 124, 6);
+    put(u16, &bytes, 56, 3);
+    @memcpy(bytes[176..232], bytes[120..176]);
+    put(u64, &bytes, 176 + 16, stack_top - 128);
+    try t.expectError(error.OverlappingPages, parse(&bytes));
 }
 
 test "ELF en su sitio: cabecera dentro de RX, nunca datos, y páginas enteras" {

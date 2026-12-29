@@ -1,5 +1,8 @@
 # Hito 07 — Primer programa aislado en EL0
 
+> Desde el [hito 35](37-user-window.md), las aplicaciones viven en `TTBR1`, a partir de
+> `0xfffffffffe000000`, con una tabla por proceso. Lo que sigue describe el diseño original.
+
 ## Privilegios
 
 Un hilo EL1 tiene capacidad de configurar la CPU, MMU y MMIO; un programa EL0 no. El objetivo es que un defecto del programa no pueda leer/escribir datos del kernel ni ejecutar páginas NX. No equivale todavía a ejecutar procesos arbitrarios de forma segura: la primera prueba es original y conocida, no una ABI.

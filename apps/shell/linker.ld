@@ -7,11 +7,11 @@ PHDRS {
     data PT_LOAD FLAGS(6);
 }
 SECTIONS {
-    . = 0xc0000000;
+    . = 0xfffffffffe000000;
     .text ALIGN(4096) : { *(.text .text.*) } :text
-    . = 0xc0002000;
+    . = 0xfffffffffe002000;
     .rodata ALIGN(4096) : { *(.rodata .rodata.* .srodata .srodata.*) } :ro
-    . = 0xc0004000;
+    . = 0xfffffffffe004000;
     .data ALIGN(4096) : { *(.data .data.* .sdata .sdata.* .got .got.*) } :data
     /* Sin alinear a página: el resto de la de .data ya está reservado. */
     .bss ALIGN(16) (NOLOAD) : {

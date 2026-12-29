@@ -1,4 +1,4 @@
-//! MMU EL1 en QEMU virt; rama EL0 desmontable con barreras y TLBI.
+//! MMU en QEMU virt: kernel fijo en TTBR0; en TTBR1, la ventana del proceso activo.
 const paging = @import("paging.zig");
 const physical = @import("physical.zig");
 const pmm = @import("pmm.zig");
@@ -179,11 +179,11 @@ pub fn init(comptime probes: bool) !void {
     }
 
     // Tras activar, ningún error puede devolver los marcos de tablas al PMM.
-    cpu.nano_mmu_enable(tables.root, paging.mair, paging.tcr);
+    cpu.nano_mmu_enable(tables.root, paging.mair, paging.tcr, @intFromPtr(&idle));
     enabled = true;
     if (cpu.nano_read_sctlr() & paging.sctlr_enabled != paging.sctlr_enabled or
         cpu.nano_read_tcr() != paging.tcr or cpu.nano_read_mair() != paging.mair or
-        cpu.nano_read_ttbr0() != tables.root)
+        cpu.nano_read_ttbr0() != tables.root or cpu.nano_read_ttbr1() != @intFromPtr(&idle))
         return error.MMURegisters;
     printRegisters();
     _ = try expectTranslation(start, start);
@@ -243,25 +243,21 @@ pub fn isWritableIdentityFrame(pa: u64) bool {
     return true;
 }
 
-/// Ventana exclusiva L1[3]. El código debe ser una página RO/NX de kernel.
+/// Ventana de la autoprueba. El código debe ser una página RO/NX de kernel.
 pub fn attachUser(code_pa: u64) !paging.UserBranch {
     if (!cpu.irqsMasked()) return error.IrqMustBeMasked;
     var storage: Storage = .{};
     epoch += 1;
-    const slot: *volatile u64 = &storage.table(tables.root)[paging.user_root_index];
-    if (slot.* != 0) return error.UserWindowBusy;
-    if (!tables.matchesPage(&storage, code_pa, code_pa, .rodata) or physical.allocator.state(code_pa) != .reserved)
+    if (windowBusy()) return error.UserWindowBusy;
+    if (!isReadOnlyAlias(code_pa) or physical.allocator.state(code_pa) != .reserved)
         return error.InvalidUserCode;
     var branch = try paging.UserBranch.create(&storage, code_pa);
     errdefer branch.destroy(&storage);
     for (branch.frames) |pa| {
         if (!isWritableIdentityFrame(pa)) return error.InvalidUserFrameMapping;
     }
-    // Invalid -> valid. Publicar descendientes ya inicializados antes de
-    // invalidar traducciones negativas o antiguas y permitir ERET a EL0.
-    cpu.nano_dsb();
-    slot.* = branch.rootEntry();
-    cpu.nano_sync_tlb();
+    branch.asid = try acquireSpace(branch.rootEntry());
+    cpu.nano_switch_space(spaceOf(branch.asid));
     return branch;
 }
 
@@ -269,19 +265,28 @@ pub fn attachUser(code_pa: u64) !paging.UserBranch {
 pub fn detachUser(branch: *paging.UserBranch) !void {
     if (!cpu.irqsMasked()) return error.IrqMustBeMasked;
     var storage: Storage = .{};
-    const slot: *volatile u64 = &storage.table(tables.root)[paging.user_root_index];
-    if (branch.count != paging.user_frame_count or slot.* != branch.rootEntry())
-        return error.InvalidUserWindow;
+    if (branch.count != paging.user_frame_count or !published(branch.asid, branch.rootEntry()) or
+        cpu.nano_read_ttbr1() != spaceOf(branch.asid)) return error.InvalidUserWindow;
     epoch += 1;
-    slot.* = 0;
-    cpu.nano_sync_tlb();
+    cpu.nano_switch_space(@intFromPtr(&idle));
+    releaseSpace(&branch.asid);
     branch.destroy(&storage);
 }
 
-/// Recorre las tablas que la CPU está usando ahora, no las que deberían ser.
-pub fn matchesUserPage(va: u64, pa: u64, kind: paging.Kind) bool {
+/// La dirección identidad del kernel para un marco con código o constantes de EL0.
+pub fn isReadOnlyAlias(pa: u64) bool {
     var storage: Storage = .{};
-    return paging.Builder.matchesPageFrom(&storage, cpu.nano_read_ttbr0() & paging.root_mask, va, pa, kind);
+    return tables.matchesPage(&storage, pa, pa, .rodata);
+}
+
+/// Recorre la ventana que la CPU está usando ahora, no la que debería ser.
+pub fn matchesUserPage(va: u64, pa: u64, kind: paging.Kind) bool {
+    return windowMatches(@ptrFromInt(cpu.nano_read_ttbr1() & paging.window_mask), va, pa, kind);
+}
+
+noinline fn windowMatches(root: *const paging.WindowRoot, va: u64, pa: u64, kind: paging.Kind) bool {
+    var storage: Storage = .{};
+    return root.matchesPage(&storage, va, pa, kind);
 }
 
 pub fn identityPermissionStatus(pa: u64) !u64 {
@@ -292,49 +297,53 @@ pub fn identityPermissionStatus(pa: u64) !u64 {
 
 /// La misma comprobación sobre un proceso que no está activo.
 pub fn matchesProcessPage(branch: *const paging.ProcessBranch, va: u64, pa: u64, kind: paging.Kind) bool {
-    if (branch.asid == 0) return false;
-    var storage: Storage = .{};
-    return paging.Builder.matchesPageFrom(&storage, @intFromPtr(&roots[branch.asid - 1]), va, pa, kind);
+    return branch.asid != 0 and windowMatches(&roots[branch.asid - 1], va, pa, kind);
 }
 
-/// ¿Hay un espacio EL0 publicado? Un proceso, en TTBR0; la autoprueba, en la
-/// raíz del kernel.
+/// ¿Hay un espacio EL0 publicado?
 fn windowBusy() bool {
-    var storage: Storage = .{};
-    const slot: *const volatile u64 = &storage.table(tables.root)[paging.user_root_index];
-    return cpu.nano_read_ttbr0() != tables.root or slot.* != 0;
+    return cpu.nano_read_ttbr1() != @intFromPtr(&idle);
 }
 
-/// Raíz L1 de cada proceso vivo: las entradas del kernel más su ventana EL0. La
-/// posición decide el ASID (posición + 1; el 0 es del kernel). Con cuatro
-/// procesos como máximo no hay que reciclar ASID ni repartir generaciones: uno
-/// se libera ya invalidado y nunca se asigna con entradas viejas en el TLB.
+/// Raíz de cada ventana EL0 viva: 128 bytes, solo con la L3 de su dueño. La posición
+/// decide el ASID (posición + 1). Con cuatro procesos como máximo no hay que reciclar
+/// ASID ni repartir generaciones: uno se libera ya invalidado y nunca se asigna con
+/// entradas viejas en el TLB. Las tablas del kernel están en TTBR0 y no se copian.
 const max_spaces = 4;
-const Root = extern struct { entries: [paging.root_entries]u64 align(64) };
-var roots: [max_spaces]Root = undefined;
+/// Un hueco libre está siempre entero a cero.
+var roots = [_]paging.WindowRoot{.{}} ** max_spaces;
 var spaces: u8 = 0;
+/// Sin proceso, TTBR1 apunta aquí, con ASID 0: ninguna dirección EL0 traduce.
+var idle: paging.WindowRoot = .{};
 
-fn acquireSpace(branch: *paging.ProcessBranch) !void {
+fn acquireSpace(entry: u64) !u8 {
     const free = @ctz(~spaces);
-    if (free >= max_spaces) return error.NoAddressSpace;
-    var storage: Storage = .{};
-    // Las entradas L1 del kernel no cambian después de encender la MMU.
-    roots[free].entries = storage.table(tables.root)[0..paging.root_entries].*;
-    roots[free].entries[paging.user_root_index] = branch.rootEntry();
+    if (free >= max_spaces or entryOf(free + 1).* != 0) return error.NoAddressSpace;
+    entryOf(free + 1).* = entry;
     spaces |= @as(u8, 1) << @intCast(free);
-    branch.asid = free + 1;
+    return free + 1;
 }
 
-fn releaseSpace(branch: *paging.ProcessBranch) void {
-    if (branch.asid == 0) return;
-    roots[branch.asid - 1].entries[paging.user_root_index] = 0;
-    cpu.nano_sync_tlb_asid(branch.asid);
-    spaces &= ~(@as(u8, 1) << @intCast(branch.asid - 1));
-    branch.asid = 0;
+/// Solo con otra raíz en TTBR1.
+fn releaseSpace(asid: *u8) void {
+    if (asid.* == 0) return;
+    entryOf(asid.*).* = 0;
+    cpu.nano_sync_tlb_asid(asid.*);
+    spaces &= ~(@as(u8, 1) << @intCast(asid.* - 1));
+    asid.* = 0;
 }
 
-fn spaceOf(branch: *const paging.ProcessBranch) u64 {
-    return @intFromPtr(&roots[branch.asid - 1]) | @as(u64, branch.asid) << 48;
+/// Por puntero: indexar un array por valor lo copia entero.
+fn entryOf(asid: u8) *u64 {
+    return &roots[asid - 1].entries[0];
+}
+
+fn spaceOf(asid: u8) u64 {
+    return @intFromPtr(&roots[asid - 1]) | @as(u64, asid) << 48;
+}
+
+fn published(asid: u8, entry: u64) bool {
+    return asid != 0 and entryOf(asid).* == entry;
 }
 
 pub fn prepareProcess(branch: *paging.ProcessBranch, specs: []const paging.PageSpec, budget: ?usize) !void {
@@ -349,7 +358,7 @@ pub fn prepareProcess(branch: *paging.ProcessBranch, specs: []const paging.PageS
         if (physical.allocator.state(pa) != .allocated or !isWritableIdentityFrame(pa))
             return error.InvalidProcessFrame;
     }
-    try acquireSpace(branch);
+    branch.asid = try acquireSpace(branch.rootEntry());
 }
 
 /// BBM de una hoja ya activa; no se divide un bloque de 2 MiB en este hito.
@@ -393,7 +402,7 @@ pub fn sealProcess(branch: *paging.ProcessBranch) !void {
             if (mapping.sealed) return error.AlreadySealed;
             if (mapping.kind == .user_code) cpu.nano_sync_instruction_page(mapping.pa);
             if (mapping.borrowed) {
-                if (!isKernelRodata(mapping.pa) or !matchesUserPage(mapping.pa, mapping.pa, .rodata)) return error.BorrowedPageOutside;
+                if (!isKernelRodata(mapping.pa) or !isReadOnlyAlias(mapping.pa)) return error.BorrowedPageOutside;
             } else try changeIdentity(mapping.pa, .data, .rodata);
             mapping.sealed = true;
             if (cpu.nano_translate_write(mapping.pa) & 1 == 0) return error.IdentityStillWritable;
@@ -406,20 +415,19 @@ pub fn sealProcess(branch: *paging.ProcessBranch) !void {
 /// traducciones pueden seguir en el TLB.
 pub fn activateProcess(branch: *const paging.ProcessBranch) !void {
     if (!cpu.irqsMasked()) return error.IrqMustBeMasked;
-    if (windowBusy() or branch.asid == 0 or !branch.complete() or
-        roots[branch.asid - 1].entries[paging.user_root_index] != branch.rootEntry()) return error.InvalidProcessBranch;
+    if (windowBusy() or !branch.complete() or !published(branch.asid, branch.rootEntry())) return error.InvalidProcessBranch;
     for (branch.mappings[0..branch.count]) |mapping| {
         if (mapping.kind != .user_data and !mapping.sealed) return error.UnsealedProcess;
     }
-    cpu.nano_switch_space(spaceOf(branch));
+    cpu.nano_switch_space(spaceOf(branch.asid));
 }
 
-/// De un proceso activo a otro con una sola escritura de TTBR0. El llamador
+/// De un proceso activo a otro con una sola escritura de TTBR1. El llamador
 /// garantiza que `to` ya se activó y auditó con los mapeos actuales (epoch).
 pub fn switchProcess(from: *const paging.ProcessBranch, to: *const paging.ProcessBranch) bool {
-    if (from.asid == 0 or to.asid == 0 or cpu.nano_read_ttbr0() != spaceOf(from) or
-        roots[to.asid - 1].entries[paging.user_root_index] != to.rootEntry()) return false;
-    cpu.nano_switch_space(spaceOf(to));
+    if (from.asid == 0 or cpu.nano_read_ttbr1() != spaceOf(from.asid) or
+        !published(to.asid, to.rootEntry())) return false;
+    cpu.nano_switch_space(spaceOf(to.asid));
     return true;
 }
 
@@ -431,10 +439,10 @@ pub fn publishProcess(branch: *paging.ProcessBranch) !void {
 
 pub fn deactivateProcess(branch: *const paging.ProcessBranch) !void {
     if (!cpu.irqsMasked()) return error.IrqMustBeMasked;
-    if (branch.asid == 0 or cpu.nano_read_ttbr0() != spaceOf(branch)) return error.InvalidProcessBranch;
-    // Con la raíz del kernel, la ventana EL0 no existe: nada puede usar las
-    // traducciones que queden bajo el ASID del proceso.
-    cpu.nano_switch_space(tables.root);
+    if (branch.asid == 0 or cpu.nano_read_ttbr1() != spaceOf(branch.asid)) return error.InvalidProcessBranch;
+    // Con la raíz vacía y el ASID 0, nada puede usar las traducciones que queden
+    // bajo el ASID del proceso.
+    cpu.nano_switch_space(@intFromPtr(&idle));
 }
 
 /// Retirada transaccional desde EL1, nunca desde el manejador de excepción.
@@ -449,13 +457,13 @@ pub const shared_va: u64 = paging.process_guard_va - paging.page_size;
 pub fn mapShared(branch: *const paging.ProcessBranch, pa: u64, writable: bool) !void {
     if (!cpu.irqsMasked()) return error.IrqMustBeMasked;
     var storage: Storage = .{};
-    if (windowBusy() or branch.frame_count < 2 or
+    if (windowBusy() or branch.frame_count < 1 or
         physical.allocator.state(pa) != .allocated or !isWritableIdentityFrame(pa))
         return error.InvalidSharedFrame;
     for (branch.frames[0..branch.frame_count]) |frame| {
         if (pa == frame) return error.SharedOwnedFrame;
     }
-    const slot = &storage.table(branch.frames[1])[(shared_va >> 12) & 511];
+    const slot = &storage.table(branch.frames[0])[(shared_va >> 12) & 511];
     if (slot.* != 0) return error.SharedMappingConflict;
     epoch += 1;
     slot.* = try paging.descriptor(pa, .page, if (writable) .user_data else .user_rodata);
@@ -464,8 +472,8 @@ pub fn mapShared(branch: *const paging.ProcessBranch, pa: u64, writable: bool) !
 pub fn unmapShared(branch: *const paging.ProcessBranch, pa: u64, writable: bool) !void {
     if (!cpu.irqsMasked()) return error.IrqMustBeMasked;
     var storage: Storage = .{};
-    if (windowBusy() or branch.frame_count < 2) return error.InvalidSharedFrame;
-    const slot = &storage.table(branch.frames[1])[(shared_va >> 12) & 511];
+    if (windowBusy() or branch.frame_count < 1) return error.InvalidSharedFrame;
+    const slot = &storage.table(branch.frames[0])[(shared_va >> 12) & 511];
     if (slot.* != try paging.descriptor(pa, .page, if (writable) .user_data else .user_rodata))
         return error.InvalidSharedFrame;
     epoch += 1;
@@ -478,7 +486,7 @@ pub fn discardProcess(branch: *paging.ProcessBranch) void {
     var storage: Storage = .{};
     epoch += 1;
     // Antes de limpiar y devolver los marcos: ninguna traducción los alcanza ya.
-    releaseSpace(branch);
+    releaseSpace(&branch.asid);
     unseal(branch);
     branch.destroy(&storage);
 }

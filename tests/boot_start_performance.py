@@ -21,7 +21,7 @@ def compare(rows):
         assert row["blocks"] == reference["blocks"] and row["pages"] == reference["pages"]
         assert row["range_checks"] == row["blocks"] * (8 if row["range_backend"] == "bitmap" else 512)
         assert row["restored_pages"] - reference["restored_pages"] == reference["kernel_pages"] - row["kernel_pages"]
-        assert row["active_pages"] == row["restored_pages"] - 26
+        assert row["active_pages"] == row["restored_pages"] - 19
         assert row["captures"] == reference["captures"] == 9
         assert row["disk_sha256"] == reference["disk_sha256"]
         assert (row["reads"], row["writes"], row["flushes"]) == (10, 6, 2)

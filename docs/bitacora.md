@@ -732,3 +732,18 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
 - Primera ejecución en silicio ARM64, en un ejecutor de GitHub: solo rutinas sueltas,
   porque no tiene KVM. Borrar una página es 32 veces más rápido que con `compiler_rt`.
   [Informe](36-bigger-editor.md).
+
+## Hito 35 — Aplicaciones en TTBR1
+
+- El escritorio baja de 244 a 216 KiB y arranca con esa RAM exacta. 160/160 en Small,
+  159/159 en Debug.
+- La primera versión se quedó en 220: el código creció 264 bytes y se salió de su página.
+  Leer una entrada de la raíz copiaba la raíz entera, 128 bytes, porque Zig indexa por
+  valor un array que está dentro de una estructura. Ahora se lee por puntero.
+- La primera medida con poca RAM usó por error la imagen del hito 34: `zig build test` no
+  reinstala `zig-out`.
+- El enlazador avisó de que `.bss` se alineaba a 64 con raíces de 128. Corregido.
+- `idle_performance.py` anotaba 28 páginas dinámicas aunque comprobaba 26. Era un resto
+  del hito 34.
+- Un error deliberado pasó desapercibido y otro sigue sin prueba que lo provoque.
+  [Informe](37-user-window.md).

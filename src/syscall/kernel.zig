@@ -15,7 +15,8 @@ const vfs = @import("../fs/vfs.zig");
 const audit = @import("../audit.zig");
 
 comptime {
-    if (span.page_size != paging.page_size or span.va_limit != paging.va_limit or span.pa_limit != paging.pa_limit)
+    if (span.page_size != paging.page_size or span.va_base != paging.window_base or
+        span.va_size != paging.block_size or span.pa_limit != paging.pa_limit)
         @compileError("geometria de rango y MMU incompatible");
     if (abi.max_path != vfs.max_path) @compileError("limite de ruta ABI/VFS incompatible");
 }
@@ -34,9 +35,9 @@ pub const Window = struct {
     pub fn fromBranch(code_pa: u64, branch: *const paging.UserBranch) Window {
         var result: Window = .{ .count = 3 };
         result.pages[0..3].* = .{
-            .{ .va = paging.user_code_va, .pa = code_pa, .access = .rx },
-            .{ .va = paging.user_data_va, .pa = branch.dataPA(), .access = .rw },
-            .{ .va = paging.user_stack_va, .pa = branch.stackPA(), .access = .rw },
+            .{ .va = paging.user_code_va, .pa = @intCast(code_pa), .access = .rx },
+            .{ .va = paging.user_data_va, .pa = @intCast(branch.dataPA()), .access = .rw },
+            .{ .va = paging.user_stack_va, .pa = @intCast(branch.stackPA()), .access = .rw },
         };
         return result;
     }
@@ -47,7 +48,7 @@ pub const Window = struct {
         self.epoch = 0;
         for (branch.mappings[0..branch.count], 0..) |mapping, i| {
             self.pages[i] = .{
-                .va = mapping.va, .pa = mapping.pa,
+                .va = mapping.va(), .pa = mapping.pa,
                 .access = switch (mapping.kind) {
                     .user_code => .rx,
                     .user_rodata => .ro,
@@ -107,7 +108,7 @@ pub const Window = struct {
                 // Marco propio del proceso o, si es prestada, .rodata del kernel.
                 const expected: pmm.State = if (self.owned and !virtual.isKernelRodata(page.pa)) .allocated else .reserved;
                 if (physical.allocator.state(page.pa) != expected or
-                    !virtual.matchesUserPage(page.pa, page.pa, .rodata)) return error.InvalidCodeAlias;
+                    !virtual.isReadOnlyAlias(page.pa)) return error.InvalidCodeAlias;
             },
             .rw => {
                 if (physical.allocator.state(page.pa) != .allocated or

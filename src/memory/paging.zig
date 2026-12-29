@@ -1,12 +1,17 @@
-//! Traducción etapa 1 EL1, TTBR0, VA de 32 bits, PA de 32 bits, gránulo de 4 KiB.
-//! Constructor offline y rama de usuario desmontable. Publicación activa en virtual.zig.
+//! Traducción etapa 1, PA de 32 bits, gránulo de 4 KiB. El kernel va en TTBR0, con VA
+//! bajas de 32 bits; EL0, en TTBR1, con una ventana alta de 32 MiB por proceso.
+//! Constructor offline y ramas de usuario desmontables. Publicación en virtual.zig.
 pub const page_size: u64 = 4096;
 pub const block_size: u64 = 2 * 1024 * 1024;
 pub const va_limit: u64 = 1 << 32;
-/// Con VA de 32 bits la raíz L1 tiene 4 entradas de 1 GiB: 32 bytes, alineados a
-/// 64. Por eso cada proceso puede tener la suya sin gastar una página.
-pub const root_entries = 4;
-pub const root_mask: u64 = 0x0000_ffff_ffff_ffc0; // BADDR de TTBR0, sin ASID
+/// Ventana de EL0: las últimas 32 MiB del espacio de 64 bits. Con T1SZ=39 el recorrido
+/// empieza en L2 y la raíz son 16 entradas de 2 MiB, 128 bytes: a cada proceso le basta
+/// una tabla de 4 KiB, la L3. Por debajo de la ventana, EL0 no tiene ninguna hoja.
+pub const window_bits = 25;
+pub const window_base: u64 = 0 -% (@as(u64, 1) << window_bits);
+pub const window_entries = 1 << (window_bits - 21);
+pub const window_root_size = window_entries * 8;
+pub const window_mask: u64 = 0x0000_ffff_ffff_ffff & ~@as(u64, window_root_size - 1); // BADDR, sin ASID
 pub const pa_limit: u64 = 1 << 32;
 pub const address_mask: u64 = 0x0000_ffff_ffff_f000;
 pub const max_tables = 96;
@@ -56,7 +61,7 @@ pub const Kind = enum {
 
 pub const mair: u64 = 0xff00; // índice 0=Device-nGnRnE; índice 1=Normal WB/WA.
 pub const tcr: u64 = 32 | (1 << 8) | (1 << 10) | (3 << 12) | // T0SZ=32, TG0=4KiB, WBWA, ISH
-    (25 << 16) | (1 << 23) | (1 << 24) | (1 << 26) | (3 << 28) | (2 << 30); // TTBR1 deshabilitado, TG1=4KiB, IPS=0
+    ((64 - window_bits) << 16) | (1 << 22) | (1 << 24) | (1 << 26) | (3 << 28) | (2 << 30); // T1SZ, A1=ASID de TTBR1, WBWA, ISH, TG1=4KiB, IPS=0
 pub const sctlr_enabled: u64 = (1 << 0) | (1 << 2) | (1 << 12) | (1 << 19); // M, C, I, WXN
 
 pub fn descriptor(pa: u64, size: Size, kind: Kind) !u64 {
@@ -64,6 +69,11 @@ pub fn descriptor(pa: u64, size: Size, kind: Kind) !u64 {
     const alignment = if (size == .page) page_size else block_size;
     if (pa >= pa_limit or pa % alignment != 0) return error.InvalidPhysicalAddress;
     return pa | kind.attributes() | @as(u64, if (size == .page) 3 else 1);
+}
+
+/// ¿Es `bits` exactamente la hoja de 4 KiB que descriptor() daría para `pa`?
+fn isPage(bits: u64, pa: u64, kind: Kind) bool {
+    return pa & ~(pa_limit - page_size) == 0 and bits == pa | kind.attributes() | 3;
 }
 
 fn index(va: u64, shift: u6) usize {
@@ -150,50 +160,43 @@ pub const Builder = struct {
         self.pages += count;
     }
 
-    const Leaf = struct { bits: u64, size: Size };
-
-    fn leaf(self: *const Builder, storage: anytype, va: u64) ?Leaf {
-        if (self.table_count == 0) return null;
-        return leafFrom(storage, self.root, va);
+    /// Descriptor de la hoja que traduce `va`, o 0. Sus dos bits bajos dicen el
+    /// tamaño: 3 es una página y 1 un bloque de 2 MiB.
+    fn leaf(self: *const Builder, storage: anytype, va: u64) u64 {
+        if (self.table_count == 0 or va >= va_limit) return 0;
+        const l1 = storage.table(self.root)[index(va, 30)];
+        if (l1 & 3 != 3) return 0;
+        const l2 = storage.table(l1 & address_mask)[index(va, 21)];
+        if (l2 & 3 != 3) return if (l2 & 1 != 0) l2 else 0;
+        const l3 = storage.table(l2 & address_mask)[index(va, 12)];
+        return if (l3 & 3 == 3) l3 else 0;
     }
 
-    fn leafFrom(storage: anytype, root: u64, va: u64) ?Leaf {
-        if (va >= va_limit) return null;
-        const l1 = storage.table(root)[index(va, 30)];
-        if (l1 & 3 != 3) return null;
-        const l2 = storage.table(l1 & address_mask)[index(va, 21)];
-        if (l2 & 3 == 1) return .{ .bits = l2, .size = .block };
-        if (l2 & 3 != 3) return null;
-        const l3 = storage.table(l2 & address_mask)[index(va, 12)];
-        if (l3 & 3 != 3) return null;
-        return .{ .bits = l3, .size = .page };
+    fn leafSize(bits: u64) Size {
+        return if (bits & 2 != 0) .page else .block;
     }
 
     /// Consulta software de las tablas; la prueba en QEMU usa AT y PAR_EL1.
     pub fn resolve(self: *const Builder, storage: anytype, va: u64) ?u64 {
-        const entry = self.leaf(storage, va) orelse return null;
-        const alignment = if (entry.size == .page) page_size else block_size;
-        return (entry.bits & address_mask) + va % alignment;
+        const bits = self.leaf(storage, va);
+        if (bits == 0) return null;
+        const alignment = if (leafSize(bits) == .page) page_size else block_size;
+        return (bits & address_mask) + va % alignment;
     }
 
     /// Asegura que la hoja real describe memoria Normal, identidad, RW/NX,
     /// sin permisos EL0. No modifica las tablas activas.
     pub fn isIdentityData(self: *const Builder, storage: anytype, va: u64) bool {
-        const entry = self.leaf(storage, va) orelse return false;
-        const alignment = if (entry.size == .page) page_size else block_size;
-        const expected = descriptor(va & ~(alignment - 1), entry.size, .data) catch return false;
-        return entry.bits == expected;
+        const bits = self.leaf(storage, va);
+        if (bits == 0) return false;
+        const size = leafSize(bits);
+        const alignment = if (size == .page) page_size else block_size;
+        const expected = descriptor(va & ~(alignment - 1), size, .data) catch return false;
+        return bits == expected;
     }
 
     pub fn matchesPage(self: *const Builder, storage: anytype, va: u64, pa: u64, kind: Kind) bool {
-        return self.table_count != 0 and matchesPageFrom(storage, self.root, va, pa, kind);
-    }
-
-    /// Igual, desde una raíz concreta: la del proceso cargada en TTBR0.
-    pub fn matchesPageFrom(storage: anytype, root: u64, va: u64, pa: u64, kind: Kind) bool {
-        const entry = leafFrom(storage, root, va) orelse return false;
-        const expected = descriptor(pa, .page, kind) catch return false;
-        return entry.size == .page and entry.bits == expected;
+        return isPage(self.leaf(storage, va), pa, kind);
     }
 
     /// Solo hoja identidad de 4 KiB: no dividir bloques activos en este hito.
@@ -206,26 +209,39 @@ pub const Builder = struct {
     }
 
     pub fn mappedSize(self: *const Builder, storage: anytype, va: u64) ?Size {
-        const entry = self.leaf(storage, va) orelse return null;
-        return entry.size;
+        const bits = self.leaf(storage, va);
+        return if (bits == 0) null else leafSize(bits);
     }
 
 };
 
-// Ventana de 1 GiB dedicada a EL0, en L1[3]. Solo se ocupan tres hojas L3.
+/// Raíz L2 de una ventana EL0. Vacía, la de «ningún proceso».
+pub const WindowRoot = extern struct {
+    entries: [window_entries]u64 align(window_root_size) = [_]u64{0} ** window_entries,
+
+    pub fn matchesPage(self: *const WindowRoot, storage: anytype, va: u64, pa: u64, kind: Kind) bool {
+        if (va < window_base) return false;
+        const slot = &self.entries[@intCast((va - window_base) >> 21)]; // por valor copiaría la raíz
+        const l2 = slot.*;
+        if (l2 & 3 != 3) return false; // EL0 nunca usa bloques
+        return isPage(storage.table(l2 & address_mask)[index(va, 12)], pa, kind);
+    }
+};
+
+// Autoprueba estática: código, datos y pila en el primer L3 de la ventana.
 // La rama se construye desconectada; el código no pertenece a la rama,
-// es una página RO dedicada en el kernel. Datos/pila y tablas sí.
-pub const user_code_va: u64 = 0xc0000000;
+// es una página RO dedicada en el kernel. Datos/pila y tabla sí.
+pub const user_code_va: u64 = window_base;
 pub const user_guard_va: u64 = user_code_va + page_size;
 pub const user_data_va: u64 = user_code_va + 2 * page_size;
 pub const user_stack_va: u64 = user_code_va + 4 * page_size;
 pub const user_stack_top: u64 = user_stack_va + page_size;
-pub const user_root_index: usize = 3;
-pub const user_frame_count: usize = 4;
+pub const user_frame_count: usize = 3;
 
 pub const UserBranch = struct {
     frames: [user_frame_count]u64 = [_]u64{0} ** user_frame_count,
     count: usize = 0,
+    asid: u8 = 0,
 
     pub fn create(storage: anytype, code_pa: u64) !UserBranch {
         const code = try descriptor(code_pa, .page, .user_code);
@@ -241,9 +257,7 @@ pub const UserBranch = struct {
             self.frames[self.count] = pa;
             self.count += 1;
         }
-        const l2 = storage.table(self.frames[0]);
-        const l3 = storage.table(self.frames[1]);
-        l2[0] = self.frames[1] | 3;
+        const l3 = storage.table(self.frames[0]);
         l3[index(user_code_va, 12)] = code;
         l3[index(user_data_va, 12)] = try descriptor(self.dataPA(), .page, .user_data);
         l3[index(user_stack_va, 12)] = try descriptor(self.stackPA(), .page, .user_data);
@@ -255,11 +269,11 @@ pub const UserBranch = struct {
     }
 
     pub fn dataPA(self: *const UserBranch) u64 {
-        return self.frames[2];
+        return self.frames[1];
     }
 
     pub fn stackPA(self: *const UserBranch) u64 {
-        return self.frames[3];
+        return self.frames[2];
     }
 
     /// Solo desconectada, y después de TLBI si estuvo activa.
@@ -307,6 +321,20 @@ test "descriptores: RO/X, RO/NX, RW/NX, Device y límites" {
     try t.expect(device & (7 << 2) == 0 and device & (1 << 53) != 0);
     try t.expectError(error.InvalidPhysicalAddress, descriptor(pa_limit, .page, .data));
     try t.expectError(error.InvalidPhysicalAddress, descriptor(4096, .block, .data));
+}
+
+test "isPage equivale a comparar con descriptor()" {
+    const t = @import("std").testing;
+    for ([_]u64{ 0, 0x1000, 0x40100000, 0x40100001, 0x40100800, pa_limit - page_size, pa_limit, pa_limit + 0x1000, 1 << 48, @as(u64, 0) -% page_size }) |pa| {
+        inline for (@typeInfo(Kind).@"enum".fields) |field| {
+            const kind: Kind = @enumFromInt(field.value);
+            const naive = pa | kind.attributes() | 3;
+            if (descriptor(pa, .page, kind)) |bits| {
+                try t.expect(isPage(bits, pa, kind));
+                for ([_]u6{ 0, 1, 6, 7, 11, 12, 31, 53, 54 }) |bit| try t.expect(!isPage(bits ^ @as(u64, 1) << bit, pa, kind));
+            } else |_| try t.expect(!isPage(naive, pa, kind));
+        }
+    }
 }
 
 test "tablas dispersas, alias, bloque y conflictos" {
@@ -395,17 +423,16 @@ test "EL0: AP, UXN/PXN, nG y hojas separadas" {
     defer builder.deinit(&storage);
     try builder.map(&storage, 0x40100000, 0x40100000, .page, .rodata);
     var branch = try UserBranch.create(&storage, 0x40100000);
-    try t.expectEqual(@as(usize, 7), storage.count);
-    try t.expect(builder.resolve(&storage, user_code_va) == null);
-    storage.table(builder.root)[user_root_index] = branch.rootEntry();
-    try t.expect(builder.matchesPage(&storage, user_code_va, 0x40100000, .user_code));
-    try t.expect(builder.matchesPage(&storage, user_data_va, branch.dataPA(), .user_data));
-    try t.expect(builder.matchesPage(&storage, user_stack_va, branch.stackPA(), .user_data));
+    try t.expectEqual(@as(usize, 6), storage.count);
+    var root: WindowRoot = .{};
+    root.entries[0] = branch.rootEntry();
+    try t.expect(root.matchesPage(&storage, user_code_va, 0x40100000, .user_code));
+    try t.expect(root.matchesPage(&storage, user_data_va, branch.dataPA(), .user_data));
+    try t.expect(root.matchesPage(&storage, user_stack_va, branch.stackPA(), .user_data));
     try t.expect(branch.dataPA() != branch.stackPA());
-    try t.expect(builder.resolve(&storage, user_guard_va) == null);
-    try t.expect(builder.resolve(&storage, user_stack_top) == null);
+    for ([_]u64{ user_guard_va, user_stack_top }) |va|
+        try t.expectEqual(@as(u64, 0), storage.table(branch.frames[0])[index(va, 12)]);
     try t.expect(builder.matchesPage(&storage, 0x40100000, 0x40100000, .rodata));
-    storage.table(builder.root)[user_root_index] = 0;
     branch.destroy(&storage);
     try t.expectEqual(@as(usize, 3), storage.count);
     try t.expect(builder.resolve(&storage, user_code_va) == null);
@@ -421,25 +448,32 @@ test "EL0: agotamiento de rama desconectada revierte todos los marcos" {
 }
 
 // Rama de proceso independiente de la prueba estática: máximo 16 páginas
-// de imagen y una de pila, todas dentro del primer L3 de L1[3].
+// de imagen y una de pila, todas dentro del primer L3 de la ventana.
 pub const process_max_image_pages = 16;
 pub const process_max_pages = process_max_image_pages + 1;
-pub const process_stack_va: u64 = 0xc01fe000;
+pub const process_stack_va: u64 = window_base + block_size - 2 * page_size;
 pub const process_stack_top: u64 = process_stack_va + page_size;
 pub const process_guard_va: u64 = process_stack_va - page_size;
 /// Con `pa`, la página es de la imagen del kernel: se mapea sin poseerla. 32 bits:
 /// la lista vive en la pila de arranque, que en Debug va justa.
 pub const PageSpec = struct { va: u64, pa: u32 = 0, kind: Kind };
-/// VA de la ventana de proceso y PA caben en 32 bits (process_stack_top y
-/// pa_limit); con 17 por proceso, la mitad de tamaño se nota en .bss.
-pub const ImageMapping = struct { va: u32, pa: u32, kind: Kind, sealed: bool = false, borrowed: bool = false };
-comptime {
-    if (process_stack_top > pa_limit) @compileError("ImageMapping necesita VA de 64 bits");
-}
+/// Desplazamiento en la ventana y PA en 32 bits: con 17 por proceso, la mitad de
+/// tamaño se nota en .bss.
+pub const ImageMapping = struct {
+    offset: u32,
+    pa: u32,
+    kind: Kind,
+    sealed: bool = false,
+    borrowed: bool = false,
+
+    pub fn va(self: *const ImageMapping) u64 {
+        return window_base + self.offset;
+    }
+};
 
 pub const ProcessBranch = struct {
-    asid: u8 = 0, // elige también la raíz L1; 0 es la del kernel, sin proceso
-    frames: [process_max_pages + 2]u64 = undefined,
+    asid: u8 = 0, // elige también la raíz de TTBR1; 0 es la vacía, sin proceso
+    frames: [process_max_pages + 1]u64 = undefined,
     frame_count: usize = 0,
     mappings: [process_max_pages]ImageMapping = undefined,
     count: usize = 0,
@@ -470,12 +504,12 @@ pub const ProcessBranch = struct {
             return error.InvalidProcessPage;
         // Lo prestado nunca se escribe.
         if (spec.pa != 0 and spec.kind == .user_data) return error.InvalidProcessPage;
-        const l3 = storage.table(self.frames[1]);
+        const l3 = storage.table(self.frames[0]);
         const slot = &l3[index(spec.va, 12)];
         if (slot.* != 0) return error.MappingConflict;
         const pa = if (spec.pa != 0) spec.pa else try self.newFrame(storage);
         slot.* = try descriptor(pa, .page, spec.kind);
-        self.mappings[self.count] = .{ .va = @intCast(spec.va), .pa = @intCast(pa), .kind = spec.kind, .borrowed = spec.pa != 0 };
+        self.mappings[self.count] = .{ .offset = @intCast(spec.va - window_base), .pa = @intCast(pa), .kind = spec.kind, .borrowed = spec.pa != 0 };
         self.count += 1;
         self.borrowed += @intFromBool(spec.pa != 0);
     }
@@ -486,9 +520,7 @@ pub const ProcessBranch = struct {
         self.borrowed = 0;
         if (specs.len == 0 or specs.len > process_max_image_pages) return error.ProcessCapacity;
         errdefer self.destroy(storage);
-        const l2 = try self.newFrame(storage);
-        const l3 = try self.newFrame(storage);
-        storage.table(l2)[0] = l3 | 3;
+        _ = try self.newFrame(storage); // tabla L3
         for (specs) |spec| {
             if (spec.va >= process_guard_va) return error.InvalidProcessPage;
             try self.addPage(storage, spec);
@@ -509,7 +541,7 @@ pub const ProcessBranch = struct {
     pub fn paFor(self: *const ProcessBranch, va: u64) ?u64 {
         const base = va & ~(page_size - 1);
         for (self.mappings[0..self.count]) |mapping| {
-            if (mapping.va == base) return mapping.pa + va % page_size;
+            if (mapping.va() == base) return mapping.pa + va % page_size;
         }
         return null;
     }
@@ -526,9 +558,9 @@ pub const ProcessBranch = struct {
         self.borrowed = 0;
     }
 
-    /// Dos tablas y un marco por cada página que no es prestada.
+    /// Una tabla y un marco por cada página que no es prestada.
     pub fn complete(self: *const ProcessBranch) bool {
-        return self.count != 0 and self.frame_count + self.borrowed == self.count + 2;
+        return self.count != 0 and self.frame_count + self.borrowed == self.count + 1;
     }
 };
 
@@ -544,18 +576,19 @@ test "proceso: RX, R/NX, RW/NX, guardia, pila y retirada" {
         .{ .va = user_code_va + 3 * page_size, .kind = .user_data },
     };
     var branch = try ProcessBranch.create(&storage, &specs);
-    try t.expectEqual(@as(usize, 6), branch.frame_count);
+    try t.expectEqual(@as(usize, 5), branch.frame_count);
     try t.expectEqual(@as(usize, 4), branch.count);
-    try t.expect(builder.resolve(&storage, user_code_va) == null);
-    storage.table(builder.root)[user_root_index] = branch.rootEntry();
+    var root: WindowRoot = .{};
+    root.entries[0] = branch.rootEntry();
     for (branch.mappings[0..branch.count]) |mapping| {
-        try t.expect(builder.matchesPage(&storage, mapping.va, mapping.pa, mapping.kind));
-        try t.expectEqual(@as(?u64, mapping.pa + 17), branch.paFor(mapping.va + 17));
+        try t.expect(root.matchesPage(&storage, mapping.va(), mapping.pa, mapping.kind));
+        try t.expect(!(WindowRoot{}).matchesPage(&storage, mapping.va(), mapping.pa, mapping.kind));
+        try t.expect(builder.resolve(&storage, mapping.va()) == null);
+        try t.expectEqual(@as(?u64, mapping.pa + 17), branch.paFor(mapping.va() + 17));
     }
-    try t.expect(builder.resolve(&storage, process_guard_va) == null);
-    try t.expect(builder.resolve(&storage, process_stack_top) == null);
-    try t.expect(builder.resolve(&storage, user_code_va + 2 * page_size) == null);
-    storage.table(builder.root)[user_root_index] = 0;
+    const l3 = storage.table(branch.frames[0]);
+    for ([_]u64{ process_guard_va, process_stack_top, user_code_va + 2 * page_size }) |va|
+        try t.expectEqual(@as(u64, 0), l3[index(va, 12)]);
     branch.destroy(&storage);
     try t.expectEqual(@as(usize, 1), storage.count);
 }
@@ -569,11 +602,11 @@ test "proceso: páginas prestadas, sin poseerlas ni limpiarlas" {
         .{ .va = user_code_va + page_size, .kind = .user_data },
     });
     try t.expect(branch.complete());
-    try t.expectEqual(@as(usize, 4), branch.frame_count); // dos tablas, datos y pila
+    try t.expectEqual(@as(usize, 3), branch.frame_count); // tabla, datos y pila
     try t.expectEqual(@as(usize, 1), branch.borrowed);
     try t.expect(branch.mappings[0].borrowed and !branch.mappings[1].borrowed and !branch.mappings[2].borrowed);
     try t.expectEqual(@as(?u64, code + 5), branch.paFor(user_code_va + 5));
-    const leaf = storage.table(branch.frames[1])[index(user_code_va, 12)];
+    const leaf = storage.table(branch.frames[0])[index(user_code_va, 12)];
     try t.expectEqual(try descriptor(code, .page, .user_code), leaf);
     // Fake solo conoce sus tablas: tocar la página prestada se saldría de ellas.
     branch.destroy(&storage);
@@ -594,7 +627,7 @@ test "proceso: rollback de todas las reservas y conflicto de hojas" {
         .{ .va = user_code_va, .kind = .user_code },
         .{ .va = user_code_va + page_size, .kind = .user_data },
     };
-    for (0..5) |limit| {
+    for (0..4) |limit| {
         var storage: Fake = .{ .limit = limit };
         try t.expectError(error.OutOfMemory, ProcessBranch.create(&storage, &specs));
         try t.expectEqual(@as(usize, 0), storage.count);
@@ -606,30 +639,40 @@ test "proceso: rollback de todas las reservas y conflicto de hojas" {
     try t.expectEqual(@as(usize, 0), storage.count);
 }
 
-test "dos raíces comparten el kernel y separan la ventana EL0" {
+test "ventana EL0: raíz corta en L2, separada del kernel y entre procesos" {
     const t = @import("std").testing;
+    try t.expectEqual(@as(u64, 0xffff_ffff_fe00_0000), window_base);
+    try t.expectEqual(@as(usize, 128), @sizeOf(WindowRoot));
+    try t.expectEqual(@as(usize, 128), @alignOf(WindowRoot)); // BADDR exige el tamaño de la raíz
     try t.expectEqual(@as(u64, 32), tcr & 0x3f);
-    try t.expectEqual(@as(usize, root_entries), va_limit >> 30);
-    var storage: Fake = .{ .limit = 9 };
+    try t.expectEqual(@as(u64, 39), tcr >> 16 & 0x3f); // máximo de T1SZ sin FEAT_TTST
+    try t.expectEqual(@as(u64, 1), tcr >> 22 & 3); // A1=1 y EPD1=0
+    try t.expect(process_stack_top < window_base + block_size); // guardia superior en el mismo L3
+    var storage: Fake = .{};
     var kernel: Builder = .{};
     try kernel.init(&storage);
     try kernel.map(&storage, 0x40000000, 0x40000000, .page, .data);
-    var roots: [2]u64 = undefined;
-    const pages = [_]u64{ 0x40200000, 0x40300000 };
-    for (&roots, pages) |*root, pa| {
-        var space: Builder = .{};
-        try space.init(&storage);
-        try space.map(&storage, process_stack_va, pa, .page, .user_data);
-        storage.table(space.root)[1] = storage.table(kernel.root)[1];
-        root.* = space.root;
+    try t.expectError(error.InvalidVirtualAddress, kernel.map(&storage, window_base, 0x40000000, .page, .data));
+    var branches: [2]ProcessBranch = undefined;
+    var roots: [2]WindowRoot = .{ .{}, .{} };
+    for (&branches, &roots) |*branch, *root| {
+        try branch.createInto(&storage, &.{.{ .va = user_code_va, .kind = .user_code, .pa = 0x40100000 }});
+        root.entries[0] = branch.rootEntry();
     }
-    for (roots, 0..) |root, i| {
-        try t.expect(Builder.matchesPageFrom(&storage, root, 0x40000000, 0x40000000, .data));
-        try t.expect(Builder.matchesPageFrom(&storage, root, process_stack_va, pages[i], .user_data));
-        try t.expect(!Builder.matchesPageFrom(&storage, root, process_stack_va, pages[1 - i], .user_data));
-        try t.expect(!Builder.matchesPageFrom(&storage, root, process_stack_va + va_limit, pages[i], .user_data));
+    const stacks = [_]u64{ branches[0].paFor(process_stack_va).?, branches[1].paFor(process_stack_va).? };
+    try t.expect(stacks[0] != stacks[1]);
+    for (&roots, 0..) |*root, i| {
+        try t.expect(root.matchesPage(&storage, process_stack_va, stacks[i], .user_data));
+        try t.expect(!root.matchesPage(&storage, process_stack_va, stacks[1 - i], .user_data));
+        try t.expect(!root.matchesPage(&storage, process_stack_va, stacks[i], .user_rodata));
+        try t.expect(!root.matchesPage(&storage, process_stack_va + block_size, stacks[i], .user_data));
+        try t.expect(!root.matchesPage(&storage, process_stack_va - window_base, stacks[i], .user_data));
+        try t.expect(!root.matchesPage(&storage, 0x40000000, 0x40000000, .data));
+        try t.expect(!kernel.matchesPage(&storage, process_stack_va, stacks[i], .user_data));
     }
-    try t.expect(!kernel.matchesPage(&storage, process_stack_va, pages[0], .user_data));
+    // Un bloque nunca vale como hoja de EL0.
+    roots[0].entries[1] = 0x40200000 | 1;
+    try t.expect(!roots[0].matchesPage(&storage, window_base + block_size, 0x40200000, .user_data));
 }
 
 test "todo marco sucio se limpia al entregarlo" {
@@ -642,12 +685,10 @@ test "todo marco sucio se limpia al entregarlo" {
     });
     for (process.mappings[0..process.count]) |mapping|
         for (storage.table(mapping.pa)) |word| try t.expectEqual(@as(u64, 0), word);
-    // Las tablas: solo las entradas que se acaban de escribir.
-    for (process.frames[0..2], [_]usize{ 1, process.count }) |pa, expected| {
-        var used: usize = 0;
-        for (storage.table(pa)) |entry| used += @intFromBool(entry != 0);
-        try t.expectEqual(expected, used);
-    }
+    // La tabla: solo las entradas que se acaban de escribir.
+    var used: usize = 0;
+    for (storage.table(process.frames[0])) |entry| used += @intFromBool(entry != 0);
+    try t.expectEqual(process.count, used);
     process.destroy(&storage);
     @memset(@as([*]u8, @ptrCast(&storage.tables))[0..@sizeOf(@TypeOf(storage.tables))], 0xa5);
     var user = try UserBranch.create(&storage, 0x40100000);

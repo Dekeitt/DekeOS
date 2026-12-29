@@ -1,5 +1,8 @@
 # Hito 04 — Memoria virtual y protección
 
+> Desde el [hito 35](37-user-window.md), las aplicaciones viven en `TTBR1`, a partir de
+> `0xfffffffffe000000`, con una tabla por proceso. Lo que sigue describe el diseño original.
+
 ## Por qué una MMU
 
 El PMM decide qué marcos físicos están disponibles. La MMU (hardware) traduce una dirección virtual de CPU a una dirección física y aplica permisos y atributos de memoria. El kernel construye las tablas que consulta la MMU. No hay todavía procesos ni EL0 aislado: existe un único espacio de direcciones EL1.

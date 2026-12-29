@@ -1,5 +1,8 @@
 # Hito 09 — ELF64 y ciclo de vida de un proceso
 
+> Desde el [hito 35](37-user-window.md), las aplicaciones viven en `TTBR1`, a partir de
+> `0xfffffffffe000000`, con una tabla por proceso. Lo que sigue describe el diseño original.
+
 ## De una imagen a instrucciones
 
 ```mermaid
