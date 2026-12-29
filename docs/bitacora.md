@@ -799,3 +799,26 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
 - El kernel solo usa esa rutina para dibujar, con la MMU activa. La suite completa pasa en
   QEMU 10.0.17 (159/159 en Small y Debug) y en 8.2.2 (160/160 y 159/159).
 - Sin probar en una placa real.
+
+## Revisión de los PR y las issues abiertas (29-12-2026)
+
+Medido sobre `main` (`9a39523`) contando instrucciones, no tiempo.
+
+- **PR #39, planificador: adoptado.** Buscar el siguiente hilo sin división ahorra 16
+  instrucciones por cambio (448→432) y 64 bytes de código.
+- **PR #39, atajo de llamadas: descartado.** Abarata tres llamadas sin trabajo real
+  (versión 209→151), pero encarece leer y escribir 512 bytes (+32), leer 16 (+16) y abrir
+  (+27). Además añade dos páginas a la imagen, cuyo margen en 216 KiB es de 12 bytes.
+- **H25 V2, PMM por palabras (issues #25 y #27): descartado.** Se diseñó para tramos de 75
+  páginas; hoy son de 2 y 8. Cinco sesiones por versión: mediana 512.038→512.281
+  instrucciones, con ±1.600 de ruido, y una página más. El código sigue en su rama.
+- **PR #37, campaña H29–H33: integrado y corregido.** Fallaba en IPC: validaba versiones
+  antiguas con el validador actual. Ahora cada versión usa el suyo. Las partes de NanoOS se
+  han ejecutado aquí; las de Zephyr, FreeRTOS y ThreadX, no.
+- **PR #29, campaña de escritorio: integrado y corregido.** Suponía que guardar solo cambia
+  la nota; ahora usa el mismo cálculo de imagen que `persistent_smoke`. 24 arranques
+  correctos. No se integran los disparadores que lanzaban todas las campañas con cada cambio.
+- **PR #31, campaña H29: innecesario.** Lo cubren la campaña H30, ya en `main`, y el #37.
+- Las dos campañas nuevas solo se lanzan a mano, para no gastar minutos de Actions.
+- Suites completas: 160/160 en Small y 159/159 en Debug, 143 pruebas Zig. Escritorio
+  completo con 216, 224, 256 y 512 KiB. Sin CI de GitHub ni placa real.

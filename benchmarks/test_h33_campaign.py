@@ -2,7 +2,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from collections import Counter
-from h33_campaign import orders, summarize, COMPUTE, NANO, report_values, scheduler_report
+from h33_campaign import orders, summarize, COMPUTE, NANO, report_values, kernel_report
 from compute_matrix import EXPECTED
 
 class CampaignTest(unittest.TestCase):
@@ -35,7 +35,7 @@ class CampaignTest(unittest.TestCase):
         raw["checksum"]-=1
         with self.assertRaises(ValueError): report_values("h33",raw)
 
-    def test_scheduler_uses_guest_validator(self):
+    def test_uses_guest_validators(self):
         for marker in ("legacy", "dirty-ram"):
             with TemporaryDirectory() as tmp:
                 archive=Path(tmp)
@@ -47,6 +47,9 @@ class CampaignTest(unittest.TestCase):
                     "SCHED_MARKER="+repr(marker)+"\n"
                     "def validate_boot(data, memory, probes):\n"
                     "    assert data == SCHED_MARKER and memory == 32 and probes\n"
+                    "IPC_MARKER='ipc-'+SCHED_MARKER\n"
+                    "def validate_ipc(data): assert data == IPC_MARKER\n"
+                    "def ipc_samples(data): return {'source': data}\n"
                     "def run_boot(elf, memory, marker, validator, logfile):\n"
                     "    validator(marker)\n"
                     "    logfile.write_text(marker)\n"
@@ -54,5 +57,7 @@ class CampaignTest(unittest.TestCase):
                     "def scheduler_samples(data): return {'frequency': 100, 'ticks': [1]*30, 'source': data}\n"
                 )
                 log=archive/"test.log"
-                self.assertEqual(scheduler_report(elf, log)["source"],marker)
+                self.assertEqual(kernel_report(elf, log, "scheduler")["source"],marker)
                 self.assertEqual(log.read_text(),marker)
+                self.assertEqual(kernel_report(elf, log, "ipc")["source"],"ipc-"+marker)
+                self.assertEqual(log.read_text(),"ipc-"+marker)

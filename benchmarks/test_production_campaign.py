@@ -35,10 +35,9 @@ class ProductionCampaignTests(unittest.TestCase):
             summarize(rows, 2)
 
     def test_disk(self):
-        original = bytes(1024)
-        actual = bytearray(original)
-        actual[512:516] = b"note"
-        self.assertEqual(len(validate_disk(original, actual, 1, b"note")), 64)
-        actual[0] = 1
+        expected = bytes(1024)
+        actual = bytearray(expected)
+        self.assertEqual(len(validate_disk(expected, actual)), 64)
+        actual[600] = 1
         with self.assertRaises(ValueError):
-            validate_disk(original, actual, 1, b"note")
+            validate_disk(expected, actual)

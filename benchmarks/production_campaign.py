@@ -1,4 +1,4 @@
-"""Repeated, balanced H26 production desktop benchmarks (not instrumented ELF).
+"""Repeated, balanced production desktop benchmarks (not instrumented ELF).
 
 Uses the existing persistent pixel oracle and verifies the entire disk after
 each boot. Host wall time includes emulator creation; host CPU time is not
@@ -32,10 +32,7 @@ def schedule(repeats):
             yield memory, index, MODES if index % 2 == 0 else MODES[::-1]
 
 
-def validate_disk(original, actual, lba, note):
-    expected = bytearray(original)
-    offset = lba * 512
-    expected[offset:offset+len(note)] = note
+def validate_disk(expected, actual):
     if actual != expected:
         raise ValueError("unexpected full-disk change")
     return hashlib.sha256(actual).hexdigest()
@@ -82,7 +79,7 @@ def main():
     args.logs.mkdir(parents=True, exist_ok=True)
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
     import persistent_smoke
-    from make_fat16 import make, NOTE_LBA
+    from make_fat16 import make, saved_note
     from kernel_campaign import elf_sizes
 
     profiles = {"ReleaseSmall": args.small.resolve(), "ReleaseFast": args.fast.resolve()}
@@ -99,12 +96,12 @@ def main():
                 tag = f"{memory}-{index}-{mode}"
                 image = Path(work) / f"{tag}.img"
                 make(image)
-                original = image.read_bytes()
+                expected = saved_note(image.read_bytes(), persistent_smoke.NEW_NOTE)
                 transcript = io.StringIO()
                 try:
                     with contextlib.redirect_stdout(transcript):
                         result = persistent_smoke.session(str(profiles[mode]), memory, image, "write", measure=True)
-                    digest = validate_disk(original, image.read_bytes(), NOTE_LBA, persistent_smoke.NEW_NOTE)
+                    digest = validate_disk(expected, image.read_bytes())
                     results[mode] = {
                         "first_frame_ms": result["first_frame"]["host_ms"],
                         "first_frame_cpu_ms": result["first_frame"]["host_cpu_ms"],

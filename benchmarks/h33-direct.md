@@ -20,4 +20,6 @@ QEMU TCG wall time, single A53, distinct native machine/privilege profiles
 per-call latency bounds. RTOS semaphore and NanoOS isolated IPC semantics
 are distinct; no cross-OS IPC or scheduler ranking, no physical-board claim.
 
-Scheduler boot validation imports the exact archived revision's validator in a separate Python process, preserving its checks (H32 adds dirty-RAM proof).
+Scheduler and IPC validation import the exact archived revision's validators in a
+separate Python process, preserving their checks (H32 adds dirty-RAM proof, H35 moves
+EL0). The workflow only runs by hand: every compared version is pinned.
