@@ -84,11 +84,11 @@ sus referencias bare metal; no convertir ns/ticks a ciclos físicos.
 Workflow `nanobench-extended.yml` (push relevante y manual) guarda informes,
 consolas y hashes, **no** discos ni ejecutables externos. El kernel Linux
 es el paquete ARM64 resuelto por apt en el runner; se conserva versión,
-hash y configuración. FreeBSD 14.4 UFS BASIC-CLOUDINIT se descarga del
+hash y configuración. FreeBSD 14.4 UFS BASIC-CLOUDINIT usa NoCloud con `#cloud-config` / `runcmd` y se descarga del
 servidor oficial y verifica manifiesto SHA256; firmware local, overlay
 desechable, seed NoCloud y sin red. xv6 está fijado al commit
 `fa2ddcb7ca87a77af579380a6eafd5aff163b44f`. FreeDOS oficial 1.4 floppy:
-primera descarga registra hash y el nombre del disco raíz de arranque;
+se verifica SHA-256 del ZIP y el nombre del disco raíz de arranque;
 no atribuir resultados a MS-DOS comercial. Referencias:
 - https://download.freebsd.org/releases/VM-IMAGES/14.4-RELEASE/aarch64/Latest/
 - https://cgit.freebsd.org/src/tree/libexec/nuageinit/nuageinit
@@ -129,3 +129,20 @@ Validación local del código: 21 tests de protocolos (9 históricos + 12
 extendidos), 27 métricas POSIX y 12 observaciones fairness del host C
 funcionales; programa histórico y legado C pasan checksum y archivo.
 No es un benchmark de Linux mínimo, FreeBSD ni de ningún invitado.
+
+
+## Verificación local del 29-12-2026
+
+Pruebas hechas con QEMU TCG 10.0.13 en host x86_64: NanoOS 9 métricas
+(32, 8, 4 y 2 MiB), Linux ARM64 Debian 6.12.122-1, FreeBSD 14.4 ARM64
+(27 métricas POSIX y 12 observaciones de equidad cada uno), xv6 11 métricas
+por ticks, FreeDOS 1.4 seis ejecuciones de la carga histórica. FreeDOS usa
+`FREEDOS/BIN/COMMAND.COM`, copiado a raíz y configurado sin instalador.
+FreeBSD usa una configuración YAML real, no un script suelto.
+
+Estos son arranques locales, no resultados del runner Ubuntu ARM64 ni de
+una placa. El barrido solo NanoOS está completo; 2 MiB es la menor
+capacidad probada con éxito para este perfil, no consumo real. Los
+perfiles de licencia/preparación manual siguen pendientes. Los flujos
+Actions aún no han arrancado; `zig build test` local no está verde.
+[Evidencia local](../verification/2026-12-29-local.json).

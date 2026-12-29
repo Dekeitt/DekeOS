@@ -2,10 +2,15 @@ import copy
 from pathlib import Path
 import sys
 import unittest
+import tempfile
+import zipfile
+from unittest import mock
 sys.path.insert(0,str(Path(__file__).parent/"extended"))
 import report
 import ram_sweep
 import legacy_report
+import freebsd_seed
+import prepare_freedos
 
 SHA="1"*40
 
@@ -22,6 +27,33 @@ def fixture(profile="posix-v1"):
     return lines
 
 class ExtendedTests(unittest.TestCase):
+    def test_freebsd_seed_cloud_config(self):
+        with tempfile.TemporaryDirectory() as d:
+            out=Path(d)
+            freebsd_seed.make_seed(out)
+            text=(out/"user-data").read_text()
+            self.assertTrue(text.startswith("#cloud-config\nruncmd:\n  - |\n"))
+            script="\n".join(line[4:] for line in text.splitlines()[3:])+"\n"
+            source=Path(freebsd_seed.__file__).with_name("posix.c").read_text()
+            self.assertIn("cat >posix.c <<'NANOBENCH_C_EOF'\n"+source+"NANOBENCH_C_EOF\n",script)
+            self.assertIn('echo "NBGUEST DONE $status"',script)
+
+    def test_freedos_nested_shell(self):
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)
+            boot=bytearray(1440*1024)
+            boot[510:512]=b"\x55\xaa"
+            archive=path/"floppy.zip"
+            with zipfile.ZipFile(archive,"w") as z:
+                z.writestr("144m/x86BOOT.img",boot)
+            with mock.patch.object(prepare_freedos,"has_file",side_effect=lambda image,name: name in ("KERNEL.SYS","FREEDOS/BIN/COMMAND.COM")), mock.patch.object(prepare_freedos.subprocess,"run") as run:
+                self.assertEqual(prepare_freedos.prepare(archive,path/"result.img"),"144m/x86BOOT.img")
+                calls=[call.args[0] for call in run.call_args_list]
+                self.assertIn("::FREEDOS/BIN/COMMAND.COM",calls[0])
+                self.assertIn("::COMMAND.COM",calls[1])
+                self.assertIn("::FDCONFIG.SYS",calls[2])
+                self.assertIn("::FDAUTO.BAT",calls[3])
+
     def test_all_profiles(self):
         for profile in report.PROFILES:
             r=report.parse("\n".join(fixture(profile)),profile)

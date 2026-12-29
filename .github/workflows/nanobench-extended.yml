@@ -219,10 +219,10 @@ jobs:
           out="$RUNNER_TEMP/extended"; mkdir -p "$out"
           base=https://www.ibiblio.org/pub/micro/pc-stuff/freedos/files/distributions/1.4
           curl --fail --location --retry 2 --max-time 120 --max-filesize 50000000 "$base/FD14-FloppyEdition.zip" -o "$RUNNER_TEMP/freedos.zip"
-          sha256sum "$RUNNER_TEMP/freedos.zip" | tee "$out/source.sha256"
+          printf '%s  %s\n' 45b1fa7c52dd996c3bfa5e352ffcd410781b952a6ad629f15a4c9ec4bbaefc5a "$RUNNER_TEMP/freedos.zip" | tee "$out/source.sha256" | sha256sum -c -
           python3 benchmarks/extended/prepare_freedos.py "$RUNNER_TEMP/freedos.zip" "$RUNNER_TEMP/freedos.img" | tee "$out/source.txt"
           qemu-system-i386 --version > "$out/qemu-version.txt"
-          /usr/bin/python3 benchmarks/historical/campaign.py freedos --input "$RUNNER_TEMP/freedos.img" --source 'FreeDOS 1.4 floppy release, first hash recorded' --revision "$GITHUB_SHA" --output "$out/report.json"
+          /usr/bin/python3 benchmarks/historical/campaign.py freedos --input "$RUNNER_TEMP/freedos.img" --source 'FreeDOS 1.4 floppy release pinned SHA256' --revision "$GITHUB_SHA" --output "$out/report.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

@@ -9,7 +9,7 @@ No cambia el kernel, ABI, hardware objetivo ni los umbrales de NanoBench.
 | Invitado | Plataforma | Prueba automatizada inicial |
 |---|---|---|
 | NanoOS (checkout exacto) | QEMU virt-8.2, Cortex-A53, 32 MiB, TCG | arranque a shell, carga común EL0, vuelta a shell; seis boots |
-| Research UNIX V6 | SIMH PDP-11 U18, 4 RK05 | arranque/login, programa de C compilado en V6, seis ejecuciones en un boot |
+| Research UNIX V6 | Open SIMH PDP-11 U18, 4 RK05 + scratch RK05 | arranque/login, programa de C compilado en V6, seis ejecuciones en un boot |
 | Microsoft Multitasking MS-DOS Beta 1.00 | QEMU PC 486, 16 MiB, floppy | versión por INT 21h, mismo algoritmo en COM, seis boots |
 | CTSS reconstruido | s709 IBM 7094; contenedor local | login SYSDEV y seis `listf` comprobados |
 | Multics MR12.8 | DPS8M, terminal local preparada | adaptador experimental `list`; CI informa **unavailable** sin instancia |
@@ -18,7 +18,7 @@ MS-DOS es la beta multitarea basada en fuentes de DOS 2 que Microsoft conserva
 en `v4.0-ozzie`, **no** MS-DOS 4 retail, 6.22 ni FreeDOS. No se etiqueta el
 resultado como éstos. CTSS y Multics no ejecutan todavía el cálculo común.
 
-## Carga de trabajo común v2
+## Carga de trabajo común v1
 
 - CPU: estado inicial 1, 100 × 10.000 iteraciones de
   `x = (x*13+17)&1023`; resultado esperado 449. Intermedios caben en 16 bits.
@@ -27,7 +27,6 @@ resultado como éstos. CTSS y Multics no ejecutan todavía el cálculo común.
 - En NanoOS los accesos son volátiles; en V6 se usa su compilador C original y
   en DOS se implementa en ensamblador. La semántica matemática es común, no
   la secuencia de instrucciones, caché ni optimización.
-- Archivo: escribir/releer 512 B y comprobar cada byte, en RAM VFS de NanoOS, disco emulado de V6 y DOS. No equivale a FLUSH ni persistencia física.
 - Se exige cada marcador en orden y cada checksum exacto, no se acepta un eco.
   Se conservan los datos en bruto, mediana, p95, p99 y máximo observado.
   Primera muestra de operación como calentamiento; no se descarta ningún outlier.
@@ -70,7 +69,10 @@ Fuentes:
 - UNIX V6: https://simh.trailing-edge.com/software.html (educativo; respetar
   licencia Caldera del kit). https://simh.trailing-edge.com/pdf/simh_swre.pdf
   documenta los cuatro discos y el arranque. Se registra SHA-256 del zip y de
-  cada disco; la primera descarga aún no está pre-pinneada por hash.
+  cada disco; el ZIP se verifica por SHA-256 fijado y Open SIMH por commit
+  `87eb7d5e96f9ce0ee6ac183e20160e5c486b0712`. La raíz de la imagen contiene
+  bloques libres duplicados según `icheck`; se monta un RK05 recién formateado
+  en `/tmp` exclusivamente sobre copias desechables.
 - DOS: https://github.com/microsoft/MS-DOS/tree/2d04cacc5322951f187bb17e017c12920ac8ebe2/v4.0-ozzie
   (MIT); la imagen original está fijada por SHA Git y se trabaja sobre copia.
 - CTSS: https://github.com/rupertl/eliza-ctss/tree/3af426b7da48224a55af682d0de1562c1af666ea
@@ -99,8 +101,15 @@ Fuentes:
    usar KVM/hardware después. No comparar directamente su instalación con el
    escritorio low de NanoOS sin indicar diferencias de funcionalidad.
 
-Estado inicial: los oráculos y pruebas Python se validaron localmente; no
-declarar invitados verificados hasta inspeccionar la ejecución de Actions.
+## Verificación local del 29-12-2026
 
+NanoOS y UNIX V6 completaron seis ejecuciones reales de la carga v2 con
+los tres checksums correctos. FreeDOS 1.4 completó la misma carga (ver campaña
+ampliada). MS-DOS multitarea beta mostró su banner 4.00 en SeaBIOS pero no
+alcanzó el programa COM; se intentó PC e ISA PC con 1/16 MiB y configuración
+mínima. No se asigna tiempo a ese invitado. CTSS requiere Docker/terminal local
+con sockets y Multics necesita una instancia preparada. Los perfiles no
+verificados permanecen invocables con `workflow_dispatch` y
+`include_unvalidated=true`; los fallos no se convierten en éxitos. Las
+pruebas existentes del kernel y RTOS no se alteran. [Evidencia local](../verification/2026-12-29-local.json).
 
-Ampliación: [servicios y perfiles adicionales](../extended/README.md). FreeDOS usa el mismo COM histórico v2 y una imagen de su distribución oficial. El PR sigue experimental; la primera campaña no recibió runners.

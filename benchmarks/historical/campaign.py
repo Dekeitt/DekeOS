@@ -54,7 +54,7 @@ def stats(values):
 
 def expect_line(child, expression, timeout=120):
     # Require a full line, not an echoed shell command or substring.
-    child.expect(r"(?m)^" + expression + r"\r*\n", timeout=timeout)
+    child.expect(r"(?m)^\r*" + expression + r"\r*\n", timeout=timeout)
     return child.match
 
 
@@ -117,40 +117,50 @@ def unix(archive, log, rounds):
         tmp = Path(tmp)
         extract_unix(archive, tmp)
         digests = {name: sha256(tmp/name) for name in UNIX_NAMES}
+        # The distributed root disk has duplicate free-list entries (icheck).
+        # Mount a freshly formatted disposable RK05 over /tmp before compiling.
+        (tmp/"scratch.dsk").write_bytes(bytes(4872*512))
         ini = tmp/"boot.ini"
         ini.write_text("set cpu u18\n" + "".join(
-            f"attach rk{i} {name}\n" for i, name in enumerate(UNIX_NAMES)) + "boot rk0\n")
+            f"attach rk{i} {name}\n" for i, name in enumerate(UNIX_NAMES)) + "attach rk4 scratch.dsk\nboot rk0\n")
         start = time.monotonic_ns()
         with spawn(["pdp11", str(ini)], log, cwd=str(tmp)) as job:
             job.expect_exact("@")
             job.sendline("unix")
             job.expect(r"(?i)login:")
             job.sendline("root")
-            job.expect(r"(?m)^# ?")
+            job.expect(r"(?m)^\r*# ?")
             ready = time.monotonic_ns()
             # Compile the original experiment using V6's own compiler.
-            job.sendline("cd /tmp")
-            job.expect(r"(?m)^# ?")
+            for command in ("/etc/mkfs /dev/rk4 4000", "/etc/mount /dev/rk4 /tmp", "chdir /tmp"):
+                job.sendline(command)
+                job.expect(r"(?m)^\r*# ?")
+            job.sendline("/etc/mount")
+            job.expect(r"(?m)^\r*rk4 on /tmp\r*\n")
+            job.expect(r"(?m)^\r*# ?")
             job.sendline("cat >hist.c")
             job.expect(r"\r*\n")
             for line in (HERE/"unix.c").read_text().splitlines():
                 job.sendline(line)
                 job.expect(r"\r*\n")
             job.sendcontrol("d")
-            job.expect(r"(?m)^# ?")
+            job.expect(r"(?m)^\r*# ?")
             job.sendline("cc hist.c")
-            job.expect(r"(?m)^# ?")
+            job.expect(r"(?m)^\r*# ?")
+            job.sendline("ls -l a.out")
+            job.expect(r"(?m)^\r*-rwx[^\r\n]* a\.out\r*\n")
+            job.expect(r"(?m)^\r*# ?")
             for _ in range(rounds):
                 before = time.monotonic_ns()
                 job.sendline("./a.out")
                 work = capture_work(job)
-                job.expect(r"(?m)^# ?")
+                job.expect(r"(?m)^\r*# ?")
                 reports.append({"command_roundtrip_ns": time.monotonic_ns()-before, "work": work})
             job.sendline("sync")
-            job.expect(r"(?m)^# ?")
+            job.expect(r"(?m)^\r*# ?")
             reports[0]["boot_to_shell_ns"] = ready-start
     return reports, {"archive_sha256": sha256(archive), "disks": digests,
-                     "simulator": "SIMH pdp11, cpu u18, RK05", "independent_boots": 1}
+                     "simulator": "SIMH pdp11, cpu u18, RK05", "scratch_fs": "fresh RK4, 4000 blocks, mounted /tmp", "independent_boots": 1}
 
 
 def dos(image, log, rounds):

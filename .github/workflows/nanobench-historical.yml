@@ -6,6 +6,11 @@ on:
       - 'benchmarks/test_historical_campaign.py'
       - '.github/workflows/nanobench-historical.yml'
   workflow_dispatch:
+    inputs:
+      include_unvalidated:
+        description: 'Also run experimental MS-DOS beta, CTSS and Multics profiles'
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -13,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: [nano, unix-v6, msdos-mt-beta, ctss, multics]
+        system: ${{ fromJSON(inputs.include_unvalidated && '["nano","unix-v6","msdos-mt-beta","ctss","multics"]' || '["nano","unix-v6"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     defaults:
@@ -55,11 +60,19 @@ jobs:
       - name: UNIX V6 SIMH (source kit, educational use)
         if: matrix.system == 'unix-v6'
         run: |
-          sudo apt-get install -y simh
-          dpkg-query -W simh | tee "$OUT/emulator-version.txt"
+          sudo apt-get install -y build-essential libpcre2-dev libedit-dev
+          revision=87eb7d5e96f9ce0ee6ac183e20160e5c486b0712
+          work="$RUNNER_TEMP/simh"
+          git init "$work"
+          git -C "$work" fetch --depth 1 https://github.com/open-simh/simh.git "$revision"
+          git -C "$work" checkout --detach FETCH_HEAD
+          test "$(git -C "$work" rev-parse HEAD)" = "$revision"
+          make -C "$work" -j2 pdp11
+          export PATH="$work/BIN:$PATH"
+          printf '%s\n' "$revision" > "$OUT/emulator-version.txt"
           curl --fail --location --retry 2 --max-time 120 --max-filesize 50000000             https://simh.trailing-edge.com/kits/uv6swre.zip -o "$RUNNER_TEMP/unix-v6.zip"
-          sha256sum "$RUNNER_TEMP/unix-v6.zip" | tee "$OUT/source.sha256"
-          /usr/bin/python3 benchmarks/historical/campaign.py "$SYSTEM" --input "$RUNNER_TEMP/unix-v6.zip" --revision "$GITHUB_SHA" --source 'https://simh.trailing-edge.com/kits/uv6swre.zip (initial source hash captured, not pre-pinned)' --output "$OUT/report.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          printf '%s  %s\n' 7bb16343d280a888bbc387719e8e7a5c4aef0af368b0e9ef903aa692a26b91 "$RUNNER_TEMP/unix-v6.zip" | tee "$OUT/source.sha256" | sha256sum -c -
+          /usr/bin/python3 benchmarks/historical/campaign.py "$SYSTEM" --input "$RUNNER_TEMP/unix-v6.zip" --revision "$GITHUB_SHA" --source "SIMH $revision, uv6swre.zip pinned, scratch RK05" --output "$OUT/report.json" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Microsoft multitasking DOS beta, published image
         if: matrix.system == 'msdos-mt-beta'
         run: |
@@ -68,6 +81,7 @@ jobs:
           revision=2d04cacc5322951f187bb17e017c12920ac8ebe2
           curl --fail --location --retry 2 --max-time 90 --max-filesize 1000000             "https://raw.githubusercontent.com/microsoft/MS-DOS/$revision/v4.0-ozzie/bin/DRDOS1_IMD.img" -o "$RUNNER_TEMP/msdos.img"
           test "$(git hash-object "$RUNNER_TEMP/msdos.img")" = d6d7165e507a44dfb816b68d8a8c2d6d1e37b522
+          printf '%s  %s\n' dfed217ca17b0003ec0cb72cdc0d68a6ec0aad6798ba0e46c38979c64dd95e73 "$RUNNER_TEMP/msdos.img" | tee "$OUT/source.sha256" | sha256sum -c -
           /usr/bin/python3 benchmarks/historical/campaign.py "$SYSTEM" --input "$RUNNER_TEMP/msdos.img" --revision "$GITHUB_SHA" --source "microsoft/MS-DOS@$revision v4.0-ozzie multitasking beta 1.00, based on DOS 2 sources (not normal retail 4.0)" --output "$OUT/report.json" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: CTSS restoration, isolated local container
         if: matrix.system == 'ctss'
@@ -98,3 +112,4 @@ jobs:
           name: nanobench-historical-${{ matrix.system }}
           path: ${{ runner.temp }}/historical/
           retention-days: 90
+

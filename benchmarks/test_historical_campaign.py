@@ -33,6 +33,11 @@ class HistoricalCampaignTests(unittest.TestCase):
         self.assertEqual(report["MEM"]["checksum"], 385)
 
     @unittest.skipIf(campaign.pexpect is None, "optional pexpect not installed")
+    def test_v6_carriage_return_before_marker(self):
+        report = self.simulate("\rHIST BEGIN CPU\n\rHIST CPU 449\n\rHIST BEGIN MEM\n\rHIST MEM 385\n\rHIST BEGIN FILE\n\rHIST FILE 512\n")
+        self.assertEqual(report["FILE"]["checksum"],512)
+
+    @unittest.skipIf(campaign.pexpect is None, "optional pexpect not installed")
     def test_bad_checksum(self):
         with self.assertRaises(ValueError):
             self.simulate("HIST BEGIN CPU\nHIST CPU 448\n")
