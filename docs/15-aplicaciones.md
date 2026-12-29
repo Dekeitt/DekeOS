@@ -51,7 +51,8 @@ ese cliente y el escritorio debe continuar.
 - Vista de cliente: 3×20 ASCII, cuatro bytes reservados cero (64 B).
   Evento del compositor: u16 código EV_KEY. La aplicación no designa
   posición, propietario ni punteros en el mensaje.
-- SVC 10/11/12 solo compositor (lotes de rectángulos, presentar, esperar
+- SVC 10/11/12 solo compositor (lotes de rectángulos y, desde
+  [H30](30-text-order.md), textos; presentar, esperar
   entrada). Calculadora no tiene VFS; editor abre/escribe/cierra; explorador
   abre solo RO, lista y lee. Ficheros y tablas de handles propios de la
   sesión; no hay exec arbitrario ni IPC general.

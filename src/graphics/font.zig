@@ -1,6 +1,18 @@
-//! Glifos geométricos 5×7 básicos propios, sin fuente externa.
-pub fn glyph(char: u8) [7]u5 {
+//! Glifos geométricos 5×7 básicos propios, sin fuente externa. Avance: 6 columnas.
+pub const width = 5;
+pub const height = 7;
+pub const advance = 6;
+/// Filas de arriba abajo; el bit 4 es la columna izquierda.
+pub fn glyph(char: u8) *const [height]u8 {
     const c = if (char >= 'a' and char <= 'z') char - 32 else char;
+    return &table[if (c >= ' ' and c <= 'Z') c - ' ' else '?' - ' '];
+}
+const table = blk: {
+    var t: ['Z' - ' ' + 1][height]u8 = undefined;
+    for (&t, ' '..) |*rows, c| rows.* = shape(c);
+    break :blk t;
+};
+fn shape(c: u8) [height]u8 {
     return switch (c) {
         'A' => .{14,17,17,31,17,17,17},
         'B' => .{30,17,17,30,17,17,30},

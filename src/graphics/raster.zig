@@ -1,6 +1,7 @@
 //! Rasterizador XRGB8888, independiente de MMIO/PMM y sin asignaciones.
 const std = @import("std");
 const builtin = @import("builtin");
+const font = @import("font.zig");
 extern fn nano_fill_rows(first: [*]u32, w: usize, h: usize, stride: usize, value: u32) callconv(.c) void;
 
 pub const max_side = 2048;
@@ -81,6 +82,48 @@ pub const Surface = struct {
         const area = self.pixels[self.offset(r.x, r.y)..][0 .. @as(usize, r.h - 1) * self.stride + r.w];
         rows(area.ptr, r.w, r.h, self.stride, color(value));
         self.mark(r);
+    }
+    /// Texto recortado a `r`, región no vacía contenida en la superficie. `skip`
+    /// es la distancia desde el origen del texto a la esquina de `r`. Escala 1 o 2.
+    pub fn textInside(self: *Surface, r: Region, skip: struct { x: u32, y: u32 }, scale: u32, chars: []const u8, value: u32) void {
+        std.debug.assert(r.w != 0 and r.h != 0 and r.x + r.w <= self.width and r.y + r.h <= self.height);
+        const right = skip.x + r.w;
+        for (chars, 0..) |c, i| {
+            const start = @as(u32, @intCast(i)) * font.advance * scale;
+            if (start >= right) break;
+            // Columnas visibles del glifo; el bit 31 es la izquierda.
+            const hidden = skip.x -| start;
+            if (hidden >= font.width * scale) continue;
+            const shown = right - start;
+            const visible = (~@as(u32, 0) >> @intCast(hidden)) & (if (shown >= 32) ~@as(u32, 0) else ~(~@as(u32, 0) >> @intCast(shown)));
+            const glyph = font.glyph(c);
+            var row = self.offset(r.x, r.y);
+            for (skip.y..skip.y + r.h) |y| {
+                const bits: u32 = glyph[y >> @intCast(scale - 1)];
+                var left = visible & (if (scale == 1) bits << 27 else double(bits) << 22);
+                while (left != 0) {
+                    const column = @clz(left);
+                    left ^= @as(u32, 1 << 31) >> @intCast(column);
+                    self.pixels[row + start + column - skip.x] = color(value);
+                }
+                row += self.stride;
+            }
+        }
+        self.mark(r);
+    }
+    /// Píxeles que escribe textInside() con esos argumentos; solo para medir.
+    pub fn textPixels(r: Region, skip: struct { x: u32, y: u32 }, scale: u32, chars: []const u8) u32 {
+        var total: u32 = 0;
+        for (skip.y..skip.y + r.h) |y| for (chars, 0..) |c, i| for (0..font.width * scale) |column| {
+            const x = i * font.advance * scale + column;
+            if (x < skip.x or x >= skip.x + r.w) continue;
+            total += font.glyph(c)[y / scale] >> @intCast(font.width - 1 - column / scale) & 1;
+        };
+        return total;
+    }
+    /// Duplica cada uno de los cinco bits de una fila de glifo.
+    fn double(b: u32) u32 {
+        return 3 * ((b & 1) | (b & 2) << 1 | (b & 4) << 2 | (b & 8) << 3 | (b & 16) << 4);
     }
     pub fn clear(self: *Surface, value: u32) void {
         self.fill(.{ .x = 0, .y = 0, .w = @intCast(self.width), .h = @intCast(self.height) }, value);
@@ -194,6 +237,37 @@ test "geometría, stride, clipping y padding intacto" {
     try t.expectEqual(Region{ .x = 0, .y = 1, .w = 2, .h = 2 }, s.dirty.?);
     s.pixel(.{ .x = 2, .y = 0 }, 7);
     try t.expectEqual(Region{ .x = 0, .y = 0, .w = 3, .h = 3 }, s.dirty.?);
+}
+test "texto: igual que pintar cada píxel del glifo, con cualquier recorte" {
+    const t = std.testing;
+    const chars = "Aj?~";
+    for ([_]u32{ 1, 2 }) |scale| {
+        const width = chars.len * font.advance * scale;
+        const height = font.height * scale;
+        for (0..width) |x| for (0..height) |y| for ([_]usize{ 1, 3, 11, width }) |want_w| for ([_]usize{ 1, 4, height }) |want_h| {
+            const w = @min(want_w, width - x);
+            const h = @min(want_h, height - y);
+            var data = [_]u32{7} ** (52 * 16);
+            var s = try Surface.init(&data, 50, 16, 52);
+            const r = Region{ .x = 1, .y = 1, .w = @intCast(w), .h = @intCast(h) };
+            s.textInside(r, .{ .x = @intCast(x), .y = @intCast(y) }, scale, chars, 0xff123456);
+            try t.expectEqual(r, s.dirty.?);
+            var written: u32 = 0;
+            for (data, 0..) |got, i| {
+                written += @intFromBool(got != 7);
+                const px = i % 52;
+                const py = i / 52;
+                var want: u32 = 7;
+                if (px >= 1 and px < 1 + w and py >= 1 and py < 1 + h) {
+                    const column = (px - 1 + x) / scale;
+                    const bits = font.glyph(chars[column / font.advance])[(py - 1 + y) / scale];
+                    if (column % font.advance < font.width and bits >> @intCast(font.width - 1 - column % font.advance) & 1 != 0) want = 0x123456;
+                }
+                try t.expectEqual(want, got);
+            }
+            try t.expectEqual(written, Surface.textPixels(r, .{ .x = @intCast(x), .y = @intCast(y) }, scale, chars));
+        };
+    }
 }
 test "Bresenham, vertical extrema, fuera de pantalla y punto" {
     const t = std.testing;

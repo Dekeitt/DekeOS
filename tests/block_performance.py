@@ -9,7 +9,7 @@ import tempfile
 from check_elf import check
 from make_fat16 import make, NOTE_LBA
 from performance import capture
-from persistent_smoke import command, session, NEW_NOTE
+from persistent_smoke import command, session, NEW_NOTE, NO_KICK
 
 REQUEST=rb"BLOCK REQUEST seq=(\d+) kind=(\d+) lba=(\d+) probes=(\d+) waits=(\d+) irq=(\d+) ticks=(\d+)\r?\n"
 COUNTS=rb"BLOCK IRQ total=(\d+) used=(\d+) config=(\d+) empty=(\d+)\r?\n"
@@ -71,7 +71,7 @@ def compare(a,b,iops):
 def timeout_probe(kernel,memory):
     with tempfile.TemporaryDirectory(prefix="nano-block-timeout-") as tmp:
         image=Path(tmp)/"disk.img";make(image);before=image.read_bytes()
-        data,host_ms=capture(command(kernel,memory,image,True),b"NANO_BLOCK_TIMEOUT_OK",timeout=12)
+        data,host_ms=capture(command(kernel,memory,image,True)+NO_KICK,b"NANO_BLOCK_TIMEOUT_OK",timeout=12)
         hz=int(re.search(rb"TIMER: frequency=(\d+) Hz",data)[1])
         m=re.search(DEADLINE,data);assert m
         elapsed,limit=map(int,m.groups())

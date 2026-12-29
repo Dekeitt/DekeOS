@@ -58,7 +58,8 @@ fn draw(frame: *const Frame) i64 {
     const batch = commands[0..@intCast(count)];
     p.window.copyFromUser(frame.gpr[0], std.mem.sliceAsBytes(batch)) catch return -14;
     if (!abi.valid(batch)) return -22;
-    for (batch) |c| surface.fill(.{ .x = c.x, .y = c.y, .w = c.w, .h = c.h }, c.color);
+    var orders = abi.Orders{ .batch = batch };
+    while (orders.next()) |order| order.paint(&surface);
     return @intCast(count);
 }
 pub fn onSync(frame: *Frame) !void {
@@ -112,6 +113,7 @@ fn present(gpu: *gpu_driver.Gpu, number: *u64) !u64 {
     try gpu.present(dirty);
     surface.clearDirty();
     number.* += 1;
+    if (!physical.frame_log) return number.*;
     uart.write("DESK: frame=");
     uart.writeDecimal(number.*);
     uart.write(" rect=");
@@ -399,7 +401,7 @@ fn runDesktop(backing: ?*suite.FatStore) !void {
     virtual.discardProcess(&p.branch);
     prepared = false;
     try proc.checkRetired(p.branch.mappings[0..count], p.branch.frames[0..frames], device_free);
-    if (action != .exit or code != 0 or rejected != 3 or number == 0) return error.DesktopProcessFailed;
+    if (action != .exit or code != 0 or rejected != 6 or number == 0) return error.DesktopProcessFailed;
     }
     try mouse.reset();
     try keyboard.reset();

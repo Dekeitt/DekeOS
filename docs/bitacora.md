@@ -616,3 +616,22 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
 - Prueba intermitente previa, también en `main` (5 de 24 con la máquina saturada):
   la sonda de plazo de disco omite el aviso, y a veces QEMU completa la lectura
   igualmente (`BlockUnexpectedCompletion`). Pendiente; no se ha tocado la prueba.
+
+## H30 — Orden de texto y consola silenciosa
+
+- Un texto es una orden del lote de dibujo. Primera pantalla: 59→3 llamadas y
+  936→29 órdenes. Arranque 533.255→366.940 instrucciones, sesión 932.802→647.617.
+- El rasterizado del kernel no baja: hace ahora el trabajo de los glifos.
+- `frame=` por serie solo con `-append frame-log`; las pruebas usan el binario real.
+- Resuelta la intermitencia anotada en H29: era `ioeventfd` de QEMU. 8 fallos de 72
+  con carga, 0 de 72 sin él; se desactiva solo en las sondas de plazo.
+- Fallos propios durante el trabajo: el kernel H14 exigía tres rechazos exactos
+  (ahora seis) y el A/B gráfico, 25 páginas; el compositor de referencia ocupa 24.
+- Local: 133/133 pasos en Small, 132/132 en Debug, 103/103 pruebas Zig, 55+46
+  Python y pasos de benchmark H17–H24 de `ci.yml`, con código de salida real.
+  TCG, no hardware. [Informe](30-text-order.md), [ADR 0031](adr/0031-text-order.md).
+- **La CI de la rama falló** en la comparación con `main`: `fill_pixels` subía.
+  La instrumentación contaba el recuadro de cada texto, no los píxeles escritos.
+  Corregida, las 150 cifras exactas de GPU coinciden muestra a muestra con `main`;
+  la puerta no se ha tocado. No se vio en local porque el informe no usaba
+  referencia, y la subida era visible en las cifras.

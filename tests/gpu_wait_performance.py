@@ -10,7 +10,7 @@ from check_elf import check
 from gpu_performance import session
 from make_fat16 import make
 from performance import capture
-from persistent_smoke import command
+from persistent_smoke import command, NO_KICK
 
 CMD=rb"GPU CMD seq=(\d+) kind=(\d+) fence=(\d+) probes=(\d+) waits=(\d+) irq=(\d+) ticks=(\d+)\r?\n"
 COUNTS=rb"GPU IRQ total=(\d+) used=(\d+) config=(\d+) empty=(\d+)\r?\n"
@@ -57,7 +57,7 @@ def compare(a,b):
 def timeout_probe(kernel,memory):
     with tempfile.TemporaryDirectory(prefix="nano-gpu-deadline-") as tmp:
         image=Path(tmp)/"disk.img";make(image);before=image.read_bytes()
-        data,host_ms=capture(command(kernel,memory,image,True),b"NANO_GPU_TIMEOUT_OK",timeout=12)
+        data,host_ms=capture(command(kernel,memory,image,True)+NO_KICK,b"NANO_GPU_TIMEOUT_OK",timeout=12)
         hz=int(re.search(rb"TIMER: frequency=(\d+) Hz",data)[1])
         elapsed,limit=map(int,re.search(DEADLINE,data).groups())
         assert elapsed>=limit==3*hz
