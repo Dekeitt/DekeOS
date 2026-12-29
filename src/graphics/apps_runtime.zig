@@ -369,7 +369,7 @@ fn prepare(backing: ?*FatStore) !usize {
     return frames;
 }
 fn closeFiles(slot: *Slot) usize {
-    return if (options.apps_disk) slot.fat_files.closeAll() else slot.p.files.closeAll();
+    return if (options.apps_disk) disk.closeAll(&slot.fat_files) else slot.p.files.closeAll();
 }
 fn reap(id: usize) !void {
     const slot = &slots[id];

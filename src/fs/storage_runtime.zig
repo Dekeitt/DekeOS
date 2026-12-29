@@ -130,7 +130,7 @@ fn session(initial: usize, dma: u64, base: usize) !void {
             .exec => return error.StorageExec,
         }
     }
-    const closed = handles.closeAll();
+    const closed = disk.closeAll(&handles);
     try virtual.deactivateProcess(&p.branch);
     attached = false;
     virtual.discardProcess(&p.branch);

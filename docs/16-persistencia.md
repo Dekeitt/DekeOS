@@ -58,7 +58,7 @@ No usar archivos de información real, rutas de dispositivos ni medios físicos.
   antes de scrub y liberación DMA. Sin IOMMU/PCI/multiqueue/IRQ de disco.
 - FAT16 superfloppy (sin particiones), sector y clúster de 512 B, una
   reserva, dos FAT, raíz de 16..64 slots, 8 archivos regulares como
-  máximo y tamaño <=4 KiB, nombres ASCII 8.3, atributos RO/archivo.
+  máximo y tamaño <=4 KiB (64 KiB desde el [hito 31](33-large-files.md)), nombres ASCII 8.3, atributos RO/archivo.
   Se comprueba recuento FAT16 por geometría y capacidad, entradas
   reservadas, ambas copias para las cadenas de los archivos, terminación
   exacta y ausencia de ciclos, solapamiento de clústeres y duplicados.
@@ -66,7 +66,8 @@ No usar archivos de información real, rutas de dispositivos ni medios físicos.
   no revisa clústeres libres ni todas las entradas no utilizadas.
 - Lectura de archivos fragmentados, peek/commit del offset tras copiar
   a EL0. Escritura **solo en archivos existentes, no RO, de un clúster,
-  dentro de su tamaño asignado**. No crear, truncar, ampliar ni modificar
+  dentro de su tamaño asignado** (crear y reemplazar, desde el
+  [hito 31](33-large-files.md)). No crear, truncar, ampliar ni modificar
   las FAT o el directorio. Read-modify-write de un sector, luego FLUSH.
   No hay garantía transaccional si se interrumpe una escritura ni
   compatibilidad frente a montajes concurrentes.

@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 from check_elf import check
-from make_fat16 import make, NOTE_LBA
+from make_fat16 import make, saved_note
 from performance import capture
 from persistent_smoke import command, session, NEW_NOTE, NO_KICK
 
@@ -46,13 +46,13 @@ def parse(serial,backend):
 def run(kernel,memory,backend,iops):
     with tempfile.TemporaryDirectory(prefix="nano-block-") as tmp:
         image=Path(tmp)/"disk.img";make(image);before=image.read_bytes()
-        desired=bytearray(before);desired[NOTE_LBA*512:NOTE_LBA*512+16]=NEW_NOTE
+        desired=saved_note(before,NEW_NOTE)
         runs=[]
         for phase in ("write","reboot"):
             observed=session(kernel,memory,image,phase,iops=iops,measure=True)
             data=parse(observed.pop("serial"),backend)
             assert image.read_bytes()==desired
-            assert (data["reads"],data["writes"],data["flushes"])==((7,1,1) if phase=="write" else (5,0,0))
+            assert (data["reads"],data["writes"],data["flushes"])==((10,6,2) if phase=="write" else (5,0,0))
             runs.append({"phase":phase,**data,**observed})
         return {"sessions":runs}
 

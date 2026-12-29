@@ -42,6 +42,8 @@ Escritorio original (hito 14, verificado): `zig build desktop` arranca el compos
 
 Aplicaciones gráficas (hito 15, verificado): `zig build apps` arranca cuatro ELF aislados: compositor, editor de texto, calculadora y explorador del RAM disk. IPC estrella de tres canales privados, permisos por rol, preempción y reaper selectivo. `zig build apps-image` instala el perfil. ReleaseSmall 111.216 B ELF / 138.204 B PT_LOAD, 103 marcos dinámicos (412 KiB) recuperados; 80 capturas QMP exactas; seis perfiles anteriores sin cambio en ReleaseSmall. [Hito 15](docs/15-aplicaciones.md).
 
+Archivos de 64 KiB (hito 31): `zig build persistent` incluye un editor de varias líneas (4.000 caracteres) y los guardados sobreviven a un corte con la versión anterior o la nueva, enteras. [Hito 31](docs/33-large-files.md).
+
 ![Captura real QEMU: editor, cálculo y fichero](docs/capturas/hito-15-qemu.png)
 
 Almacenamiento persistente (hito 16, verificado): `zig build storage` inicia una shell EL0 con FAT16 y VirtIO Block sobre una imagen temporal. Lectura fragmentada y escritura acotada a archivos preasignados, FLUSH y persistencia comprobada tras cerrar y reiniciar QEMU. ReleaseSmall 57.920 B ELF / 80.028 B PT_LOAD, 7 páginas dinámicas (28 KiB) recuperadas; 16 arranques de almacenamiento en [CI #74](https://github.com/Dekeitt/nano-os/actions/runs/52158909553). Los siete perfiles anteriores mantienen su tamaño ReleaseSmall. [Hito 16](docs/16-persistencia.md).

@@ -48,6 +48,7 @@ La placa física queda por acordar.
 | 28 Kernel completo | Reducir instrucciones y RAM en todo el kernel sin debilitar aislamiento | Verificado en local, Small y Debug ([informe](28-kernel-optimization.md)); CI pendiente |
 | 29 Cambio de contexto | ASID, SIMD selectivo, IPC directo y relevo sin cambiar ABI ni aislamiento; preparar el perfil en ARM64 físico | Verificado en [CI #174](https://github.com/Dekeitt/nano-os/actions/runs/52477635422) ([informe](29-context-switch.md)); hardware pendiente |
 | 30 Orden de texto | Texto en el lote de dibujo, serie silenciosa por defecto y sonda de disco estable | Verificado en local, Small y Debug ([informe](30-text-order.md)); CI pendiente |
+| 31 Archivos de 64 KiB | Leer por tramos, crear y reemplazar con todo o nada ante un corte, y usarlo desde el editor | Verificado en local, Small y Debug ([informe](33-large-files.md)); CI pendiente |
 
 ## Portabilidad
 

@@ -4,14 +4,15 @@ pub const max_cols = 20;
 pub const rows = 3;
 pub const View = extern struct {
     text: [rows][max_cols]u8 = [_][max_cols]u8{[_]u8{' '} ** max_cols} ** rows,
-    reserved: u32 = 0,
+    /// Cursor: 0 si no se dibuja; si no, 1 + fila * max_cols + columna.
+    caret: u32 = 0,
     pub fn set(v: *View, row: usize, text: []const u8) void {
         @memset(&v.text[row], ' ');
         for (text[0..@min(max_cols, text.len)], 0..) |c, i|
             v.text[row][i] = if (c >= 32 and c <= 126) c else ' ';
     }
     pub fn valid(v: *const View) bool {
-        if (v.reserved != 0) return false;
+        if (v.caret > (rows - 1) * max_cols) return false; // la última fila es de estado
         for (v.text) |row| {
             for (row) |c| if (c < 32 or c > 126) return false;
         }
@@ -47,7 +48,9 @@ test "vista acotada y caracteres normalizados" {
     v.set(0, "HI\n\xff");
     try t.expect(v.valid());
     try t.expectEqualStrings("HI  ", v.text[0][0..4]);
-    v.reserved = 1;
+    v.caret = 40;
+    try t.expect(v.valid());
+    v.caret = 41;
     try t.expect(!v.valid());
     try t.expectEqual(@as(?u8, 'A'), ascii(30));
     try t.expectEqual(@as(?u8, '+'), ascii(78));

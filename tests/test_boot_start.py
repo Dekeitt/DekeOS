@@ -8,8 +8,8 @@ def sample_rows():
                          root=0x40001000, tables=7, blocks=3, pages=518,
                          range_checks=3*(8 if backend=="bitmap" else 512),
                          restored_pages=2001, kernel_pages=39, active_pages=1897,
-                         captures=9, disk_sha256="same", reads=7, writes=1,
-                         flushes=1, frequency=62500000)
+                         captures=9, disk_sha256="same", reads=10, writes=6,
+                         flushes=2, frequency=62500000)
             for variant,(scrub,backend) in VARIANTS.items()}
 
 

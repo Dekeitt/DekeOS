@@ -10,7 +10,7 @@ import tempfile
 
 from boot_smoke import validate_boot_memory
 from check_elf import check
-from make_fat16 import make, NOTE_LBA
+from make_fat16 import make, saved_note
 from persistent_smoke import NEW_NOTE, session
 
 
@@ -57,8 +57,7 @@ def run(kernel, memory, reclaim, footprint):
     with tempfile.TemporaryDirectory(prefix="nano-boot-memory-") as work:
         image = Path(work)/"disk.img"
         make(image)
-        desired = bytearray(image.read_bytes())
-        desired[NOTE_LBA*512:NOTE_LBA*512+16] = NEW_NOTE
+        desired = saved_note(image.read_bytes(), NEW_NOTE)
         observed = session(kernel, memory, image, "write", measure=True)
         assert image.read_bytes() == desired
         result = parse(observed.pop("serial"), memory, reclaim)

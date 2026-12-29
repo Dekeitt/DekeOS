@@ -203,6 +203,9 @@ pub const Store = struct {
 
     /// No modifica posición. El despachador copia al usuario y solo entonces
     /// confirma los bytes. Una IRQ no puede cambiar la tabla ni el disco.
+    pub fn close(_: *const Store, table: *Table, fd: u64) Error!void {
+        return table.close(fd);
+    }
     pub fn peekRead(self: *const Store, table: *Table, fd: u64, length: usize) Error![]const u8 {
         const handle = try self.checked(table, fd, read_flag);
         const node = &self.nodes[handle.node.?];

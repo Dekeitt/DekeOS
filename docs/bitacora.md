@@ -635,3 +635,58 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
   Corregida, las 150 cifras exactas de GPU coinciden muestra a muestra con `main`;
   la puerta no se ha tocado. No se vio en local porque el informe no usaba
   referencia, y la subida era visible en las cifras.
+
+## Medición 31 — Disco por bloques
+
+- Prototipo en copia aparte, sin integrar: 4 KiB contiguos 389→111 µs y 64 KiB
+  6.131→1.127 µs; fragmentados, sin mejora. Mismas instrucciones: ahorra esperas.
+- El escritorio no lee nunca dos sectores de datos seguidos y el límite de archivo
+  es 4 KiB. **No se implementa** hasta ampliar ese límite.
+- Corrección: al proponerlo se dio por hecho que faltaba una caché de FAT; existe
+  desde H17. Las primeras cuentas de instrucciones no valían, incluían el sondeo.
+  TCG, no hardware. [Informe](31-disk-measurement.md).
+
+## Opciones de `makeKernel` y diseño de archivos
+
+- `makeKernel` recibía 25 booleanos por posición. Ahora cada imagen nombra lo que
+  activa; añadir una opción es un campo. 81 ELF de 9 combinaciones cargan los
+  mismos bytes que antes; en 16 cambia la ruta que guarda la información de
+  depuración. 133/133 pasos en Small, 132/132 en Debug.
+- [Diseño 32](32-file-replace-design.md) y [ADR 0032](adr/0032-file-replace.md),
+  **propuestos, sin código**: archivos de 64 KiB, creación y reemplazo con todo o
+  nada ante un corte. El modelo prueba unos 700 cortes en cada una de cuatro
+  situaciones y detecta tres órdenes incorrectos. Supone sectores indivisibles.
+
+## Hito 31 — Archivos de 64 KiB: lectura
+
+- Tramos en lugar de cadenas y hasta 7 sectores por petición. 4 KiB contiguos:
+  8→2 peticiones, 386→99 µs. Fragmentados, igual. Cuesta una página de código.
+- 135/135 en Small y 134/134 en Debug. NanoBench: cifras exactas iguales a `main`;
+  hubo 116 avisos de tiempo con dos grupos de pruebas a la vez. Dos
+  repeticiones a solas aún daban un 8–13 % más en dibujo; con seis y alternando el
+  orden la diferencia cambia de signo y queda dentro de la dispersión: es ruido.
+- La prueba de QEMU falló primero por una constante mía puesta a ojo (12 lecturas
+  de montaje en vez de 8); la cuenta correcta está razonada en el código.
+  [Informe](33-large-files.md).
+
+## Hito 31 — Crear y reemplazar archivos
+
+- Todo o nada ante un corte, comprobado sobre el código real con todas las
+  combinaciones de sectores pendientes. 137/137 en Small, 136/136 en Debug.
+- Tres recuentos exactos de las pruebas nuevas estaban mal en la primera versión;
+  se corrigieron razonando la cuenta, no copiando el resultado.
+- Dieciséis errores introducidos a propósito: 15 detectados. El que faltaba (restos
+  de memoria en el sobrante del último sector) tiene ahora su prueba.
+- Guardar 16 B pasa de 0,22 a 0,99 ms en TCG. Es el precio de la garantía.
+
+## Hito 31 — Editor de varias líneas
+
+- 4.000 caracteres sin gastar una página más. 135/135 en Small, 134/134 en Debug.
+- La sesión con la nota llena mostró que, al abrir un texto largo, el editor dejaba
+  vacía la segunda fila; corregido.
+- El primer cursor, una barra de un píxel entre letras, no se distinguía en una
+  captura. Sustituido por un subrayado.
+- NanoBench impide que editar transfiera más píxeles que `main`. No se ha tocado: el
+  cursor no se dibuja donde sobra.
+- Los benchmarks comprobaban una escritura y un FLUSH por guardado; ahora exigen seis
+  y dos, exactos, porque la nota se reemplaza entera. [Informe](33-large-files.md).

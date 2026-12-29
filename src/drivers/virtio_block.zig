@@ -10,6 +10,10 @@ const uart = @import("pl011.zig");
 
 pub const sector_size = 512;
 pub const Sector = [sector_size]u8;
+/// Sectores contiguos por lectura: lo que queda de la página tras las colas.
+pub const max_run = 7;
+const data_offset = 512;
+const status_offset = 160;
 const n = 4;
 const Desc = extern struct { addr: u64, len: u32, flags: u16, next: u16 };
 const Avail = extern struct { flags: u16, idx: u16, ring: [n]u16 };
@@ -21,6 +25,8 @@ const WaitStats = struct { probes: u64 = 0, waits: u64 = 0 };
 comptime {
     if (@sizeOf(Desc) != 16 or @sizeOf(Avail) != 12 or @sizeOf(Used) != 36 or @sizeOf(Header) != 16)
         @compileError("layout block");
+    if (data_offset + max_run * sector_size != 4096 or status_offset < 128 + @sizeOf(Header) or status_offset >= data_offset)
+        @compileError("página DMA");
 }
 fn reg(base: usize, offset: usize) *volatile u32 {
     return @ptrFromInt(base + offset);
@@ -46,6 +52,11 @@ pub const Block = struct {
     reads: u64 = 0,
     writes: u64 = 0,
     flushes: u64 = 0,
+    // Lectura que conserva la página DMA. Toda petición la invalida antes de
+    // tocar la página; solo view la publica, y solo tras completarse.
+    held_lba: u64 = 0,
+    held: u32 = 0,
+    pub const run_limit = max_run;
     fn read(b: *const Block, off: usize) u32 {
         return reg(b.base, off).*;
     }
@@ -66,12 +77,13 @@ pub const Block = struct {
         return @ptrFromInt(b.dma + 80);
     }
     fn data(b: *const Block) *Sector {
-        return @ptrFromInt(b.dma + 512);
+        return @ptrFromInt(b.dma + data_offset);
     }
     fn status(b: *const Block) *volatile u8 {
-        return @ptrFromInt(b.dma + 1024);
+        return @ptrFromInt(b.dma + status_offset);
     }
     pub fn reset(b: *Block) !void {
+        b.held = 0;
         if (options.block_irq) irq.stop(b.base);
         b.write(0x70, 0);
         cpu.nano_dsb();
@@ -129,7 +141,8 @@ pub const Block = struct {
         }
         return error.BlockConfigChanged;
     }
-    fn request(b: *Block, kind: u32, lba: u64) !void {
+    fn request(b: *Block, kind: u32, lba: u64, sectors: u32) !void {
+        b.held = 0;
         if (!b.ready or b.read(0x70) & 0xc0 != 0) return error.BlockNotReady;
         if (options.block_irq) {
             if (!cpu.irqsMasked() or cpu.nano_read_current_el() != 1) return error.BlockIrqContext;
@@ -148,8 +161,8 @@ pub const Block = struct {
         b.status().* = 0xff;
         const status_idx: u16 = if (kind == 4) 1 else 2;
         b.desc()[0] = .{ .addr = b.dma + 128, .len = 16, .flags = 1, .next = 1 };
-        if (kind != 4) b.desc()[1] = .{ .addr = b.dma + 512, .len = 512, .flags = if (kind == 0) 3 else 1, .next = 2 };
-        b.desc()[status_idx] = .{ .addr = b.dma + 1024, .len = 1, .flags = 2, .next = 0 };
+        if (kind != 4) b.desc()[1] = .{ .addr = b.dma + data_offset, .len = sector_size * sectors, .flags = if (kind == 0) 3 else 1, .next = 2 };
+        b.desc()[status_idx] = .{ .addr = b.dma + status_offset, .len = 1, .flags = 2, .next = 0 };
         b.avail().ring[old % n] = 0;
         cpu.nano_dsb();
         const next = old +% 1;
@@ -183,7 +196,7 @@ pub const Block = struct {
         cpu.nano_dsb();
         if (b.used().idx != next) return error.BlockUsedIndex;
         const entry = b.used().ring[old % n];
-        if (entry.id != 0 or entry.len != @as(u32, if (kind == 0) 513 else 1)) return error.BlockReply;
+        if (entry.id != 0 or entry.len != @as(u32, if (kind == 0) sector_size * sectors + 1 else 1)) return error.BlockReply;
         if (b.status().* != 0) return error.BlockIo;
         if (options.block_irq) {
             // Permitir que se atienda una IRQ ya pendiente cuando used.idx
@@ -243,22 +256,36 @@ pub const Block = struct {
     }
     pub fn readSector(b: *Block, lba: u64, dest: *Sector) !void {
         if (lba >= b.capacity) return error.OutOfRange;
-        try b.request(0, lba);
+        try b.request(0, lba, 1);
         dest.* = b.data().*;
         b.reads += 1;
+    }
+    /// Sector en la página DMA, válido hasta la siguiente petición. Si no está,
+    /// lee hasta `sectors` contiguos desde él de una vez.
+    pub fn view(b: *Block, lba: u64, sectors: u32) !*const Sector {
+        if (lba < b.held_lba or lba - b.held_lba >= b.held) {
+            if (sectors == 0 or sectors > max_run or lba >= b.capacity or sectors > b.capacity - lba)
+                return error.OutOfRange;
+            try b.request(0, lba, sectors);
+            b.reads += 1;
+            b.held_lba = lba;
+            b.held = sectors;
+        }
+        return @ptrFromInt(b.dma + data_offset + (lba - b.held_lba) * sector_size);
     }
     pub fn writeSector(b: *Block, lba: u64, src: *const Sector) !void {
         if (lba >= b.capacity) return error.OutOfRange;
         if (b.read_only) return error.AccessDenied;
         // No escribir la página DMA tras un timeout: podría seguir en vuelo.
         if (!b.ready or b.used().idx != b.avail().idx) return error.BlockNotReady;
+        b.held = 0;
         b.data().* = src.*;
-        try b.request(1, lba);
+        try b.request(1, lba, 1);
         b.writes += 1;
     }
     pub fn flush(b: *Block) !void {
         if (b.read_only or !b.has_flush) return error.AccessDenied;
-        try b.request(4, 0);
+        try b.request(4, 0, 0);
         b.flushes += 1;
     }
 };

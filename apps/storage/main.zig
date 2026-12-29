@@ -16,7 +16,7 @@ fn exit(code: u64) noreturn {
     unreachable;
 }
 fn err(value: i64) void {
-    out(switch(value) { -2=>"ERR NOENTRY\n",-9=>"ERR BADFD\n",-13=>"ERR ACCESS\n",-14=>"ERR FAULT\n",-22=>"ERR INVALID\n",-28=>"ERR NOSPACE\n",else=>"ERR IO\n" });
+    out(switch(value) { -2=>"ERR NOENTRY\n",-9=>"ERR BADFD\n",-11=>"ERR BUSY\n",-13=>"ERR ACCESS\n",-14=>"ERR FAULT\n",-22=>"ERR INVALID\n",-28=>"ERR NOSPACE\n",else=>"ERR IO\n" });
 }
 fn list() void {
     var name: [32]u8 = undefined;
@@ -61,6 +61,34 @@ fn put(path: []const u8,bytes: []const u8) void {
     const closed = nano_call(4,@intCast(fd),0,0);
     if (n < 0) err(n) else if (n != @as(i64,@intCast(bytes.len)) or closed != 0) out("ERR IO\n") else out("SAVED\n");
 }
+/// Reemplaza o crea el archivo entero; close lo confirma.
+fn save(path: []const u8,bytes: []const u8) void {
+    const fd = nano_call(3,@intFromPtr(path.ptr),path.len,14);
+    if (fd < 0) return err(fd);
+    const n = nano_call(1,@intCast(fd),@intFromPtr(bytes.ptr),bytes.len);
+    const closed = nano_call(4,@intCast(fd),0,0);
+    if (n < 0) err(n) else if (closed < 0) err(closed) else out("SAVED\n");
+}
+fn copy(from: []const u8,to: []const u8) void {
+    const source = nano_call(3,@intFromPtr(from.ptr),from.len,1);
+    if (source < 0) return err(source);
+    defer _ = nano_call(4,@intCast(source),0,0);
+    const target = nano_call(3,@intFromPtr(to.ptr),to.len,14);
+    if (target < 0) return err(target);
+    var data: [200]u8 = undefined;
+    while (true) {
+        const n = nano_call(5,@intCast(source),@intFromPtr(&data),data.len);
+        if (n < 0) exit(6); // salir sin cerrar abandona la copia a medias
+        if (n == 0) break;
+        const written = nano_call(1,@intCast(target),@intFromPtr(&data),@intCast(n));
+        if (written != n) {
+            _ = nano_call(4,@intCast(target),0,0); // ya descartada por el error
+            return err(written);
+        }
+    }
+    const closed = nano_call(4,@intCast(target),0,0);
+    if (closed < 0) err(closed) else out("SAVED\n");
+}
 fn command(line: []const u8) void {
     if (std.mem.eql(u8,line,"ls")) {
         list();
@@ -70,8 +98,8 @@ fn command(line: []const u8) void {
         exit(0);
     } else if (std.mem.startsWith(u8,line,"cat ")) {
         cat(line[4..]);
-    } else if (std.mem.startsWith(u8,line,"put ")) {
-        const rest = line[4..];
+    } else if (std.mem.startsWith(u8,line,"put ") or std.mem.startsWith(u8,line,"save ") or std.mem.startsWith(u8,line,"cp ")) {
+        const rest = line[std.mem.indexOfScalar(u8,line,' ').?+1..];
         const i = std.mem.indexOfScalar(u8,rest,' ') orelse {
             out("ERR INVALID\n");
             return;
@@ -80,14 +108,18 @@ fn command(line: []const u8) void {
             out("ERR INVALID\n");
             return;
         }
-        put(rest[0..i],rest[i+1..]);
-    } else if (line.len != 0) out("ls | cat /file | put /file TEXT | probe | exit\n");
+        switch (line[0]) {
+            'p' => put(rest[0..i],rest[i+1..]),
+            's' => save(rest[0..i],rest[i+1..]),
+            else => copy(rest[0..i],rest[i+1..]),
+        }
+    } else if (line.len != 0) out("ls | cat /file | put /file TEXT | save /file TEXT | cp /from /to | probe | exit\n");
 }
 fn probe() void {
     const path: []const u8 = "/welcome.txt";
     const note: []const u8 = "/note.txt";
     const ro: []const u8 = "/ro.txt";
-    if (nano_call(3,0x0a000000,3,1)!=-14 or nano_call(3,@intFromPtr(note.ptr),note.len,14)!=-13 or
+    if (nano_call(3,0x0a000000,3,1)!=-14 or nano_call(3,@intFromPtr(note.ptr),note.len,15)!=-13 or
         nano_call(3,@intFromPtr(ro.ptr),ro.len,2)!=-13 or nano_call(5,99,0,1)!=-9) exit(2);
     const fd=nano_call(3,@intFromPtr(path.ptr),path.len,1);
     if (fd<0) exit(3);

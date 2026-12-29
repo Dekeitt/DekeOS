@@ -25,6 +25,13 @@ fn exit(status:u64) noreturn {
     _ = nano_call(2,status,0,0);
     unreachable;
 }
+/// Subrayado bajo la columna donde se escribirá.
+fn caretRect(id:usize,caret:u32) ?Rect {
+    if(caret==0) return null;
+    const row:i32=@intCast((caret-1)/protocol.max_cols);
+    const column:i32=@intCast((caret-1)%protocol.max_cols);
+    return .{.x=panels[id].x+8+column*6,.y=panels[id].y+40+row*18,.w=5,.h=2};
+}
 const State = struct {
     views: [3]protocol.View = [_]protocol.View{.{}} ** 3,
     alive: [3]bool = .{true,true,true},
@@ -71,6 +78,9 @@ const State = struct {
                 for(s.views[id].text,v.text,0..) |old,new,row| {
                     const y=panel.y+32+@as(i32,@intCast(row))*(if(row==2) @as(i32,20) else 18);
                     if(damage.textDiff(&old,&new,panel.x+8,y,panel.w-16)) |r| s.mark(r);
+                }
+                if(v.caret!=s.views[id].caret) {
+                    for([_]u32{s.views[id].caret,v.caret}) |caret| if(caretRect(id,caret)) |r| s.mark(r);
                 }
             } else s.mark(panels[id]);
             s.views[id]=v;
@@ -172,6 +182,7 @@ fn paint(s:*const State,dirty:Rect) void {
         for(s.views[id].text,0..) |row,index| {
             p.text(r.x+8,r.y+32+@as(i32,@intCast(index)) * (if(index==2) @as(i32,20) else 18),&row,1,if(index==2) 0x9caec2 else 0xf3f6fa,r.w-16);
         }
+        if(caretRect(id,s.views[id].caret)) |c| p.box(c.x,c.y,c.w,c.h,0xffd166);
     }
     p.box(s.x,s.y,2,10,0xf3f6fa);
     p.box(s.x+2,s.y+2,2,6,0xf3f6fa);

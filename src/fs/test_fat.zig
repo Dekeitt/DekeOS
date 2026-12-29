@@ -27,6 +27,10 @@ const Fake = struct {
     fail_flush: bool = false,
     writes: usize = 0,
     flushes: usize = 0,
+    page: [run_limit]Sector = undefined,
+    held_lba: u64 = 0,
+    held: u32 = 0,
+    pub const run_limit = 7;
     fn chain(s: *Fake, c:u16, next:u16) void {
         const offset = @as(usize,c % 256)*2;
         w16(if (c<256) &s.first else &s.first_next,offset,next);
@@ -68,6 +72,7 @@ const Fake = struct {
     pub fn readSector(s:*Fake,lba:u64,dest:*Sector) !void {
         if (lba>=s.capacity) return error.OutOfRange;
         s.reads+=1;
+        s.forget();
         dest.*=switch(lba) {
             0=>s.boot,
             1=>s.first,
@@ -82,13 +87,32 @@ const Fake = struct {
             else=>[_]u8{0} ** 512,
         };
     }
+    fn forget(s:*Fake) void {
+        s.held=0;
+        @memset(std.mem.asBytes(&s.page),0xdd);
+    }
+    pub fn view(s:*Fake,lba:u64,sectors:u32) !*const Sector {
+        if (lba<s.held_lba or lba-s.held_lba>=s.held) {
+            if (sectors==0 or sectors>run_limit) return error.OutOfRange;
+            var fresh:[run_limit]Sector=undefined;
+            const before=s.reads;
+            for (fresh[0..sectors],0..) |*sector,i| try s.readSector(lba+i,sector);
+            s.reads=before+1; // una petición
+            s.page=fresh;
+            s.held_lba=lba;
+            s.held=sectors;
+        }
+        return &s.page[@intCast(lba-s.held_lba)];
+    }
     pub fn writeSector(s:*Fake,lba:u64,src:*const Sector) !void {
+        s.forget();
         if (s.read_only or lba!=74) return error.AccessDenied;
         s.note=src.*;
         s.writes+=1;
     }
     pub fn flush(s:*Fake) !void {
         s.flushes+=1;
+        s.forget();
         if (s.fail_flush) return error.FlushFailed;
     }
 };
@@ -113,10 +137,10 @@ test "BPB FAT16 y cadena fragmentada, lectura cruzando clusters y EOF" {
     try t.expectEqual(@as(usize,244),(try store.peekRead(&table,fd,256)).len);
     store.commitRead(&table,fd,244);
     try t.expectEqual(@as(usize,0),(try store.peekRead(&table,fd,1)).len);
-    try table.close(fd);
+    try store.close(&table,fd);
     const empty=try store.open(&table,"/empty.txt",1);
     try t.expectEqual(@as(usize,0),(try store.peekRead(&table,empty,1)).len);
-    try t.expectEqual(@as(usize,1),table.closeAll());
+    try t.expectEqual(@as(usize,1),store.closeAll(&table));
 }
 test "escritura acotada, RMW y flush, permisos y reap" {
     var fake=Fake{};
@@ -126,7 +150,8 @@ test "escritura acotada, RMW y flush, permisos y reap" {
     var table:vfs.Table=.{};
     try t.expectError(error.AccessDenied,store.open(&table,"/ro.txt",2));
     try t.expectError(error.AccessDenied,store.open(&table,"/welcome.txt",2));
-    try t.expectError(error.AccessDenied,store.open(&table,"/note.txt",14));
+    try t.expectError(error.AccessDenied,store.open(&table,"/note.txt",15)); // leer y reemplazar a la vez
+    try t.expectError(error.AccessDenied,store.open(&table,"/ro.txt",14));
     const fd=try store.open(&table,"/note.txt",3);
     const before=fake.note;
     try t.expectError(error.NoSpace,store.write(&table,fd,"TOO LONG 123456789"));
@@ -136,7 +161,7 @@ test "escritura acotada, RMW y flush, permisos y reap" {
     try t.expectEqualSlices(u8,before[3..],fake.note[3..]);
     try t.expectEqual(@as(usize,1),fake.writes);
     try t.expectEqual(@as(usize,1),fake.flushes);
-    try t.expectEqual(@as(usize,1),table.closeAll());
+    try t.expectEqual(@as(usize,1),store.closeAll(&table));
     fake.read_only=true;
     try t.expectError(error.AccessDenied,store.open(&table,"/note.txt",2));
     try t.expectError(error.BadFd,store.peekRead(&table,fd,1));
@@ -202,7 +227,7 @@ test "A/B: mismos bytes, menos lecturas FAT y de archivo" {
     }
     try t.expectEqual(@as(usize,700),pos);
     try t.expectEqual(@as(usize,20),fake.reads);
-    try table.close(fd);
+    try uncached.close(&table,fd);
     fake.reads=0;
     var cached=vfs.Store(Fake){.device=&fake};
     try cached.mount();
@@ -226,7 +251,7 @@ test "ventana FAT cambia de sector y verifica espejo tras remontar" {
     fake.chain(257,0xffff);
     var volume:fat.Volume=.{};
     try volume.mount(&fake);
-    try t.expectEqual(@as(u16,257),volume.files[0].chain[1]);
+    try t.expectEqual(@as(u16,257),volume.files[0].extents.items[1].start);
     try t.expectEqual(@as(usize,8),fake.reads);
     w16(&fake.second_next,2,0);
     try t.expectError(error.FatMirror,volume.mount(&fake));
@@ -248,7 +273,7 @@ test "cache de dato se invalida al escribir incluso si FLUSH falla" {
     try t.expectEqual(@as(usize,6),fake.reads);
     try t.expectEqualStrings("NEW",try cached.peekRead(&table,fd,3));
     try t.expectEqual(@as(usize,7),fake.reads);
-    try table.close(fd);
+    try cached.close(&table,fd);
     try cached.mount();
     const next=try cached.open(&table,"/note.txt",1);
     try t.expectEqualStrings("NEW",try cached.peekRead(&table,next,3));

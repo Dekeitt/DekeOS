@@ -1,8 +1,8 @@
 const client = @import("client.zig");
 const protocol = @import("protocol.zig");
 const App = struct {
-    names: [4][31]u8 = undefined,
-    lens: [4]usize = .{0,0,0,0},
+    names: [8][31]u8 = undefined,
+    lens: [8]usize = undefined,
     count: usize = 0,
     selected: usize = 0,
     top: usize = 0,
