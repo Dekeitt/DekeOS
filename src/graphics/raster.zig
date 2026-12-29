@@ -1,5 +1,7 @@
 //! Rasterizador XRGB8888, independiente de MMIO/PMM y sin asignaciones.
 const std = @import("std");
+const builtin = @import("builtin");
+extern fn nano_fill_rows(first: [*]u32, w: usize, h: usize, stride: usize, value: u32) callconv(.c) void;
 
 pub const max_side = 2048;
 pub const max_stride = 4096;
@@ -30,7 +32,14 @@ pub const Surface = struct {
         return .{ .pixels = pixels[0..count], .width = width, .height = height, .stride = stride };
     }
     fn mark(self: *Surface, region: Region) void {
-        self.dirty = if (self.dirty) |old| old.unite(region) else region;
+        const old = self.dirty orelse {
+            self.dirty = region;
+            return;
+        };
+        // Habitual tras pintar un fondo: no cambia nada.
+        if (region.x >= old.x and region.y >= old.y and
+            region.x + region.w <= old.x + old.w and region.y + region.h <= old.y + old.h) return;
+        self.dirty = old.unite(region);
     }
     pub fn clearDirty(self: *Surface) void {
         self.dirty = null;
@@ -50,32 +59,27 @@ pub const Surface = struct {
         if (x1 <= x0 or y1 <= y0) return null;
         return .{ .x = @intCast(x0), .y = @intCast(y0), .w = @intCast(x1 - x0), .h = @intCast(y1 - y0) };
     }
-    /// Fila horizontal: bloques alineados de 16 bytes. ReleaseSmall traduce
-    /// @memset de u32 a un bucle por píxel, el camino más caro del relleno.
-    fn span(row: []u32, value: u32) void {
-        const Block = @Vector(4, u32);
-        var i: usize = 0;
-        while (i < row.len and @intFromPtr(&row[i]) % 16 != 0) : (i += 1) row[i] = value;
-        const block: Block = @splat(value);
-        while (row.len - i >= 16) : (i += 16) {
-            const blocks: *[4]Block = @ptrCast(@alignCast(row[i..][0..16]));
-            blocks.* = .{ block, block, block, block };
-        }
-        while (row.len - i >= 4) : (i += 4) {
-            const single: *Block = @ptrCast(@alignCast(row[i..][0..4]));
-            single.* = block;
-        }
-        while (i < row.len) : (i += 1) row[i] = value;
+    /// Filas horizontales de `w` píxeles. ReleaseSmall traduce @memset de u32 a
+    /// un bucle por píxel, y el kernel se compila sin SIMD: fill.S usa stores de
+    /// 16 bytes y solo q0. En el host, para las pruebas, la versión directa.
+    fn rows(first: [*]u32, w: usize, h: usize, stride: usize, value: u32) void {
+        if (builtin.cpu.arch == .aarch64 and builtin.os.tag == .freestanding)
+            return nano_fill_rows(first, w, h, stride, value);
+        for (0..h) |y| @memset(first[y * stride ..][0..w], value);
     }
     pub fn pixel(self: *Surface, p: Point, value: u32) void {
         self.fill(.{ .x = p.x, .y = p.y, .w = 1, .h = 1 }, value);
     }
     pub fn fill(self: *Surface, rect: Rect, value: u32) void {
-        const r = self.clip(rect) orelse return;
-        for (r.y..r.y + r.h) |y| {
-            const start = self.offset(r.x, @intCast(y));
-            span(self.pixels[start..][0..r.w], color(value));
-        }
+        self.fillInside(self.clip(rect) orelse return, value);
+    }
+    /// Región no vacía y ya contenida en la superficie: recortada por fill() o
+    /// validada por el llamador (lote de dibujo de EL0).
+    pub fn fillInside(self: *Surface, r: Region, value: u32) void {
+        std.debug.assert(r.w != 0 and r.h != 0 and r.x + r.w <= self.width and r.y + r.h <= self.height);
+        // Un único recorte comprobado cubre desde el primer al último píxel.
+        const area = self.pixels[self.offset(r.x, r.y)..][0 .. @as(usize, r.h - 1) * self.stride + r.w];
+        rows(area.ptr, r.w, r.h, self.stride, color(value));
         self.mark(r);
     }
     pub fn clear(self: *Surface, value: u32) void {
@@ -231,5 +235,19 @@ test "relleno por bloques: todas las alineaciones y anchos, vecinos intactos" {
             for (data, 0..) |p, i|
                 try t.expectEqual(@as(u32, if (i >= x and i < x + w) 0x123456 else 0xdeadbeef), p);
         }
+    }
+}
+test "relleno de varias filas: stride mayor, igual y vecinos intactos" {
+    const t = std.testing;
+    for ([_]u32{ 9, 23, 24 }) |width| {
+        for (0..width) |x| for (1..width - x + 1) |w| {
+            var data = [_]u32{0xdeadbeef} ** (24 * 5);
+            var s = try Surface.init(&data, width, 5, 24);
+            s.fill(.{ .x = @intCast(x), .y = 1, .w = @intCast(w), .h = 3 }, 0x00abcdef);
+            for (data, 0..) |p, i| {
+                const inside = i / 24 >= 1 and i / 24 < 4 and i % 24 >= x and i % 24 < x + w;
+                try t.expectEqual(@as(u32, if (inside) 0xabcdef else 0xdeadbeef), p);
+            }
+        };
     }
 }

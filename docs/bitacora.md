@@ -573,3 +573,46 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
   cuatro avisos de `ee88628`. La regla anterior habría rechazado esos mismos
   datos.
 - CI: fuera las ejecuciones dobles por PR, y caché de paquetes y Zig.
+
+## H28 — Optimización de todo el kernel
+
+- Partida: `main` tras el PR #28. Perfil TCG 32 MiB Small: arranque
+  1.199.519→568.879 instrucciones, sesión 2.078.024→1.001.913. ELF persistente
+  86.640→78.464 B y tres páginas menos de kernel.
+- Auditorías internas solo al cambiar un mapeo (Debug: siempre), TLBI por VA o
+  ASID, un recorrido del DTB, mapeo por tramos, relleno y copias por bloques.
+- Fallo previo encontrado: accesos desalineados antes de la MMU, invisibles en
+  QEMU. Se activa `SCTLR_EL1.A` en el arranque y `strict_align` en el kernel.
+  El primer intento, corregir solo `writeHex`, dejaba tres imágenes fallando.
+- `zig build mem-test`: 139.520 comparaciones de `mem.S` con alineación estricta.
+- Local: 133/133 pasos en Small, 132/132 en Debug, 99/99 pruebas Zig, 52+41
+  Python. TCG, no hardware. [Informe](28-kernel-optimization.md),
+  [ADR 0029](adr/0029-kernel-optimization.md).
+
+## H29 — Cambio de contexto e IPC directo
+
+- ASID con raíz L1 por proceso (VA de 32 bits), frame de 816→352 B, entrega de
+  mensajes sin buzón y relevo dentro de la excepción. Ida y vuelta IPC de 8 B:
+  10.376 (main) → 4.780 (H28) → 2.608 instrucciones; syscall trivial 428→240→207.
+- El perfil señaló algo no previsto: devolver el plan de acceso por valor
+  costaba un `memcpy` por syscall. Corregido, −29 % de la ida y vuelta.
+- Fallo propio encontrado: H28 había cambiado el texto que buscaba el experimento
+  NanoBench `send-direct`; su workflow habría fallado. Corregido el patrón.
+- La primera versión sumaba una página al escritorio (736 B sobre la frontera).
+  Recuperada colocando el ensamblador en el hueco previo a los vectores.
+- Cuatro mutaciones deliberadas (SIMD, fuga, `SP_EL0`, espacio) fallan como deben.
+- `kvm_profile.py` prepara el perfil de ciclos en ARM64 físico; **sin ejecutar**
+  por falta de hardware. QEMU tampoco puede demostrar el beneficio del ASID ni
+  detectar un TLBI ausente. [Informe](29-context-switch.md),
+  [ADR 0030](adr/0030-context-switch.md).
+- Local: 133/133 pasos en Small y 132/132 en Debug, 100/100 pruebas Zig, 55+46
+  Python, pasos de benchmark H17–H24 de `ci.yml` y campañas NanoBench de kernel,
+  IPC, fase y retorno rápido.
+- **La primera CI del PR falló** en el arranque factorial: en Debug con
+  `-Dmem-asm=false`, las rutinas de `compiler_rt` compartían nombre de sección con
+  `mem.S` y no cabían antes de los vectores. `mem.S` usa ahora secciones propias.
+  No se vio antes porque el script local de los pasos de CI informaba siempre de
+  éxito; corregido y repetidos todos los pasos, con el código de salida real.
+- Prueba intermitente previa, también en `main` (5 de 24 con la máquina saturada):
+  la sonda de plazo de disco omite el aviso, y a veces QEMU completa la lectura
+  igualmente (`BlockUnexpectedCompletion`). Pendiente; no se ha tocado la prueba.

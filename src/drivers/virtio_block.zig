@@ -1,5 +1,6 @@
 //! VirtIO 1.2 Block MMIO moderno, 512 B, una petición en vuelo.
 //! Una página DMA, sin DMA de usuario ni acceso a discos físicos.
+const error_name = @import("../error_name.zig");
 const options = @import("boot_options");
 const irq = @import("block_irq.zig");
 const timer = @import("generic_timer.zig");
@@ -162,7 +163,7 @@ pub const Block = struct {
         errdefer |err| {
             b.ready = false;
             uart.write("BLOCK: request failed kind="); uart.writeDecimal(kind);
-            uart.write(" reason="); uart.write(@errorName(err)); uart.write("\n");
+            uart.write(" reason="); uart.write(error_name.of(err)); uart.write("\n");
         }
         const start = if (options.block_irq or options.block_benchmark) measured_start else cpu.nano_timer_counter();
         const limit = cpu.nano_timer_frequency() * 3;

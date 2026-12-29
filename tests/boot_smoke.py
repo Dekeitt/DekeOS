@@ -150,7 +150,7 @@ def validate(output: bytes, memory_mib: int = 32, probes: bool = True) -> int:
     if not registers:
         raise ValueError("faltan registros MMU")
     sctlr, tcr, mair, ttbr0 = (int(value, 16) for value in registers.groups())
-    expected_tcr = 25 | (1 << 8) | (1 << 10) | (3 << 12) | (25 << 16) | (1 << 23) | (1 << 24) | (1 << 26) | (3 << 28) | (2 << 30)
+    expected_tcr = 32 | (1 << 8) | (1 << 10) | (3 << 12) | (25 << 16) | (1 << 23) | (1 << 24) | (1 << 26) | (3 << 28) | (2 << 30)
     if sctlr & 0x81005 != 0x81005 or tcr != expected_tcr or mair != 0xff00 or ttbr0 != root:
         raise ValueError("MMU, cachés, WXN o atributos incorrectos")
     if probes:
@@ -185,7 +185,7 @@ def validate(output: bytes, memory_mib: int = 32, probes: bool = True) -> int:
         if not heap_probe or tuple(map(int, heap_probe.groups())) != (3, 3, remaining - 3, remaining, 0, 0, 0):
             raise ValueError("heap no empaquetó, agotó y recuperó exactamente la memoria")
     sched = re.search(rb"SCHED: slots=([0-9]+) stack_pages=([0-9]+) frame=([0-9]+)\r?\n", output)
-    if not sched or tuple(map(int, sched.groups())) != (3, 2, 816):
+    if not sched or tuple(map(int, sched.groups())) != (3, 2, 352):
         raise ValueError("configuración del scheduler incorrecta")
     if probes:
         stacks = re.search(rb"SCHED: stack_a=(0x[0-9a-f]{16}) stack_b=(0x[0-9a-f]{16}) allocated=([0-9]+) free=([0-9]+)\r?\n", output)

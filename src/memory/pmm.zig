@@ -124,7 +124,7 @@ pub const Allocator = struct {
         return max_words * 2 * @sizeOf(u64);
     }
 
-    fn indexOf(self: *const Allocator, addr: u64) ?usize {
+    pub fn indexOf(self: *const Allocator, addr: u64) ?usize {
         if (addr % page_size != 0) return null;
         for (self.regions[0..self.region_count]) |r| {
             if (addr < r.base) break;
@@ -147,6 +147,31 @@ pub const Allocator = struct {
         const mask = bit(index);
         if (self.reserved[index / 64] & mask != 0) return .reserved;
         return if (self.used[index / 64] & mask != 0) .allocated else .free;
+    }
+
+    pub const Uniform = struct { base: u64, count: usize, reserved: bool };
+
+    /// Mayor tramo desde `index`, de hasta `limit` páginas y sin salir de su
+    /// región, cuyas páginas comparten el estado reservada/no reservada.
+    pub fn uniformRun(self: *const Allocator, index: usize, limit: usize) ?Uniform {
+        const reg = for (self.regions[0..self.region_count]) |r| {
+            if (index >= r.first and index - r.first < r.count) break r;
+        } else return null;
+        const max = @min(limit, reg.count - (index - reg.first));
+        const reserved = self.reserved[index / 64] & bit(index) != 0;
+        var count: usize = 0;
+        while (count < max) {
+            const at = index + count;
+            const word = self.reserved[at / 64];
+            // Bits a uno donde el estado cambia; los desplazados entran a cero.
+            const change = (if (reserved) ~word else word) >> @as(u6, @intCast(at % 64));
+            if (change != 0) {
+                count += @ctz(change);
+                break;
+            }
+            count += 64 - at % 64;
+        }
+        return .{ .base = reg.base + @as(u64, index - reg.first) * page_size, .count = @min(count, max), .reserved = reserved };
     }
 
     /// ¿El tramo lógico describe RAM físicamente contigua, no reservada?
@@ -399,6 +424,37 @@ test "arranque: sin hueco util, mapa lleno, errores sin liberar reservas" {
     try t.expectError(error.AddressOverflow, a.initBoot(&map, base, .{ .start = ~@as(u64, 0), .size = 2 }, true));
 }
 
+
+test "tramo uniforme: contra consulta página a página, regiones y palabras" {
+    const t = @import("std").testing;
+    var a: Allocator = undefined;
+    try a.init(&.{
+        .{ .start = 0x100000, .size = 200 * page_size },
+        .{ .start = 0x1000, .size = 70 * page_size },
+    }, &.{
+        .{ .start = 0x1000, .size = page_size },
+        .{ .start = 0x100000 + 50 * page_size, .size = 100 * page_size },
+        .{ .start = 0x100000 + 199 * page_size, .size = page_size },
+    });
+    for (0..a.total_pages) |first| {
+        const base = for (a.regions[0..a.region_count]) |r| {
+            if (first >= r.first and first - r.first < r.count) break r.base + (first - r.first) * page_size;
+        } else unreachable;
+        for ([_]usize{ 1, 63, 64, 65, 1000 }) |limit| {
+            const run = a.uniformRun(first, limit).?;
+            try t.expectEqual(base, run.base);
+            try t.expect(run.count >= 1 and run.count <= limit);
+            for (0..run.count) |i|
+                try t.expectEqual(run.reserved, a.state(base + i * page_size) == .reserved);
+            // Máximo: lo siguiente cambia de estado o sale de la región.
+            if (run.count < limit) {
+                const next = a.state(base + run.count * page_size);
+                try t.expect(next == .outside or run.reserved != (next == .reserved));
+            }
+        }
+    }
+    try t.expect(a.uniformRun(a.total_pages, 1) == null);
+}
 
 test "consulta por palabras: 512 hojas alineadas, 8/9 palabras, asignadas y márgenes" {
     const t = @import("std").testing;

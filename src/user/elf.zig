@@ -26,8 +26,11 @@ pub const Plan = struct {
     page_count: usize = 0,
 };
 
+/// Campos con su alineación natural: la imagen empieza alineada a 8 y phoff es
+/// múltiplo de 8 (parse() comprueba ambas cosas antes de leer).
 fn read(comptime T: type, bytes: []const u8, offset: usize) T {
-    return std.mem.readInt(T, bytes[offset..][0..@sizeOf(T)], .little);
+    const field: *const T = @ptrCast(@alignCast(bytes[offset..][0..@sizeOf(T)]));
+    return std.mem.littleToNative(T, field.*);
 }
 
 fn add(a: u64, b: u64) !u64 {
@@ -42,7 +45,9 @@ fn add(a: u64, b: u64) !u64 {
 /// cumplir p_align (potencia de dos entre 16 y 4096), congruente con la VA.
 pub fn parse(bytes: []const u8) !Plan {
     if (bytes.len < 64 or bytes.len > max_file) return error.InvalidFileSize;
-    if (!std.mem.eql(u8, bytes[0..7], "\x7fELF\x02\x01\x01") or
+    if (@intFromPtr(bytes.ptr) % 8 != 0) return error.Unaligned;
+    // 7F 'E' 'L' 'F', clase 64, little-endian, versión 1; el octavo es el OSABI.
+    if (read(u64, bytes, 0) & 0x00ff_ffff_ffff_ffff != 0x0001_0102_464c_457f or
         read(u16, bytes, 16) != 2 or read(u16, bytes, 18) != 183 or read(u32, bytes, 20) != 1 or
         read(u32, bytes, 48) != 0 or read(u16, bytes, 52) != 64 or read(u16, bytes, 54) != 56)
         return error.InvalidHeader;
@@ -133,7 +138,7 @@ fn fixture() [8196]u8 {
 
 test "ELF válido, BSS multipágina, páginas dispersas y sin usar p_paddr" {
     const t = std.testing;
-    var bytes = fixture();
+    var bytes align(8) = fixture();
     put(u64, &bytes, 88, 0x09000000); // p_paddr malicioso se ignora
     const plan = try parse(&bytes);
     try t.expectEqual(image_base, plan.entry);
@@ -146,7 +151,7 @@ test "ELF válido, BSS multipágina, páginas dispersas y sin usar p_paddr" {
 
 test "ELF truncado, clase, máquina, tipo, tamaños, desbordamiento de PHDR" {
     const t = std.testing;
-    var bytes = fixture();
+    var bytes align(8) = fixture();
     try t.expectError(error.InvalidFileSize, parse(bytes[0..63]));
     try t.expectError(error.Truncated, parse(bytes[0..100]));
     try t.expectError(error.Truncated, parse(bytes[0..8194]));
@@ -165,7 +170,7 @@ test "ELF truncado, clase, máquina, tipo, tamaños, desbordamiento de PHDR" {
 
 test "ELF W^X, intérprete/dinámico, solapamiento, guardia, tamaños y entry" {
     const t = std.testing;
-    var bytes = fixture();
+    var bytes align(8) = fixture();
     put(u32, &bytes, 68, 7);
     try t.expectError(error.InvalidPermissions, parse(&bytes));
     bytes = fixture();
@@ -200,7 +205,7 @@ test "ELF W^X, intérprete/dinámico, solapamiento, guardia, tamaños y entry" {
 
 test "ELF compacto: p_align entre 16 y 4096, offset congruente" {
     const t = std.testing;
-    var bytes = fixture();
+    var bytes align(8) = fixture();
     put(u64, &bytes, 168, 16);
     put(u64, &bytes, 128, 4096 + 16); // offset no alineado a página
     const plan = try parse(&bytes);

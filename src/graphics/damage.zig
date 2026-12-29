@@ -16,6 +16,9 @@ pub const Rect = struct {
         return .{.x=x,.y=y,.w=@max(a.x+a.w,b.x+b.w)-x,.h=@max(a.y+a.h,b.y+b.h)-y};
     }
     pub fn area(r: Rect) i32 { return r.w*r.h; }
+    fn contains(a: Rect,b: Rect) bool {
+        return b.x>=a.x and b.y>=a.y and b.x+b.w<=a.x+a.w and b.y+b.h<=a.y+a.h;
+    }
 };
 // 1 KiB de píxeles extra como heurística, no como modelo de tiempo de GPU.
 // La superposición se fusiona siempre para no transferir un píxel dos veces.
@@ -40,6 +43,9 @@ pub const Damage = struct {
     }
     pub fn add(d:*Damage,r:Rect,split:bool) void {
         if(r.w<=0 or r.h<=0) return;
+        // Caso habitual: el fondo ya marcó toda la zona y el resto cae dentro.
+        // Unir un rectángulo contenido no cambiaría ninguna región.
+        for(d.regions()) |old| if(old.contains(r)) return;
         if(d.count==0) { d.rects[0]=r; d.count=1; return; }
         if(!split) { d.rects[0]=d.bounds().?.unite(r);d.count=1;return; }
         if(d.count==1) {
@@ -100,6 +106,19 @@ test "cobertura y disjunción tras saturar dos regiones" {
             try t.expectEqual(prior.area(),covered);
         }
     }
+}
+test "rectángulo ya contenido: mismo resultado que fusionarlo" {
+    const t=std.testing;
+    var d=Damage{};
+    d.add(.{.x=0,.y=0,.w=40,.h=40},true);
+    d.add(.{.x=200,.y=100,.w=40,.h=40},true);
+    const before=d;
+    for([_]Rect{.{.x=0,.y=0,.w=40,.h=40},.{.x=39,.y=39,.w=1,.h=1},.{.x=210,.y=110,.w=30,.h=30}}) |r| {
+        d.add(r,true);
+        try t.expectEqual(before,d);
+    }
+    d.add(.{.x=239,.y=139,.w=2,.h=1},true); // sobresale un píxel
+    try t.expectEqual(Rect{.x=200,.y=100,.w=41,.h=40},d.rects[1]);
 }
 test "intervalo visible de texto, espacios, cambio fuera de recorte" {
     const t=std.testing;

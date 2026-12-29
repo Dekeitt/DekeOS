@@ -100,3 +100,5 @@ El arranque normal de 32 MiB conserva 7919 marcos libres (ReleaseSmall) o 7881 (
 Sin procesos, EL0, SMP, prioridades, sleep, yield cooperativo, mutex, guard pages ni exit de hilo. Un hilo que retorna provoca error explícito; se retira explícitamente desde boot con IRQ bloqueadas. Sin cambios de ABI de aplicación. Véase [ADR-006](adr/0006-scheduler-el1.md).
 
 > Evolución posterior: [Hito 07](07-modo-usuario.md) añade IRQ desde EL0, pero su contexto de prueba solo se ejecuta tras retirar ambos trabajadores EL1. El scheduler no conmuta todavía contextos de usuario ni cambia el formato de frame.
+
+> Evolución posterior: [Hito 29](29-context-switch.md): el frame ocupa 352 B y el scheduler cambia q4–q31, FPCR y FPSR aparte.

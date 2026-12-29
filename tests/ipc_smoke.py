@@ -7,7 +7,7 @@ import sys
 import time
 
 
-def smoke(image, memory):
+def smoke(image, memory, release=True):
     command = [
         "qemu-system-aarch64", "-machine",
         "virt-8.2,virtualization=off,secure=off,gic-version=2", "-cpu", "cortex-a53",
@@ -29,7 +29,7 @@ def smoke(image, memory):
                 transcript.extend(data)
                 if b"BOOT ERROR" in transcript or b"FATAL EXCEPTION" in transcript:
                     raise RuntimeError("kernel error")
-        validate(transcript)
+        validate(transcript, release)
         print(f"IPC OK: {memory} MiB, dos sesiones, 4 procesos, 2 revocaciones, sin fugas")
     finally:
         process.terminate()
@@ -41,9 +41,10 @@ def smoke(image, memory):
         print(transcript.decode("ascii", errors="replace"))
 
 
-def validate(transcript):
+def validate(transcript, release=True):
     starts = re.findall(rb"IPC: session mode=(\d+) frames=(\d+) free=(\d+) mailbox=(\d+) context=(\d+)", transcript)
     ends = re.findall(rb"IPC: restored=(\d+) switches=(\d+) blocked=(\d+) preemptions=(\d+) revoked=(\d+)", transcript)
+    fast = re.findall(rb"IPC: direct=(\d+) relayed=(\d+)", transcript)
     reaps = re.findall(rb"IPC: reap id=(\d+) frames=(\d+) closed=(\d+) dropped=(\d+) free=(\d+) (?:exit=(\d+)|esr=(0x[0-9a-f]+) far=(0x[0-9a-f]+))", transcript)
     assert len(starts) == len(ends) == 2 and len(reaps) == 4, (starts, ends, reaps)
     for i, (start, end) in enumerate(zip(starts, ends)):
@@ -63,9 +64,13 @@ def validate(transcript):
             assert b[7] == b"0x00000000c01fc000"
             assert int(b[6],16) & 0x3f == 15
     assert ends[0][0] == ends[1][0]
+    # A espera bloqueado "ack", "reply" sale directo hacia B y "done" hacia A.
+    assert len(fast) == 2 and all(int(direct) >= 1 for direct, _ in fast), fast
+    # Debug audita cada conmutación en el coordinador; Release debe relevar.
+    assert all((int(relayed) >= 1) == release for _, relayed in fast), (fast, release)
     assert transcript.count(b"IPC user A: OK") == 2
     assert b"IPC user B: OK" in transcript and b"IPC user B: RO fault expected" in transcript
 
 
 if __name__ == "__main__":
-    smoke(sys.argv[1], sys.argv[2])
+    smoke(sys.argv[1], sys.argv[2], "--debug" not in sys.argv[3:])

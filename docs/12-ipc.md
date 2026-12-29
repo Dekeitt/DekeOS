@@ -63,3 +63,5 @@ El kernel mínimo ReleaseSmall no crece. Shell +228 B PT_LOAD y probe +172 B PT_
 
 ## Límites
 Dos instancias predefinidas, modo experimental de prueba separado; no shell concurrente ni GUI; no permisos dinámicos, SMP, hardware físico ni garantías de latencia. En caso de error interno se detiene el kernel (fail-stop); el límite de 256 reanudaciones es un watchdog de autoprueba y no un mecanismo general de planificación.
+
+> Evolución posterior: [Hito 29](29-context-switch.md): cada proceso tiene su raíz y su ASID, los mensajes a un receptor en espera se entregan sin buzón y el bloqueo puede relevar directamente al otro proceso.

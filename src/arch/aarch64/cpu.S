@@ -1,10 +1,14 @@
 /* Pequeñas operaciones de sistema que Zig no puede expresar de forma portable. */
-.section .text.cpu, "ax", %progbits
+/* Una sección por función: --gc-sections retira de cada imagen las que no usa. */
+.macro FUNCTION name
+.section .text.cpu.\name, "ax", %progbits
 .balign 4
+.global \name
+.type \name, %function
+\name:
+.endm
 
-.global nano_install_vectors
-.type nano_install_vectors, %function
-nano_install_vectors:
+FUNCTION nano_install_vectors
     adrp x0, nano_exception_vectors
     add x0, x0, :lo12:nano_exception_vectors
     msr vbar_el1, x0
@@ -12,72 +16,52 @@ nano_install_vectors:
     mrs x0, vbar_el1
     ret
 
-.global nano_mask_all
-.type nano_mask_all, %function
-nano_mask_all:
+FUNCTION nano_mask_all
     msr daifset, #0xf
     isb
     ret
 
-.global nano_enable_irq
-.type nano_enable_irq, %function
-nano_enable_irq:
+FUNCTION nano_enable_irq
     dsb sy
     isb
     msr daifclr, #2             // Solo IRQ; FIQ, SError y debug siguen enmascarados.
     isb
     ret
 
-.global nano_dsb
-.type nano_dsb, %function
-nano_dsb:
+FUNCTION nano_dsb
     dsb sy
     ret
 
-.global nano_wait_irq
-.type nano_wait_irq, %function
-nano_wait_irq:
+FUNCTION nano_wait_irq
     wfi
     ret
 
-.global nano_wait_event
-.type nano_wait_event, %function
-nano_wait_event:
+FUNCTION nano_wait_event
     wfe
     ret
 
-.global nano_timer_frequency
-.type nano_timer_frequency, %function
-nano_timer_frequency:
+FUNCTION nano_timer_frequency
     mrs x0, cntfrq_el0
     ret
 
-.global nano_timer_disable
-.type nano_timer_disable, %function
-nano_timer_disable:
+FUNCTION nano_timer_disable
     msr cntp_ctl_el0, xzr
     isb
     ret
 
-.global nano_timer_program
-.type nano_timer_program, %function
-nano_timer_program:
+FUNCTION nano_timer_program
     msr cntp_tval_el0, x0      // Intervalo positivo en ticks del contador.
     mov x1, #1                 // ENABLE=1, IMASK=0.
     msr cntp_ctl_el0, x1
     isb
     ret
 
-.global nano_timer_control
-.type nano_timer_control, %function
-nano_timer_control:
+FUNCTION nano_timer_control
     mrs x0, cntp_ctl_el0
     ret
 
 /* Prueba síncrona: comprobar valores de registros volátiles a través de ERET. */
-.global nano_exception_probe
-.type nano_exception_probe, %function
-nano_exception_probe:
+FUNCTION nano_exception_probe
     mov x9, #0x123
     mov x10, #0x456
     movi v0.16b, #0xa5
@@ -110,9 +94,7 @@ nano_test_brk:
 /* MMU de EL1: entrada desde reset de QEMU, cachés y traducción desactivadas.
  * x0=TTBR0, x1=MAIR, x2=TCR. Las tablas y el código están en RAM identidad.
  */
-.global nano_mmu_enable
-.type nano_mmu_enable, %function
-nano_mmu_enable:
+FUNCTION nano_mmu_enable
     dsb sy
     msr mair_el1, x1
     msr tcr_el1, x2
@@ -130,48 +112,35 @@ nano_mmu_enable:
     orr x3, x3, #4              // C
     orr x3, x3, #0x1000         // I
     orr x3, x3, #0x80000        // WXN
+    bic x3, x3, #2              // A: con memoria Normal se admiten desalineados
     msr sctlr_el1, x3
     isb
     ret
 
-.global nano_read_sctlr
-.type nano_read_sctlr, %function
-nano_read_sctlr:
+FUNCTION nano_read_sctlr
     mrs x0, sctlr_el1
     ret
-.global nano_read_tcr
-.type nano_read_tcr, %function
-nano_read_tcr:
+FUNCTION nano_read_tcr
     mrs x0, tcr_el1
     ret
-.global nano_read_mair
-.type nano_read_mair, %function
-nano_read_mair:
+FUNCTION nano_read_mair
     mrs x0, mair_el1
     ret
-.global nano_read_ttbr0
-.type nano_read_ttbr0, %function
-nano_read_ttbr0:
+FUNCTION nano_read_ttbr0
     mrs x0, ttbr0_el1
     ret
-.global nano_read_mmfr0
-.type nano_read_mmfr0, %function
-nano_read_mmfr0:
+FUNCTION nano_read_mmfr0
     mrs x0, id_aa64mmfr0_el1
     ret
 
-.global nano_translate_read
-.type nano_translate_read, %function
-nano_translate_read:
+FUNCTION nano_translate_read
     at s1e1r, x0
     isb
     mrs x0, par_el1
     ret
 
 /* Solo esta instrucción exacta puede recuperar el Data Abort de prueba. */
-.global nano_protected_write
-.type nano_protected_write, %function
-nano_protected_write:
+FUNCTION nano_protected_write
 .global nano_test_store
 nano_test_store:
     str x1, [x0]
@@ -183,55 +152,72 @@ nano_test_store:
 nano_mmu_ro_probe:
     .quad 0x4e414e4f524f4441
 
-.section .text.cpu, "ax", %progbits
 .balign 4
-.global nano_read_daif
-.type nano_read_daif, %function
-nano_read_daif:
-    mrs x0, daif
-    ret
-
-.global nano_sync_tlb
-.type nano_sync_tlb, %function
-nano_sync_tlb:
+FUNCTION nano_sync_tlb
     dsb ishst
     tlbi vmalle1is
     dsb ish
     isb
     ret
 
-.global nano_translate_user_read
-.type nano_translate_user_read, %function
-nano_translate_user_read:
+/* x0=ASID. Solo sus entradas nG; las globales del kernel siguen. */
+FUNCTION nano_sync_tlb_asid
+    lsl x0, x0, #48
+    dsb ishst
+    tlbi aside1is, x0
+    dsb ish
+    isb
+    ret
+
+/* x0=TTBR0 completo, ASID y raíz en una sola escritura: no hay instante con el
+ * ASID de un proceso y las tablas de otro. Las hojas del kernel son globales e
+ * iguales en todas las raíces, así que no hace falta invalidar nada. */
+FUNCTION nano_switch_space
+    dsb ishst                   // tablas escritas antes, visibles al recorrido
+    msr ttbr0_el1, x0
+    isb
+    ret
+
+/* x0=VA de una página, global o no. */
+FUNCTION nano_sync_tlb_page
+    dsb ishst
+    lsr x0, x0, #12
+    tlbi vaae1is, x0
+    dsb ish
+    isb
+    ret
+
+/* Solo entradas que pasan de inválida a válida: no hay nada que invalidar. */
+FUNCTION nano_sync_new_mapping
+    dsb ishst
+    isb
+    ret
+
+FUNCTION nano_translate_user_read
     at s1e0r, x0
     isb
     mrs x0, par_el1
     ret
 
-.global nano_translate_user_write
-.type nano_translate_user_write, %function
-nano_translate_user_write:
+FUNCTION nano_translate_user_write
     at s1e0w, x0
     isb
     mrs x0, par_el1
     ret
 
-.global nano_read_sp_el0
-.type nano_read_sp_el0, %function
-nano_read_sp_el0:
+FUNCTION nano_write_sp_el0
+    msr sp_el0, x0
+    ret
+FUNCTION nano_read_sp_el0
     mrs x0, sp_el0
     ret
 
-.global nano_read_current_el
-.type nano_read_current_el, %function
-nano_read_current_el:
+FUNCTION nano_read_current_el
     mrs x0, CurrentEL
     lsr x0, x0, #2
     ret
 
-.global nano_translate_write
-.type nano_translate_write, %function
-nano_translate_write:
+FUNCTION nano_translate_write
     at s1e1w, x0
     isb
     mrs x0, par_el1
@@ -241,9 +227,7 @@ nano_translate_write:
  * DminLine de CTR_EL0 en palabras de 4 bytes; limpiar hasta PoU y luego
  * invalidar I-cache completo (un CPU, alias de ejecución diferente).
  */
-.global nano_sync_instruction_page
-.type nano_sync_instruction_page,%function
-nano_sync_instruction_page:
+FUNCTION nano_sync_instruction_page
     mrs x1,ctr_el0
     ubfx x1,x1,#16,#4
     mov x2,#4
@@ -259,8 +243,6 @@ nano_sync_instruction_page:
     dsb ish
     isb
     ret
-.global nano_read_sp
-.type nano_read_sp,%function
-nano_read_sp:
+FUNCTION nano_read_sp
     mov x0,sp
     ret

@@ -1,4 +1,5 @@
 //! Vectores EL1h y EL0t de prueba; otros son fatales.
+const error_name = @import("../../error_name.zig");
 const cpu = @import("cpu.zig");
 const options = @import("boot_options");
 const uart = @import("../../drivers/pl011.zig");
@@ -91,6 +92,10 @@ fn consoleWake(id: u32, token: u32) bool {
 
 /// Llamada desde ensamblador con IRQ enmascaradas; no permitir reentrada.
 export fn nano_handle_exception(frame: *Frame) callconv(.c) *Frame {
+    return dispatch(frame) catch |err| fatal(frame, error_name.of(err));
+}
+
+inline fn dispatch(frame: *Frame) !*Frame {
     switch (frame.slot) {
         sync_el1h => {
             const ec = (frame.esr >> 26) & 0x3f;
@@ -125,17 +130,17 @@ export fn nano_handle_exception(frame: *Frame) callconv(.c) *Frame {
         8 => {
             if (options.probes or options.shell or options.ipc or options.desktop or options.storage) {
                 if (options.storage and storage.isActive()) {
-                    storage.onSync(frame) catch |err| fatal(frame, @errorName(err));
+                    try storage.onSync(frame);
                 } else if (options.apps and suite.isActive()) {
-                    suite.onSync(frame) catch |err| fatal(frame, @errorName(err));
+                    try suite.onSync(frame);
                 } else if (options.desktop and desktop.isActive()) {
-                    desktop.onSync(frame) catch |err| fatal(frame, @errorName(err));
+                    try desktop.onSync(frame);
                 } else if (options.ipc and ipc.isActive()) {
-                    ipc.onSync(frame) catch |err| fatal(frame, @errorName(err));
-                } else if (process.isActive()) {
-                    process.onSync(frame) catch |err| fatal(frame, @errorName(err));
+                    try ipc.onSync(frame);
+                } else if ((options.probes or options.shell) and process.isActive()) {
+                    try process.onSync(frame);
                 } else if (options.probes) {
-                    user_probe.onSync(frame) catch |err| fatal(frame, @errorName(err));
+                    try user_probe.onSync(frame);
                 } else fatal(frame, "EL0 sin proceso");
                 return frame;
             }
@@ -158,17 +163,17 @@ export fn nano_handle_exception(frame: *Frame) callconv(.c) *Frame {
                 if (id == gic.timer_intid and timer.onInterrupt()) {
                     gic.end(token);
                     if (options.storage and storage.isActive()) {
-                        storage.onIrq(frame) catch |err| fatal(frame, @errorName(err));
+                        try storage.onIrq(frame);
                     } else if (options.apps and suite.isActive()) {
-                        suite.onIrq(frame) catch |err| fatal(frame, @errorName(err));
+                        try suite.onIrq(frame);
                     } else if (options.desktop and desktop.isActive()) {
-                        desktop.onIrq(frame) catch |err| fatal(frame, @errorName(err));
+                        try desktop.onIrq(frame);
                     } else if (options.ipc and ipc.isActive()) {
-                        ipc.onIrq(frame) catch |err| fatal(frame, @errorName(err));
-                    } else if (process.isActive()) {
-                        process.onIrq(frame) catch |err| fatal(frame, @errorName(err));
+                        try ipc.onIrq(frame);
+                    } else if ((options.probes or options.shell) and process.isActive()) {
+                        try process.onIrq(frame);
                     } else if (options.probes) {
-                        user_probe.onIrq(frame) catch |err| fatal(frame, @errorName(err));
+                        try user_probe.onIrq(frame);
                     } else fatal(frame, "IRQ EL0 sin proceso");
                     return frame;
                 }
@@ -194,8 +199,8 @@ export fn nano_handle_exception(frame: *Frame) callconv(.c) *Frame {
                 gic.end(token);
                 if (io_deadline) return frame; // plazo de I/O, no quantum del scheduler
 
-                if (options.probes) sched_probe.observe(frame) catch |err| fatal(frame, @errorName(err));
-                return scheduler.onTick(frame) catch |err| fatal(frame, @errorName(err));
+                if (options.probes) try sched_probe.observe(frame);
+                return scheduler.onTick(frame);
             }
             // Un ID válido requiere EOI incluso si vamos a detenernos por error.
             gic.end(token);

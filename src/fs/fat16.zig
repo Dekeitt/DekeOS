@@ -1,6 +1,7 @@
 //! Subconjunto FAT16 superfloppy, sector/cluster 512 B, raíz plana 8.3.
 //! Analizar todas las entradas usadas y cadenas antes de permitir I/O de fichero.
 const std = @import("std");
+const eql = @import("names.zig").eql;
 pub const Sector = [512]u8;
 pub const max_files = 8;
 pub const max_clusters = 8;
@@ -138,7 +139,7 @@ pub const Volume = struct {
         f.* = .{};
         try decodeName(f, raw[0..11]);
         for (v.files[0..v.count]) |*other| {
-            if (std.mem.eql(u8, f.filename(), other.filename())) return error.DuplicateName;
+            if (eql(f.filename(), other.filename())) return error.DuplicateName;
         }
         f.readonly = attributes & 1 != 0;
         f.size = le32(raw, 28);
@@ -188,7 +189,7 @@ pub const Volume = struct {
         var name: [12]u8 = undefined;
         for (path[1..], 0..) |c,i| name[i] = lower(c);
         for (v.files[0..v.count], 0..) |*f,i| {
-            if (std.mem.eql(u8, f.filename(), name[0..path.len-1])) return i;
+            if (eql(f.filename(), name[0..path.len-1])) return i;
         }
         return error.NoEntry;
     }

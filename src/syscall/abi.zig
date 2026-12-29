@@ -1,5 +1,6 @@
 //! ABI experimental v1. El despacho puro no conoce CPU, MMU ni UART.
 const std = @import("std");
+const eql = @import("../fs/names.zig").eql;
 
 pub const version: u64 = 1;
 pub const max_write: usize = 256;
@@ -56,7 +57,7 @@ pub fn dispatch(number: u64, args: [6]u64, backend: anytype) Reply {
             if (args[0] != stdout) return .{ .value = errno.bad_fd };
             if (args[2] > max_write) return .{ .value = errno.too_large };
             if (args[2] == 0) return .{ .value = 0 }; // sin tocar el puntero
-            var buffer: [max_write]u8 = undefined;
+            var buffer: [max_write]u8 align(16) = undefined;
             const bytes = buffer[0..@intCast(args[2])];
             backend.copyFromUser(args[1], bytes) catch return .{ .value = errno.fault };
             const accepted = backend.writeConsole(bytes);
@@ -121,7 +122,7 @@ pub fn dispatchFiles(number: u64, args: [6]u64, backend: anytype, disk: anytype,
             disk.checkWrite(table, args[0]) catch |err| return fileError(err);
             if (args[2] > max_write) return .{ .value = errno.too_large };
             if (args[2] == 0) return .{ .value = 0 };
-            var buffer: [max_write]u8 = undefined;
+            var buffer: [max_write]u8 align(16) = undefined;
             const bytes = buffer[0..@intCast(args[2])];
             backend.copyFromUser(args[1], bytes) catch return .{ .value = errno.fault };
             const accepted = disk.write(table, args[0], bytes) catch |err| return fileError(err);
@@ -141,7 +142,7 @@ pub fn dispatchShell(number: u64, args: [6]u64, backend: anytype, disk: anytype,
             const requested: usize = @intCast(args[2]);
             if (requested == 0) return .{ .value = 0 };
             backend.validateToUser(args[1], requested) catch return .{ .value = errno.fault };
-            var buffer: [max_write]u8 = undefined;
+            var buffer: [max_write]u8 align(16) = undefined;
             const count = backend.readConsole(buffer[0..requested]);
             if (count == 0) return .{ .value = errno.again };
             backend.copyToUser(args[1], buffer[0..count], requested) catch unreachable;
@@ -160,7 +161,7 @@ pub fn dispatchShell(number: u64, args: [6]u64, backend: anytype, disk: anytype,
             var buffer: [max_path]u8 = undefined;
             const name = buffer[0..@intCast(args[1])];
             backend.copyFromUser(args[0], name) catch return .{ .value = errno.fault };
-            if (!std.mem.eql(u8, name, "demo")) return .{ .value = errno.no_entry };
+            if (!eql(name, "demo")) return .{ .value = errno.no_entry };
             return .{ .exec = {} };
         },
         else => return dispatchFiles(number, args, backend, disk, table),

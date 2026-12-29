@@ -1,12 +1,20 @@
 const std = @import("std");
 
 pub fn build(b: *std.Build) void {
-    const target = b.resolveTargetQuery(.{
+    const user_query: std.Target.Query = .{
         .cpu_arch = .aarch64,
         .os_tag = .freestanding,
         .abi = .none,
         .cpu_model = .{ .explicit = &std.Target.aarch64.cpu.cortex_a53 },
-    });
+    };
+    // Hasta activar la MMU la RAM es Device y un acceso desalineado aborta en
+    // hardware: el compilador no debe emitirlos. EL0 siempre tiene la MMU activa.
+    // Sin SIMD en el kernel, una excepción no tiene que guardar 32 registros q.
+    var kernel_query = user_query;
+    kernel_query.cpu_features_add = std.Target.aarch64.featureSet(&.{.strict_align});
+    kernel_query.cpu_features_sub = std.Target.aarch64.featureSet(&.{ .fp_armv8, .neon, .crypto, .aes, .sha2 });
+    const target = b.resolveTargetQuery(kernel_query);
+    const user_target = b.resolveTargetQuery(user_query);
     const optimize = b.option(std.builtin.OptimizeMode, "optimize", "Modo de compilación (por defecto ReleaseSmall)") orelse .ReleaseSmall;
 
     const compute_benchmark = b.option(bool, "compute-benchmark", "Experimental EL0 compute demo") orelse false;
@@ -37,7 +45,7 @@ pub fn build(b: *std.Build) void {
     const kernel = makeKernel(b, target, optimize, reclaim_boot, boot_benchmark, boot_scrub_words, boot_map_bitmap, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false);
     const probe_kernel = makeKernel(b, target, optimize, reclaim_boot, boot_benchmark, boot_scrub_words, boot_map_bitmap, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false);
     // Compilar un ELF de usuario real, independiente del kernel.
-    const app = makeApp(b, target);
+    const app = makeApp(b, user_target);
     const embed = b.addSystemCommand(&.{ "python3", "tests/embed_elf.py" });
     embed.addArtifactArg(app);
     probe_kernel.root_module.addAssemblyFile(embed.addOutputFileArg("process_image.S"));
@@ -48,7 +56,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "demo", .source = "apps/demo/main.zig", .symbol = "nano_demo_image" },
     }) |program| {
         const bench_demo = compute_benchmark and std.mem.eql(u8, program.name, "demo");
-        const image = makeProgram(b, target, program.name, if (bench_demo) "benchmarks/nano_el0/main.zig" else program.source, "apps/shell/linker.ld");
+        const image = makeProgram(b, user_target, program.name, if (bench_demo) "benchmarks/nano_el0/main.zig" else program.source, "apps/shell/linker.ld");
         if (bench_demo) image.root_module.addAssemblyFile(b.path("benchmarks/baremetal/work.S"));
         const embed_program = b.addSystemCommand(&.{ "python3", "tests/embed_elf.py" });
         embed_program.addArtifactArg(image);
@@ -57,7 +65,8 @@ pub fn build(b: *std.Build) void {
         shell_kernel.root_module.addAssemblyFile(assembly);
     }
     const ipc_kernel = makeKernel(b, target, optimize, reclaim_boot, boot_benchmark, boot_scrub_words, boot_map_bitmap, false, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false);
-    const ipc_app = makeProgram(b, target, "ipc", "apps/ipc/main.zig", "apps/shell/linker.ld");
+    const ipc_app = makeProgram(b, user_target, "ipc", "apps/ipc/main.zig", "apps/shell/linker.ld");
+    ipc_app.root_module.addAssemblyFile(b.path("apps/ipc/simd.S"));
     const ipc_embed = b.addSystemCommand(&.{ "python3", "tests/embed_elf.py" });
     ipc_embed.addArtifactArg(ipc_app);
     const ipc_assembly = ipc_embed.addOutputFileArg("ipc_image.S");
@@ -78,7 +87,7 @@ pub fn build(b: *std.Build) void {
     gfx_run.stdio = .inherit;
     b.step("graphics", "Mostrar la escena original NanoOS con VirtIO GPU").dependOn(&gfx_run.step);
     const desktop_kernel = makeKernel(b, target, optimize, reclaim_boot, boot_benchmark, boot_scrub_words, boot_map_bitmap, false, false, false, true, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false);
-    const desktop_app = makeProgram(b, target, "desktop", "apps/desktop/main.zig", "apps/shell/linker.ld");
+    const desktop_app = makeProgram(b, user_target, "desktop", "apps/desktop/main.zig", "apps/shell/linker.ld");
     const desktop_embed = b.addSystemCommand(&.{ "python3", "tests/embed_elf.py" });
     desktop_embed.addArtifactArg(desktop_app);
     const desktop_assembly = desktop_embed.addOutputFileArg("desktop_image.S");
@@ -106,13 +115,13 @@ pub fn build(b: *std.Build) void {
             .{ .name = "calculator", .source = "apps/gui/calculator.zig", .symbol = "nano_calculator_image" },
             .{ .name = "explorer", .source = "apps/gui/explorer.zig", .symbol = "nano_explorer_image" },
         }) |program| {
-            const executable = makeProgram(b, target, if (persistent) b.fmt("{s}-disk", .{program.name}) else program.name, program.source, "apps/shell/linker.ld");
+            const executable = makeProgram(b, user_target, if (persistent) b.fmt("{s}-disk", .{program.name}) else program.name, program.source, "apps/shell/linker.ld");
             const app_options = b.addOptions();
             app_options.addOption(bool, "persistent", persistent);
             app_options.addOption(bool, "preempt_probe", !persistent or preempt_probe);
             app_options.addOption(bool, "gpu_optimized", persistent and gpu_optimized);
             app_options.addOption(bool, "idle_benchmark", persistent and input_irq and idle_benchmark);
-            if (std.mem.eql(u8, program.name, "gui")) executable.root_module.addImport("damage", b.createModule(.{.root_source_file=b.path("src/graphics/damage.zig"), .target=target, .optimize=.ReleaseSmall}));
+            if (std.mem.eql(u8, program.name, "gui")) executable.root_module.addImport("damage", b.createModule(.{.root_source_file=b.path("src/graphics/damage.zig"), .target=user_target, .optimize=.ReleaseSmall}));
             executable.root_module.addOptions("gui_options", app_options);
             const embed_program = b.addSystemCommand(&.{ "python3", "tests/embed_elf.py" });
             embed_program.addArtifactArg(executable);
@@ -140,7 +149,7 @@ pub fn build(b: *std.Build) void {
     apps_run.stdio = .inherit;
     b.step("apps", "Arrancar las aplicaciones gráficas EL0").dependOn(&apps_run.step);
     const storage_kernel = makeKernel(b, target, optimize, reclaim_boot, boot_benchmark, boot_scrub_words, boot_map_bitmap, false, false, false, false, false, false, true, storage_benchmark, false, false, false, false, false, false, false, false, false, false, false, false, false);
-    const storage_app = makeProgram(b, target, "storage", "apps/storage/main.zig", "apps/shell/linker.ld");
+    const storage_app = makeProgram(b, user_target, "storage", "apps/storage/main.zig", "apps/shell/linker.ld");
     const storage_embed = b.addSystemCommand(&.{ "python3", "tests/embed_elf.py" });
     storage_embed.addArtifactArg(storage_app);
     const storage_assembly = storage_embed.addOutputFileArg("storage_image.S");
@@ -189,7 +198,7 @@ pub fn build(b: *std.Build) void {
     b.step("check", "Validar el ELF AArch64 sin ejecutar QEMU").dependOn(&check.step);
 
     const unit = b.step("unit", "Pruebas nativas del DTB, PMM, MMU, heap, scheduler, protocolo EL0, syscalls, ELF y VFS");
-    for ([_][]const u8{ "src/memory/fdt.zig", "src/memory/pmm.zig", "src/memory/boot_scrub.zig", "src/memory/paging.zig", "src/memory/heap.zig", "src/scheduler/table.zig", "src/user/protocol.zig", "src/test_vfs.zig", "src/user/elf.zig", "apps/shell/line.zig", "src/ipc/mailbox.zig", "src/graphics/raster.zig", "src/graphics/damage.zig", "src/drivers/clock_math.zig", "src/graphics/desktop_abi.zig", "apps/desktop/model.zig", "src/ipc/star.zig", "apps/gui/protocol.zig", "apps/gui/editor_model.zig", "apps/gui/note_model.zig", "apps/gui/calc_model.zig", "src/fs/test_fat.zig" }) |source| {
+    for ([_][]const u8{ "src/memory/fdt.zig", "src/memory/pmm.zig", "src/memory/boot_scrub.zig", "src/memory/paging.zig", "src/memory/heap.zig", "src/error_name.zig", "src/scheduler/table.zig", "src/user/protocol.zig", "src/test_vfs.zig", "src/fs/names.zig", "src/user/elf.zig", "apps/shell/line.zig", "src/ipc/mailbox.zig", "src/graphics/raster.zig", "src/graphics/damage.zig", "src/drivers/clock_math.zig", "src/graphics/desktop_abi.zig", "apps/desktop/model.zig", "src/ipc/star.zig", "apps/gui/protocol.zig", "apps/gui/editor_model.zig", "apps/gui/note_model.zig", "apps/gui/calc_model.zig", "src/fs/test_fat.zig" }) |source| {
         const tests = b.addTest(.{ .root_module = b.createModule(.{
             .root_source_file = b.path(source),
             .target = b.graph.host,
@@ -207,6 +216,30 @@ pub fn build(b: *std.Build) void {
     normal.addArgs(&.{ "32", "normal" });
     normal.step.dependOn(&check.step);
     test_step.dependOn(&normal.step);
+
+    // mem.S sobre QEMU con comprobación de alineación: el host no puede ejecutarlo.
+    const mem_module = b.createModule(.{
+        .root_source_file = b.path("tests/mem_probe.zig"),
+        .target = target,
+        .optimize = .ReleaseSmall,
+        .single_threaded = true,
+        .stack_protector = false,
+        .stack_check = false,
+        .pic = false,
+        .unwind_tables = .none,
+    });
+    for ([_][]const u8{ "boot.S", "cpu.S", "vectors.S", "mem.S", "fill.S" }) |source|
+        mem_module.addAssemblyFile(b.path(b.fmt("src/arch/aarch64/{s}", .{source})));
+    const mem_probe = b.addExecutable(.{ .name = "nano-mem-probe.elf", .root_module = mem_module, .linkage = .static });
+    mem_probe.entry = .{ .symbol_name = "_start" };
+    mem_probe.pie = false;
+    mem_probe.link_gc_sections = true;
+    mem_probe.link_z_max_page_size = 4096;
+    mem_probe.setLinkerScript(b.path("src/arch/aarch64/linker.ld"));
+    const mem_smoke = b.addSystemCommand(&.{ "python3", "tests/mem_smoke.py" });
+    mem_smoke.addArtifactArg(mem_probe);
+    b.step("mem-test", "Contrastar memset/memcpy/memmove con una referencia y alineación estricta").dependOn(&mem_smoke.step);
+    test_step.dependOn(&mem_smoke.step);
 
     const shell_check = b.addSystemCommand(&.{ "python3", "tests/check_elf.py" });
     shell_check.addArtifactArg(shell_kernel);
@@ -251,6 +284,7 @@ pub fn build(b: *std.Build) void {
         const ipc_smoke = b.addSystemCommand(&.{ "python3", "tests/ipc_smoke.py" });
         ipc_smoke.addArtifactArg(ipc_kernel);
         ipc_smoke.addArg(memory);
+        if (optimize == .Debug) ipc_smoke.addArg("--debug");
         ipc_smoke.step.dependOn(&ipc_check.step);
         test_step.dependOn(&ipc_smoke.step);
         const interactive = b.addSystemCommand(&.{ "python3", "tests/shell_smoke.py" });
@@ -308,6 +342,8 @@ fn makeKernel(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
     module.addAssemblyFile(b.path("src/arch/aarch64/cpu.S"));
     if (storage or apps_disk or storage_benchmark or input_benchmark or boot_benchmark) module.addAssemblyFile(b.path("src/arch/aarch64/bench_counter.S"));
     module.addAssemblyFile(b.path("src/arch/aarch64/vectors.S"));
+    module.addAssemblyFile(b.path("src/arch/aarch64/fp.S"));
+    if (graphics or desktop) module.addAssemblyFile(b.path("src/arch/aarch64/fill.S"));
     if (probes) {
         module.addAssemblyFile(b.path("src/arch/aarch64/scheduler_probe.S"));
     }

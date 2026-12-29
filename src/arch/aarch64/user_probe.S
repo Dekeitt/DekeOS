@@ -1,31 +1,26 @@
 /* Puente acotado EL1h -> EL0t. No es ABI de aplicaciones.
  * x0=entry, x1=SP_EL0, x2..x7=seis argumentos del programa de prueba.
- * Guardar estado callee-saved de boot (incluye q8-q15 completos), FP y SP_EL0.
+ * Guardar estado callee-saved de boot y SP_EL0. El kernel no usa q8-q15 ni FP.
  * Preservar el SP_EL1: los vectores 8/9 salvan frame sobre este stack.
  */
+.arch_extension fp
+.arch_extension simd
 .section .text.user_bridge,"ax",%progbits
 .balign 4
 .macro SAVE_BOOT_CONTEXT
-    sub sp, sp, #272
+    sub sp, sp, #128
     stp x19,x20,[sp,#0]
     stp x21,x22,[sp,#16]
     stp x23,x24,[sp,#32]
     stp x25,x26,[sp,#48]
     stp x27,x28,[sp,#64]
     stp x29,x30,[sp,#80]
-    stp q8,q9,[sp,#96]
-    stp q10,q11,[sp,#128]
-    stp q12,q13,[sp,#160]
-    stp q14,q15,[sp,#192]
-    mrs x8,fpcr
-    mrs x9,fpsr
-    stp x8,x9,[sp,#224]
     mrs x8,sp_el0
     mrs x9,daif
-    stp x8,x9,[sp,#240]
+    stp x8,x9,[sp,#96]
     // Comprobar el SP_EL1 de la continuación con un valor conocido.
     mov x8,sp
-    str x8,[sp,#256]
+    str x8,[sp,#112]
 .endm
 .global nano_enter_user
 .type nano_enter_user,%function
@@ -105,9 +100,9 @@ nano_enter_user:
     eret
 .size nano_enter_user,.-nano_enter_user
 
-/* Reanudar frame EL0 guardado sin dejar SP_EL1 apuntando a memoria estática.
- * x0=Frame de kernel, x1=SP_EL0 guardado. Copiar al stack real del puente
- * y reutilizar el restaurador completo de los vectores.
+/* Reanudar un frame EL0 guardado: x0=Frame de kernel, x1=SP_EL0 guardado. Se
+ * restaura sin copiarlo; SP_EL1 queda en el marco del puente, sobre el que los
+ * vectores guardarán la siguiente excepción. fp.activate() ya puso q4-q31.
  */
 .section .text.user_resume,"ax",%progbits
 .balign 4
@@ -116,15 +111,28 @@ nano_enter_user:
 nano_resume_user:
     SAVE_BOOT_CONTEXT
     msr sp_el0,x1
-    sub sp,sp,#816
-    mov x2,sp
-    mov x3,#51
-1:
-    ldp x4,x5,[x0],#16
-    stp x4,x5,[x2],#16
-    subs x3,x3,#1
-    b.ne 1b
-    b nano_restore_exception_frame
+    ldp x2,x3,[x0,#256]
+    msr elr_el1,x2
+    msr spsr_el1,x3
+    ldp q0,q1,[x0,#288]
+    ldp q2,q3,[x0,#320]
+    ldp x2,x3,[x0,#16]
+    ldp x4,x5,[x0,#32]
+    ldp x6,x7,[x0,#48]
+    ldp x8,x9,[x0,#64]
+    ldp x10,x11,[x0,#80]
+    ldp x12,x13,[x0,#96]
+    ldp x14,x15,[x0,#112]
+    ldp x16,x17,[x0,#128]
+    ldp x18,x19,[x0,#144]
+    ldp x20,x21,[x0,#160]
+    ldp x22,x23,[x0,#176]
+    ldp x24,x25,[x0,#192]
+    ldp x26,x27,[x0,#208]
+    ldp x28,x29,[x0,#224]
+    ldr x30,[x0,#240]
+    ldp x0,x1,[x0]
+    eret
 .size nano_resume_user,.-nano_resume_user
 .section .text.user_bridge,"ax",%progbits
 
@@ -134,28 +142,21 @@ nano_resume_user:
 .global nano_user_return
 .type nano_user_return,%function
 nano_user_return:
-    ldr x8,[sp,#256]
+    ldr x8,[sp,#112]
     mov x9,sp
     cmp x8,x9
     b.ne 1f
-    ldp x8,x9,[sp,#224]
-    msr fpcr,x8
-    msr fpsr,x9
-    ldp x8,x9,[sp,#240]
+    ldp x8,x9,[sp,#96]
     msr sp_el0,x8
     // El llamador exigió IRQ enmascaradas; restaurar su DAIF exacto.
     msr daif,x9
-    ldp q8,q9,[sp,#96]
-    ldp q10,q11,[sp,#128]
-    ldp q12,q13,[sp,#160]
-    ldp q14,q15,[sp,#192]
     ldp x19,x20,[sp,#0]
     ldp x21,x22,[sp,#16]
     ldp x23,x24,[sp,#32]
     ldp x25,x26,[sp,#48]
     ldp x27,x28,[sp,#64]
     ldp x29,x30,[sp,#80]
-    add sp,sp,#272
+    add sp,sp,#128
     mov x0,#1
     ret
 1:

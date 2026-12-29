@@ -1,4 +1,5 @@
 //! Coordinador EL1: ELF aislado, validación de lotes, GPU e input fuera de SVC.
+const error_name = @import("../error_name.zig");
 const std = @import("std");
 const options = @import("boot_options");
 const suite = @import("apps_runtime.zig");
@@ -12,6 +13,7 @@ const elf = @import("../user/elf.zig");
 const protocol = @import("../user/protocol.zig");
 const sys = @import("../syscall/kernel.zig");
 const Frame = @import("../arch/aarch64/context.zig").Frame;
+const fp = @import("../arch/aarch64/fp.zig");
 const cpu = @import("../arch/aarch64/cpu.zig");
 const virtual = @import("../memory/virtual.zig");
 const physical = @import("../memory/physical.zig");
@@ -27,7 +29,8 @@ const bytes = abi.width * abi.height * 4;
 const pages = bytes / 4096;
 const Action = enum { running, present, wait, exit, fault };
 var p: proc.Process = undefined;
-var saved: Frame = undefined;
+var saved: Frame align(16) = undefined;
+var saved_fp: fp.State = .{};
 var sp: u64 = 0;
 var active: bool = false;
 var action: Action = .fault;
@@ -61,7 +64,7 @@ fn draw(frame: *const Frame) i64 {
 pub fn onSync(frame: *Frame) !void {
     if (!isActive() or action != .running or frame.slot != 8 or !protocol.userOrigin(frame.spsr) or !cpu.irqsMasked())
         return error.DesktopOrigin;
-    if (frame.esr & ~@as(u64, 0xffff) != 0x56000000 or frame.elr < 4 or !p.window.executable(frame.elr - 4)) {
+    if (!sys.isSvc(frame, &p.window)) {
         yieldToKernel(frame, .fault);
         return;
     }
@@ -207,7 +210,7 @@ fn runPersistent() !void {
     } else |err| {
         rejected_mount = true;
         uart.write("PERSIST: mount rejected=");
-        uart.write(@errorName(err));
+        uart.write(error_name.of(err));
         uart.write("\n");
         if (owner.dev.writes != 0 or owner.dev.flushes != 0) return error.PersistentRejectWrite;
     }
@@ -368,6 +371,8 @@ fn runDesktop(backing: ?*suite.FatStore) !void {
     uart.writeDecimal(physical.allocator.free_pages);
     uart.write("\n");
     saved = std.mem.zeroes(Frame);
+    fp.reset(&saved_fp);
+    defer fp.reset(&saved_fp);
     saved.elr = p.entry;
     saved.spsr = protocol.user_spsr;
     sp = elf.stack_top;
@@ -377,6 +382,7 @@ fn runDesktop(backing: ?*suite.FatStore) !void {
         const old_sp = cpu.nano_read_sp_el0();
         action = .running;
         flag().* = true;
+        fp.activate(&saved_fp);
         const result = nano_resume_user(&saved, sp);
         flag().* = false;
         if (result != 1 or !cpu.irqsMasked() or cpu.nano_read_sp_el0() != old_sp or action == .running)

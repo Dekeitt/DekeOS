@@ -12,6 +12,7 @@ const protocol = @import("protocol.zig");
 const sys = @import("../syscall/kernel.zig");
 const vfs = @import("../fs/vfs.zig");
 const std = @import("std");
+const scrub = @import("../memory/boot_scrub.zig");
 
 extern const nano_shell_image: u8;
 extern const nano_shell_image_end: u8;
@@ -80,10 +81,8 @@ pub fn onSync(frame: *Frame) !void {
         return error.InvalidProcessOrigin;
     // El SP_EL0 es controlado por el usuario; no se desreferencia en EL1.
     // Una excepción sincrónica distinta de SVC mata el proceso, no el kernel.
-    if (frame.esr & ~@as(u64, 0xffff) == 0x56000000 and
-        frame.elr >= 4 and process.window.executable(frame.elr - 4))
-    {
-        switch (try sys.handleContext(frame, &process.window, .{ .disk = &ramdisk, .table = &process.files, .shell = process.role == .shell })) {
+    if (sys.isSvc(frame, &process.window)) {
+        switch (try sys.handleContext(frame, &process.window, sys.Files{ .disk = &ramdisk, .table = &process.files, .shell = process.role == .shell })) {
             .value => {},
             .exec => finish(process, frame, .{ .exec = {} }),
             .exit_code => |status| finish(process, frame, .{ .exited = status }),
@@ -179,10 +178,7 @@ pub fn checkRetired(addresses: []const paging.ImageMapping, frames: []const u64,
     for (frames) |pa| {
         if (physical.allocator.state(pa) != .free or !virtual.isWritableIdentityFrame(pa))
             return error.ProcessFrameNotRecovered;
-        const cells: *const volatile paging.Table = @ptrFromInt(pa);
-        for (0..512) |i| {
-            if (cells[i] != 0) return error.ProcessFrameNotScrubbed;
-        }
+        if (!scrub.isZero(@ptrFromInt(pa))) return error.ProcessFrameNotScrubbed;
     }
 }
 
@@ -325,7 +321,7 @@ pub fn run() !void {
     if (elf.parse(image[0..63])) |_| return error.AcceptedTruncatedELF else |err| {
         if (err != error.InvalidFileSize) return err;
     }
-    var header: [64]u8 = image[0..64].*;
+    var header: [64]u8 align(8) = image[0..64].*;
     header[18] = 62;
     if (elf.parse(&header)) |_| return error.AcceptedWrongMachine else |err| {
         if (err != error.InvalidHeader) return err;

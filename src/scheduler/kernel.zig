@@ -4,6 +4,8 @@ const std = @import("std");
 const policy = @import("table.zig");
 const Frame = @import("../arch/aarch64/context.zig").Frame;
 const cpu = @import("../arch/aarch64/cpu.zig");
+const fp = @import("../arch/aarch64/fp.zig");
+const options = @import("boot_options");
 const physical = @import("../memory/physical.zig");
 const virtual = @import("../memory/virtual.zig");
 const pmm = @import("../memory/pmm.zig");
@@ -21,6 +23,10 @@ comptime {
 }
 
 var table: policy.Table = .{};
+/// Solo la imagen de autopruebas crea hilos EL1. El único hilo de las demás no
+/// cambia nunca de contexto y no necesita guardar q4-q31.
+const threads = options.probes;
+var saved_fp: if (threads) [policy.capacity]fp.State else void = undefined;
 
 pub fn init() !void {
     if (!cpu.irqsMasked()) return error.IrqMustBeMasked;
@@ -38,6 +44,7 @@ pub const Entry = *const fn (usize, usize) callconv(.c) void;
 
 /// Solo desde boot con IRQ enmascaradas. El hilo puede ejecutarse al primer tick.
 pub fn create(entry: Entry, arg0: usize, arg1: usize) !usize {
+    if (!threads) @compileError("esta imagen no reserva contexto SIMD por hilo");
     if (!cpu.irqsMasked()) return error.IrqMustBeMasked;
     if (table.current != 0) return error.NotBootThread;
     if (!table.hasSlot()) return error.NoThreadSlot;
@@ -58,7 +65,9 @@ pub fn create(entry: Entry, arg0: usize, arg1: usize) !usize {
     frame.gpr[30] = @intFromPtr(&threadReturned);
     frame.elr = @intFromPtr(entry);
     frame.spsr = initial_spsr;
-    return table.add(low, high, address);
+    const id = try table.add(low, high, address);
+    saved_fp[id] = .{};
+    return id;
 }
 
 // Aún no hay exit ni reaper autónomo. Retornar de entry es error explícito.
@@ -87,6 +96,10 @@ pub fn onTick(frame: *Frame) !*Frame {
         const destination: *const Frame = @ptrFromInt(table.threads[selected].frame);
         if (destination.spsr & 0x8f != 5 or destination.elr % 4 != 0)
             return error.InvalidNextStatus;
+        if (threads) {
+            fp.nano_fp_save(&saved_fp[table.current]);
+            fp.nano_fp_load(&saved_fp[selected]);
+        }
     }
     return @ptrFromInt(table.commit(address, selected));
 }

@@ -16,6 +16,11 @@ SECTIONS {
     .text ALIGN(4096) : {
         __text_start = .;
         KEEP(*(.text.boot))
+        /* La tabla de vectores se alinea a 2 KiB: el hueco lo ocupan las
+         * rutinas de ensamblador, juntas y sin gastar otra página. */
+        *(.text.cpu.*)
+        *(.text.vector_stubs .text.user_resume .text.nano_fp_* .text.nano_fill_rows)
+        *(.text.mem_asm.*) /* no las de compiler_rt: en Debug no caben */
         KEEP(*(.text.vectors))
         *(.text .text.*)
     } :text
@@ -33,7 +38,7 @@ SECTIONS {
         *(.got .got.*)
     } :data
 
-    .bss ALIGN(16) (NOLOAD) : {
+    .bss ALIGN(64) (NOLOAD) : {
         __bss_start = .;
         *(.bss .bss.* .sbss .sbss.*)
         *(COMMON)
@@ -55,3 +60,5 @@ SECTIONS {
     ASSERT(__kernel_end <= 0x42000000, "kernel fuera de RAM de 32 MiB")
     /DISCARD/ : { *(.comment .note.GNU-stack .eh_frame .eh_frame_hdr) }
 }
+
+ASSERT(nano_exception_vectors == __text_start + 2048, "las rutinas no caben antes de los vectores")

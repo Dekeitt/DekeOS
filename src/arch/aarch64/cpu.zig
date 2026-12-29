@@ -26,15 +26,22 @@ pub extern fn nano_protected_write(va: u64, value: u64) void;
 pub extern fn nano_test_store() void;
 pub extern const nano_mmu_ro_probe: u64;
 
-extern fn nano_read_daif() u64;
-pub fn irqsMasked() bool {
-    return nano_read_daif() & (1 << 7) != 0;
+/// En línea: se consulta varias veces en cada SVC.
+pub inline fn irqsMasked() bool {
+    return asm volatile ("mrs %[daif], daif"
+        : [daif] "=r" (-> u64),
+    ) & (1 << 7) != 0;
 }
 
 pub extern fn nano_sync_tlb() void;
+pub extern fn nano_sync_tlb_asid(asid: u64) void;
+pub extern fn nano_switch_space(ttbr: u64) void;
+pub extern fn nano_sync_tlb_page(va: u64) void;
+pub extern fn nano_sync_new_mapping() void;
 pub extern fn nano_translate_user_read(va: u64) u64;
 pub extern fn nano_translate_user_write(va: u64) u64;
 pub extern fn nano_read_sp_el0() u64;
+pub extern fn nano_write_sp_el0(sp: u64) void;
 pub extern fn nano_read_current_el() u64;
 pub extern fn nano_translate_write(va: u64) u64;
 pub extern fn nano_sync_instruction_page(pa: u64) void;

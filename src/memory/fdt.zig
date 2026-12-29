@@ -1,15 +1,18 @@
 //! Lector mínimo de DTB v17: solo RAM y reservas físicas, sin heap.
 //! Límite del input establecido por el llamante; nunca sigue punteros del DTB.
 
+const std = @import("std");
 const region = @import("region.zig");
 const MemoryMap = region.MemoryMap;
 
 const magic = 0xd00dfeed;
 const header_size = 40;
 
+/// Toda palabra del DTB está alineada a 4 (scan() comprueba la base). Las celdas
+/// de 64 bits son dos mitades: solo tienen garantizada alineación 4.
 fn be32(bytes: []const u8) u32 {
-    return (@as(u32, bytes[0]) << 24) | (@as(u32, bytes[1]) << 16) |
-        (@as(u32, bytes[2]) << 8) | @as(u32, bytes[3]);
+    const word: *const u32 = @ptrCast(@alignCast(bytes[0..4]));
+    return std.mem.bigToNative(u32, word.*);
 }
 
 fn be64(bytes: []const u8) u64 {
@@ -85,6 +88,42 @@ const Reader = struct {
     }
 };
 
+/// Propiedades que consume algún nodo; las demás solo validan su estructura.
+const Key = enum { other, address_cells, size_cells, interrupt_cells, compatible, device_type, initrd, interrupts, interrupt_parent, phandle, ranges, reg, status };
+
+/// `strings` termina en NUL (ver terminated), así que la comparación nunca sale del
+/// bloque: el primer byte distinto, NUL incluido, la corta.
+fn keyOf(strings: []const u8, offset: usize) Key {
+    const Candidate = struct { name: [:0]const u8, key: Key };
+    const candidates: []const Candidate = switch (strings[offset]) {
+        '#' => &.{ .{ .name = "#address-cells", .key = .address_cells }, .{ .name = "#size-cells", .key = .size_cells }, .{ .name = "#interrupt-cells", .key = .interrupt_cells } },
+        'c' => &.{.{ .name = "compatible", .key = .compatible }},
+        'd' => &.{.{ .name = "device_type", .key = .device_type }},
+        'i' => &.{ .{ .name = "interrupts", .key = .interrupts }, .{ .name = "interrupt-parent", .key = .interrupt_parent } },
+        'l' => &.{ .{ .name = "linux,initrd-start", .key = .initrd }, .{ .name = "linux,initrd-end", .key = .initrd } },
+        'p' => &.{.{ .name = "phandle", .key = .phandle }},
+        'r' => &.{ .{ .name = "reg", .key = .reg }, .{ .name = "ranges", .key = .ranges } },
+        's' => &.{.{ .name = "status", .key = .status }},
+        else => &.{},
+    };
+    for (candidates) |c| {
+        var i: usize = 1;
+        while (strings[offset + i] == c.name[i]) : (i += 1) {
+            if (c.name[i] == 0) return c.key;
+        }
+    }
+    return .other;
+}
+
+/// Prefijo del bloque de cadenas que acaba en el último NUL: todo offset dentro
+/// de él tiene terminador y todo offset fuera carece de él. Comprobarlo una vez
+/// evita recorrer el nombre de cada propiedad.
+fn terminated(strings: []const u8) []const u8 {
+    var end = strings.len;
+    while (end != 0 and strings[end - 1] != 0) end -= 1;
+    return strings[0..end];
+}
+
 const Node = struct {
     memory_name: bool = false,
     memory_type: bool = false,
@@ -96,29 +135,31 @@ const Node = struct {
     ranges: bool = false,
     addr_cells: u32 = 0,
     size_cells: u32 = 0,
+    route: RouteProps = .{},
 
-    fn prop(self: *Node, name: []const u8, value: []const u8) !void {
+    fn prop(self: *Node, comptime with_routes: bool, key: Key, value: []const u8) !void {
         if (self.children_started) return error.PropertyAfterChild;
-        // El perfil directo ELF no admite un initrd: no inferir que su RAM
-        // sea libre aunque el firmware no haya añadido una reserva explícita.
-        if (self.chosen and (eql(name, "linux,initrd-start") or eql(name, "linux,initrd-end")))
-            return error.UnsupportedInitrd;
-        if (eql(name, "reg")) {
-            if (self.reg != null) return error.DuplicateProperty;
-            self.reg = value;
-        } else if (eql(name, "status")) {
-            self.active = try enabled(value);
-        } else if (eql(name, "device_type")) {
-            self.memory_type = eql(value, "memory\x00");
-        } else if (self.reserved_parent) {
-            if (eql(name, "#address-cells")) {
+        switch (key) {
+            // El perfil directo ELF no admite un initrd: no inferir que su RAM
+            // sea libre aunque el firmware no haya añadido una reserva explícita.
+            .initrd => if (self.chosen) return error.UnsupportedInitrd,
+            .reg => {
+                if (self.reg != null) return error.DuplicateProperty;
+                self.reg = value;
+            },
+            .status => self.active = try enabled(value),
+            .device_type => self.memory_type = eql(value, "memory\x00"),
+            .address_cells => if (self.reserved_parent) {
                 self.addr_cells = try cellCount(value);
-            } else if (eql(name, "#size-cells")) {
+            },
+            .size_cells => if (self.reserved_parent) {
                 self.size_cells = try cellCount(value);
-            } else if (eql(name, "ranges")) {
+            },
+            .ranges => if (self.reserved_parent) {
                 if (value.len != 0) return error.UnsupportedReservedTranslation;
                 self.ranges = true;
-            }
+            },
+            else => if (with_routes) self.route.prop(key, value),
         }
     }
 
@@ -143,6 +184,19 @@ fn addReg(map: *MemoryMap, bytes: []const u8, addr_cells: u32, size_cells: u32, 
 /// Devuelve error ante blob incompleto o una reserva que no podemos interpretar.
 /// En caso de error no debe utilizarse un mapa parcial.
 pub fn parse(input: []const u8, map: *MemoryMap) !void {
+    return scan(input, map, false, {});
+}
+
+/// Igual que parse() y, en el mismo recorrido, las rutas IRQ de virtio,mmio.
+/// Solo nodos raíz; exigir el padre GICv2, no asumir que cualquier controlador
+/// usa tres celdas. Ante error tampoco debe utilizarse `routes`.
+pub fn parseRoutes(input: []const u8, map: *MemoryMap, routes: *VirtioRoutes) !void {
+    routes.* = [_]VirtioRoute{.{}} ** 32;
+    return scan(input, map, true, routes);
+}
+
+fn scan(input: []const u8, map: *MemoryMap, comptime with_routes: bool, routes: if (with_routes) *VirtioRoutes else void) !void {
+    if (@intFromPtr(input.ptr) % 4 != 0) return error.Unaligned;
     map.* = .{};
     if (input.len < header_size or be32(input[0..4]) != magic) return error.InvalidHeader;
     const total: usize = be32(input[4..8]);
@@ -174,7 +228,9 @@ pub fn parse(input: []const u8, map: *MemoryMap) !void {
         try map.addReserved(.{ .start = start, .size = size });
     }
 
-    const strings = blob[strings_offset..][0..strings_size];
+    const strings = terminated(blob[strings_offset..][0..strings_size]);
+    var root_parent: u32 = 0;
+    var gic_parent: u32 = 0;
     var data = Reader{ .bytes = blob[structure_offset..][0..structure_size] };
     var depth: usize = 0;
     var root_seen = false;
@@ -235,6 +291,7 @@ pub fn parse(input: []const u8, map: *MemoryMap) !void {
                         const reg = child.reg orelse return error.InvalidMemoryNode;
                         try addReg(map, reg, root_addr_cells, root_size_cells, false);
                     }
+                    if (with_routes) try child.route.finish(child.reg orelse &.{}, root_parent, &gic_parent, routes);
                 }
                 depth -= 1;
             },
@@ -242,17 +299,24 @@ pub fn parse(input: []const u8, map: *MemoryMap) !void {
                 if (depth == 0) return error.InvalidStructure;
                 const len: usize = try data.word();
                 const nameoff: usize = try data.word();
-                const name = try cString(strings, nameoff);
+                if (nameoff >= strings.len) return error.InvalidString;
                 const value = try data.take(len);
                 try data.pad();
                 switch (depth) {
                     1 => {
                         if (root_children_started) return error.PropertyAfterChild;
-                        if (eql(name, "#address-cells")) root_addr_cells = try cellCount(value);
-                        if (eql(name, "#size-cells")) root_size_cells = try cellCount(value);
+                        switch (keyOf(strings, nameoff)) {
+                            .address_cells => root_addr_cells = try cellCount(value),
+                            .size_cells => root_size_cells = try cellCount(value),
+                            .interrupt_parent => if (with_routes and len == 4) {
+                                root_parent = be32(value);
+                            },
+                            else => {},
+                        }
                     },
-                    2 => try child.prop(name, value),
-                    3 => if (child.reserved_parent and child.active) try reserved_child.prop(name, value),
+                    2 => try child.prop(with_routes, keyOf(strings, nameoff), value),
+                    3 => if (child.reserved_parent and child.active)
+                        try reserved_child.prop(false, keyOf(strings, nameoff), value),
                     else => {},
                 }
             },
@@ -261,6 +325,7 @@ pub fn parse(input: []const u8, map: *MemoryMap) !void {
                 if (!root_seen or depth != 0 or data.pos != data.bytes.len)
                     return error.InvalidStructure;
                 if (map.ram_count == 0) return error.NoMemory;
+                if (with_routes and (root_parent == 0 or gic_parent != root_parent)) return error.VirtioDtbParent;
                 return;
             },
             else => return error.InvalidToken,
@@ -281,7 +346,7 @@ test "DTB v17: RAM y dos clases de reserva" {
     try t.expectEqual(region.Range{ .start = 0x40002000, .size = 0x1000 }, map.reserved[0]);
     try t.expectEqual(region.Range{ .start = 0x40100000, .size = 0x2000 }, map.reserved[1]);
     // Los bytes de relleno no forman parte del nombre.
-    var padded = fixture.valid;
+    var padded align(4) = fixture.valid;
     padded[77] = 0xab;
     try parse(&padded, &map);
     try t.expectEqual(@as(usize, 1), map.ram_count);
@@ -292,7 +357,7 @@ test "DTB truncado, cabecera o token inválido y reserva dinámica" {
     const fixture = @import("fdt_fixture.zig");
     var map: MemoryMap = undefined;
     try t.expectError(error.Truncated, parse(fixture.valid[0..fixture.valid.len - 1], &map));
-    var bad = fixture.valid;
+    var bad align(4) = fixture.valid;
     bad[0] = 0;
     try t.expectError(error.InvalidHeader, parse(&bad, &map));
     bad = fixture.valid;
@@ -321,81 +386,45 @@ fn decodeVirtio(reg: []const u8, irq: []const u8) !struct { slot: usize, route: 
     return .{ .slot = slot, .route = .{ .id = spi + 32, .edge = flags == 1 } };
 }
 
-/// El llamante acaba de validar este mismo blob con parse(). Solo nodos raíz;
-/// exigir el padre GICv2, no asumir que cualquier controlador usa tres celdas.
-pub fn virtioRoutes(blob: []const u8) !VirtioRoutes {
-    const st: usize = be32(blob[8..12]);
-    const ss: usize = be32(blob[12..16]);
-    const strings = blob[ss..][0..be32(blob[32..36])];
-    var data = Reader{ .bytes = blob[st..][0..be32(blob[36..40])] };
-    var routes: VirtioRoutes = [_]VirtioRoute{.{}} ** 32;
-    var depth: usize = 0;
-    var root_parent: u32 = 0;
-    var gic_parent: u32 = 0;
-    var node: struct {
-        virtio: bool = false,
-        gic: bool = false,
-        active: bool = true,
-        parent: ?u32 = null,
-        phandle: u32 = 0,
-        interrupt_cells: u32 = 0,
-        reg: []const u8 = &.{},
-        irq: []const u8 = &.{},
-    } = .{};
-    while (data.pos < data.bytes.len) {
-        switch (try data.word()) {
-            1 => {
-                _ = try data.name();
-                if (depth == 1) node = .{};
-                depth += 1;
-            },
-            2 => {
-                if (depth == 2 and node.active) {
-                    if (node.virtio) {
-                        if ((node.parent orelse root_parent) != root_parent or root_parent == 0) return error.VirtioDtbParent;
-                        const item = try decodeVirtio(node.reg, node.irq);
-                        if (routes[item.slot].id != 0) return error.VirtioDtbDuplicate;
-                        routes[item.slot] = item.route;
-                    } else if (node.gic and node.interrupt_cells == 3 and node.phandle != 0) {
-                        if (node.reg.len < 16 or be64(node.reg[0..8]) != 0x08000000) return error.VirtioDtbGic;
-                        if (gic_parent != 0) return error.VirtioDtbGic;
-                        gic_parent = node.phandle;
-                    }
-                }
-                depth -= 1;
-            },
-            3 => {
-                const len = try data.word();
-                const name = try cString(strings, try data.word());
-                const value = try data.take(len);
-                try data.pad();
-                if (depth == 1 and eql(name, "interrupt-parent") and len == 4) root_parent = be32(value);
-                if (depth != 2) continue;
-                if (eql(name, "compatible")) {
-                    node.virtio = eql(value, "virtio,mmio\x00");
-                    node.gic = begins(value, "arm,cortex-a15-gic\x00") or begins(value, "arm,gic-400\x00");
-                } else if (eql(name, "reg")) node.reg = value
-                else if (eql(name, "interrupts")) node.irq = value
-                else if (eql(name, "status")) node.active = try enabled(value)
-                else if (eql(name, "interrupt-parent") and len == 4) node.parent = be32(value)
-                else if (eql(name, "phandle") and len == 4) node.phandle = be32(value)
-                else if (eql(name, "#interrupt-cells") and len == 4) node.interrupt_cells = be32(value);
-            },
-            4 => {},
-            9 => {
-                if (root_parent == 0 or gic_parent != root_parent) return error.VirtioDtbParent;
-                return routes;
-            },
-            else => return error.InvalidToken,
+/// Propiedades de un nodo raíz relevantes para las rutas IRQ.
+const RouteProps = struct {
+    virtio: bool = false,
+    gic: bool = false,
+    parent: ?u32 = null,
+    phandle: u32 = 0,
+    interrupt_cells: u32 = 0,
+    irq: []const u8 = &.{},
+
+    fn prop(self: *RouteProps, key: Key, value: []const u8) void {
+        if (key == .compatible) {
+            self.virtio = eql(value, "virtio,mmio\x00");
+            self.gic = begins(value, "arm,cortex-a15-gic\x00") or begins(value, "arm,gic-400\x00");
+        } else if (key == .interrupts) self.irq = value
+        else if (value.len == 4) switch (key) {
+            .interrupt_parent => self.parent = be32(value),
+            .phandle => self.phandle = be32(value),
+            .interrupt_cells => self.interrupt_cells = be32(value),
+            else => {},
+        };
+    }
+
+    fn finish(self: *const RouteProps, reg: []const u8, root_parent: u32, gic_parent: *u32, routes: *VirtioRoutes) !void {
+        if (self.virtio) {
+            if ((self.parent orelse root_parent) != root_parent or root_parent == 0) return error.VirtioDtbParent;
+            const item = try decodeVirtio(reg, self.irq);
+            if (routes[item.slot].id != 0) return error.VirtioDtbDuplicate;
+            routes[item.slot] = item.route;
+        } else if (self.gic and self.interrupt_cells == 3 and self.phandle != 0) {
+            if (reg.len < 16 or be64(reg[0..8]) != 0x08000000 or gic_parent.* != 0) return error.VirtioDtbGic;
+            gic_parent.* = self.phandle;
         }
     }
-    return error.InvalidStructure;
-}
+};
 
 test "rutas virtio DTB: SPI, edge/level, tamaño y rechazo de rutas incoherentes" {
     const t = @import("std").testing;
-    const reg = [_]u8{ 0,0,0,0, 0x0a,0,0x3e,0, 0,0,0,0, 0,0,2,0 };
-    var irq = [_]u8{ 0,0,0,0, 0,0,0,47, 0,0,0,1 };
+    const reg align(4) = [_]u8{ 0,0,0,0, 0x0a,0,0x3e,0, 0,0,0,0, 0,0,2,0 };
+    var irq align(4) = [_]u8{ 0,0,0,0, 0,0,0,47, 0,0,0,1 };
     const edge = try decodeVirtio(&reg, &irq);
     try t.expectEqual(@as(usize,31), edge.slot);
     try t.expectEqual(@as(u32,79), edge.route.id);
@@ -408,7 +437,6 @@ test "rutas virtio DTB: SPI, edge/level, tamaño y rechazo de rutas incoherentes
 }
 
 test "chosen: initrd no soportado por el perfil de arranque directo" {
-    const std = @import("std");
     const fixture = @import("fdt_fixture.zig");
     // Insertar un nodo chosen con una propiedad real antes del END_NODE raíz.
     const strings = 312;
@@ -419,7 +447,7 @@ test "chosen: initrd no soportado por el perfil de arranque directo" {
         0, 0, 0, 2,
     };
     const property = "linux,initrd-start\x00";
-    var blob: [fixture.valid.len + node.len + property.len]u8 = undefined;
+    var blob: [fixture.valid.len + node.len + property.len]u8 align(4) = undefined;
     @memcpy(blob[0..insert], fixture.valid[0..insert]);
     @memcpy(blob[insert..][0..node.len], &node);
     @memcpy(blob[insert + node.len ..][0..fixture.valid.len - insert], fixture.valid[insert..]);
@@ -431,6 +459,62 @@ test "chosen: initrd no soportado por el perfil de arranque directo" {
     var map: MemoryMap = undefined;
     try std.testing.expectError(error.UnsupportedInitrd, parse(&blob, &map));
     var chosen: Node = .{ .chosen = true };
-    try std.testing.expectError(error.UnsupportedInitrd, chosen.prop("linux,initrd-end", &.{0, 0, 0, 0}));
-    try chosen.prop("bootargs", "console=ttyAMA0\x00");
+    try std.testing.expectError(error.UnsupportedInitrd, chosen.prop(false, keyOf("linux,initrd-end\x00", 0), &.{0, 0, 0, 0}));
+    try chosen.prop(false, keyOf("bootargs\x00", 0), "console=ttyAMA0\x00");
+}
+
+test "nombres de propiedad: exactos, prefijos rechazados y bloque sin terminador" {
+    const t = std.testing;
+    const all = "reg\x00reg-names\x00ranges\x00re\x00interrupts\x00interrupts-extended\x00interrupt-parent\x00#size-cells\x00#gpio-cells\x00phandle\x00status\x00\x00cola";
+    const strings = terminated(all);
+    try t.expectEqual(all.len - 4, strings.len);
+    const expected = [_]Key{ .reg, .other, .ranges, .other, .interrupts, .other, .interrupt_parent, .size_cells, .other, .phandle, .status, .other };
+    var offset: usize = 0;
+    for (expected) |key| {
+        try t.expectEqual(key, keyOf(strings, offset));
+        offset += (try cString(strings, offset)).len + 1;
+    }
+    try t.expectEqual(strings.len, offset);
+    // Un offset puede apuntar al sufijo de otra cadena (dtc las comparte).
+    try t.expectEqual(Key.reg, keyOf("xreg\x00", 1));
+    try t.expectEqual(@as(usize, 0), terminated("sin final").len);
+    // Cadena sin terminar: el blob entero se rechaza igual que antes.
+    const fixture = @import("fdt_fixture.zig");
+    var blob align(4) = fixture.valid;
+    @memset(blob[312..369], 'x');
+    var map: MemoryMap = undefined;
+    try t.expectError(error.InvalidString, parse(&blob, &map));
+}
+
+test "rutas virtio en el mismo recorrido: padre GIC exigido, duplicados y MMIO ajeno" {
+    const t = std.testing;
+    const reg align(4) = [_]u8{ 0,0,0,0, 0x0a,0,0,0, 0,0,0,0, 0,0,2,0 };
+    const irq align(4) = [_]u8{ 0,0,0,0, 0,0,0,16, 0,0,0,1 };
+    const gic_reg align(4) = [_]u8{ 0,0,0,0, 0x08,0,0,0, 0,0,0,0, 0,1,0,0 };
+    var routes: VirtioRoutes = [_]VirtioRoute{.{}} ** 32;
+    var gic: u32 = 0;
+    var props: RouteProps = .{};
+    props.prop(.compatible, "arm,cortex-a15-gic\x00");
+    const handle align(4) = [_]u8{ 0, 0, 0x80, 1 };
+    const other align(4) = [_]u8{ 0, 0, 0x80, 2 };
+    const three align(4) = [_]u8{ 0, 0, 0, 3 };
+    props.prop(.phandle, &handle);
+    props.prop(.interrupt_cells, &three);
+    try t.expectError(error.VirtioDtbGic, props.finish(&reg, 0x8001, &gic, &routes));
+    try props.finish(&gic_reg, 0x8001, &gic, &routes);
+    try t.expectEqual(@as(u32, 0x8001), gic);
+    try t.expectError(error.VirtioDtbGic, props.finish(&gic_reg, 0x8001, &gic, &routes));
+    props = .{};
+    props.prop(.compatible, "virtio,mmio\x00");
+    props.prop(.interrupts, &irq);
+    try t.expectError(error.VirtioDtbParent, props.finish(&reg, 0, &gic, &routes));
+    try props.finish(&reg, 0x8001, &gic, &routes);
+    try t.expectEqual(VirtioRoute{ .id = 48, .edge = true }, routes[0]);
+    try t.expectError(error.VirtioDtbDuplicate, props.finish(&reg, 0x8001, &gic, &routes));
+    props.prop(.interrupt_parent, &other);
+    try t.expectError(error.VirtioDtbParent, props.finish(&reg, 0x8001, &gic, &routes));
+    // Un DTB válido sin GIC sirve como mapa de RAM, pero no para rutas IRQ.
+    const fixture = @import("fdt_fixture.zig");
+    var map: MemoryMap = undefined;
+    try t.expectError(error.VirtioDtbParent, parseRoutes(&fixture.valid, &map, &routes));
 }

@@ -45,6 +45,8 @@ La placa física queda por acordar.
 | 24 Arranque rápido | Medir saneado por palabra y consultas de mapa por bitmap, conservar huella y permisos | Verificado en [CI #147](https://github.com/Dekeitt/nano-os/actions/runs/52353379564), 40 sesiones factoriales y regresión H23 |
 | 25 PMM contiguo | Optimizar allocateRun/freeRun por palabra, conservar first-fit, atomicidad y huella | Propuesto ([issue #25](https://github.com/Dekeitt/nano-os/issues/25)) |
 | 26 Rutas calientes | Perfilar el sistema completo y corregir lo dominante sin cambiar ABI ni aislamiento | Verificado en [CI #152](https://github.com/Dekeitt/nano-os/actions/runs/52356916262) ([informe](26-hot-paths.md)) |
+| 28 Kernel completo | Reducir instrucciones y RAM en todo el kernel sin debilitar aislamiento | Verificado en local, Small y Debug ([informe](28-kernel-optimization.md)); CI pendiente |
+| 29 Cambio de contexto | ASID, SIMD selectivo, IPC directo y relevo sin cambiar ABI ni aislamiento; preparar el perfil en ARM64 físico | Verificado en local, Small y Debug ([informe](29-context-switch.md)); CI y hardware pendientes |
 
 ## Portabilidad
 

@@ -1,5 +1,6 @@
 //! Perfil de almacenamiento: un ELF en EL0, I/O de disco fuera de excepción.
 //! Reutiliza ABI VFS (syscalls 3..6) con backend FAT16; UART bloqueante por IRQ de RX.
+const error_name = @import("../error_name.zig");
 const std = @import("std");
 const options = @import("boot_options");
 const block = @import("../drivers/virtio_block.zig");
@@ -11,6 +12,7 @@ const virtual = @import("../memory/virtual.zig");
 const physical = @import("../memory/physical.zig");
 const cpu = @import("../arch/aarch64/cpu.zig");
 const Frame = @import("../arch/aarch64/context.zig").Frame;
+const fp = @import("../arch/aarch64/fp.zig");
 const sys = @import("../syscall/kernel.zig");
 const abi = @import("../syscall/abi.zig");
 const uart = @import("../drivers/pl011.zig");
@@ -23,7 +25,8 @@ extern fn nano_user_return() void;
 const Store = fat_vfs.Store(block.Block);
 const Action = enum { running, syscall, fault };
 var p: proc.Process = undefined;
-var saved: Frame = undefined;
+var saved: Frame align(16) = undefined;
+var saved_fp: fp.State = .{};
 var sp: u64 = 0;
 var active: bool = false;
 var action: Action = .fault;
@@ -42,7 +45,7 @@ pub fn onSync(frame: *Frame) !void {
         return error.StorageOrigin;
     saved = frame.*;
     sp = cpu.nano_read_sp_el0();
-    action = if (frame.esr & ~@as(u64, 0xffff) == 0x56000000 and frame.elr >= 4 and p.window.executable(frame.elr-4))
+    action = if (sys.isSvc(frame, &p.window))
         .syscall else .fault;
     frame.elr = @intFromPtr(&nano_user_return);
     frame.spsr = 0x3c5;
@@ -101,6 +104,8 @@ fn session(initial: usize, dma: u64, base: usize) !void {
     uart.write("\n");
     handles = .{};
     saved = std.mem.zeroes(Frame);
+    fp.reset(&saved_fp);
+    defer fp.reset(&saved_fp);
     saved.elr = p.entry;
     saved.spsr = protocol.user_spsr;
     sp = elf.stack_top;
@@ -110,6 +115,7 @@ fn session(initial: usize, dma: u64, base: usize) !void {
         const old_sp = cpu.nano_read_sp_el0();
         action = .running;
         flag().* = true;
+        fp.activate(&saved_fp);
         const result = nano_resume_user(&saved,sp);
         flag().* = false;
         if (result != 1 or !cpu.irqsMasked() or cpu.nano_read_sp_el0() != old_sp or action == .running)
@@ -195,7 +201,7 @@ pub fn run() !void {
     } else |err| {
         rejected = true;
         uart.write("STORAGE: mount rejected=");
-        uart.write(@errorName(err));
+        uart.write(error_name.of(err));
         uart.write("\n");
         if (dev.writes != 0 or dev.flushes != 0) return error.StorageRejectWrite;
     }
