@@ -645,3 +645,14 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
 - Corrección: al proponerlo se dio por hecho que faltaba una caché de FAT; existe
   desde H17. Las primeras cuentas de instrucciones no valían, incluían el sondeo.
   TCG, no hardware. [Informe](31-disk-measurement.md).
+
+## Opciones de `makeKernel` y diseño de archivos
+
+- `makeKernel` recibía 25 booleanos por posición. Ahora cada imagen nombra lo que
+  activa; añadir una opción es un campo. 81 ELF de 9 combinaciones cargan los
+  mismos bytes que antes; en 16 cambia la ruta que guarda la información de
+  depuración. 133/133 pasos en Small, 132/132 en Debug.
+- [Diseño 32](32-file-replace-design.md) y [ADR 0032](adr/0032-file-replace.md),
+  **propuestos, sin código**: archivos de 64 KiB, creación y reemplazo con todo o
+  nada ante un corte. El modelo prueba unos 700 cortes en cada una de cuatro
+  situaciones y detecta tres órdenes incorrectos. Supone sectores indivisibles.
