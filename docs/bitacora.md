@@ -732,3 +732,11 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
 - Primera ejecución en silicio ARM64, en un ejecutor de GitHub: solo rutinas sueltas,
   porque no tiene KVM. Borrar una página es 32 veces más rápido que con `compiler_rt`.
   [Informe](36-bigger-editor.md).
+
+
+## 2026-12-29 — Campaña experimental de invitados históricos
+
+- Carga común de aritmética de 16 bits y memoria, con oráculos 449 y 385. NanoOS usa solo un demo EL0 aislado: no cambia el kernel.
+- Añadidos adaptadores para NanoOS, UNIX V6, MS-DOS multitarea beta y CTSS reconstruido; Multics necesita una terminal DPS8M local preparada.
+- Nueve pruebas Python pasan localmente; el oráculo C moderno imprime ambos checksums. No hay Zig, QEMU ni SIMH en el entorno local; falta validar los invitados en Actions. No se declaran comparativas de velocidad ni mínimos de RAM equivalentes.
+- Metodología, procedencia, límites y próximas pruebas: [campaña histórica](../benchmarks/historical/README.md).

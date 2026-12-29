@@ -66,6 +66,34 @@
       "architecture": "x86",
       "status": "verified",
       "notes": "Multiboot IA-32 LCG shared with Kolibri; two clock models, CI 52309652780"
+    },
+    {
+      "name": "Research UNIX V6",
+      "architecture": "pdp-11",
+      "status": "experimental",
+      "notes": "SIMH native guest C workload; historical CI pending; separate host marker clock.",
+      "source": "https://simh.trailing-edge.com/software.html"
+    },
+    {
+      "name": "MS-DOS multitasking beta 1.00",
+      "architecture": "x86",
+      "status": "experimental",
+      "notes": "Microsoft v4.0-ozzie, based on DOS 2 sources, not retail DOS 4 or 6.22. Pinned floppy and COM workload; pending CI.",
+      "source": "https://github.com/microsoft/MS-DOS"
+    },
+    {
+      "name": "CTSS (restored)",
+      "architecture": "ibm-7094",
+      "status": "experimental",
+      "notes": "s709 reconstruction; local login and directory listing only; pending CI.",
+      "source": "https://github.com/rupertl/eliza-ctss"
+    },
+    {
+      "name": "Multics",
+      "architecture": "honeywell-dps8m",
+      "status": "experimental",
+      "notes": "Prepared local terminal adapter only; no provisioned guest or verified measurement.",
+      "source": "https://www.multicians.org/simulator.html"
     }
   ]
 }

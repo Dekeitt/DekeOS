@@ -1,0 +1,98 @@
+name: NanoBench historical guests
+on:
+  push:
+    paths:
+      - 'benchmarks/historical/**'
+      - 'benchmarks/test_historical_campaign.py'
+      - '.github/workflows/nanobench-historical.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  history:
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [nano, unix-v6, msdos-mt-beta, ctss, multics]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    env:
+      SYSTEM: ${{ matrix.system }}
+      OUT: ${{ runner.temp }}/historical
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Host protocol tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-pexpect
+          mkdir -p "$OUT"
+          /usr/bin/python3 -m unittest discover -s benchmarks -p test_historical_campaign.py
+          cc -std=gnu89 -w benchmarks/historical/unix.c -o "$RUNNER_TEMP/work-oracle"
+          "$RUNNER_TEMP/work-oracle" | tee "$OUT/host-oracle.log"
+          grep -Fx 'HIST CPU 449' "$OUT/host-oracle.log"
+          grep -Fx 'HIST MEM 385' "$OUT/host-oracle.log"
+      - name: NanoOS tools
+        if: matrix.system == 'nano'
+        uses: ./.github/actions/setup-tools
+        with:
+          packages: qemu-system-arm
+          zig: true
+      - name: NanoOS H34 or current checkout, isolated EL0 workload
+        if: matrix.system == 'nano'
+        run: |
+          qemu-system-aarch64 --version | tee "$OUT/emulator-version.txt"
+          git archive HEAD | tar -x -C "$(mkdir -p "$RUNNER_TEMP/hist-nano"; echo "$RUNNER_TEMP/hist-nano")"
+          cp benchmarks/historical/nano.zig "$RUNNER_TEMP/hist-nano/benchmarks/nano_el0/main.zig"
+          (cd "$RUNNER_TEMP/hist-nano"; zig build shell-image -Dcompute-benchmark=true)
+          /usr/bin/python3 benchmarks/historical/campaign.py "$SYSTEM" --input "$RUNNER_TEMP/hist-nano/zig-out/bin/nano-shell.elf" --revision "$GITHUB_SHA" --source 'NanoOS isolated shell demo, QEMU TCG' --output "$OUT/report.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: UNIX V6 SIMH (source kit, educational use)
+        if: matrix.system == 'unix-v6'
+        run: |
+          sudo apt-get install -y simh
+          dpkg-query -W simh | tee "$OUT/emulator-version.txt"
+          curl --fail --location --retry 2 --max-time 120 --max-filesize 50000000             https://simh.trailing-edge.com/kits/uv6swre.zip -o "$RUNNER_TEMP/unix-v6.zip"
+          sha256sum "$RUNNER_TEMP/unix-v6.zip" | tee "$OUT/source.sha256"
+          /usr/bin/python3 benchmarks/historical/campaign.py "$SYSTEM" --input "$RUNNER_TEMP/unix-v6.zip" --revision "$GITHUB_SHA" --source 'https://simh.trailing-edge.com/kits/uv6swre.zip (initial source hash captured, not pre-pinned)' --output "$OUT/report.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Microsoft multitasking DOS beta, published image
+        if: matrix.system == 'msdos-mt-beta'
+        run: |
+          sudo apt-get install -y qemu-system-x86 nasm mtools
+          qemu-system-i386 --version | tee "$OUT/emulator-version.txt"
+          revision=2d04cacc5322951f187bb17e017c12920ac8ebe2
+          curl --fail --location --retry 2 --max-time 90 --max-filesize 1000000             "https://raw.githubusercontent.com/microsoft/MS-DOS/$revision/v4.0-ozzie/bin/DRDOS1_IMD.img" -o "$RUNNER_TEMP/msdos.img"
+          test "$(git hash-object "$RUNNER_TEMP/msdos.img")" = d6d7165e507a44dfb816b68d8a8c2d6d1e37b522
+          /usr/bin/python3 benchmarks/historical/campaign.py "$SYSTEM" --input "$RUNNER_TEMP/msdos.img" --revision "$GITHUB_SHA" --source "microsoft/MS-DOS@$revision v4.0-ozzie multitasking beta 1.00, based on DOS 2 sources (not normal retail 4.0)" --output "$OUT/report.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: CTSS restoration, isolated local container
+        if: matrix.system == 'ctss'
+        run: |
+          sudo apt-get install -y telnet
+          revision=3af426b7da48224a55af682d0de1562c1af666ea
+          git init "$RUNNER_TEMP/ctss"
+          git -C "$RUNNER_TEMP/ctss" fetch --depth 1 https://github.com/rupertl/eliza-ctss.git "$revision"
+          git -C "$RUNNER_TEMP/ctss" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/ctss" rev-parse HEAD)" = "$revision"
+          docker build --quiet -t nanobench-ctss -f "$RUNNER_TEMP/ctss/docker/Dockerfile" "$RUNNER_TEMP/ctss"
+          docker image inspect --format '{{.Id}}' nanobench-ctss | tee "$OUT/emulator-version.txt"
+          docker run --rm -dit --name nanobench-ctss -p 127.0.0.1:7094:7094 nanobench-ctss
+          sleep 10
+          /usr/bin/python3 benchmarks/historical/campaign.py "$SYSTEM" --revision "$GITHUB_SHA" --source "rupertl/eliza-ctss@$revision restored s709" --output "$OUT/report.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: CTSS diagnostic and cleanup
+        if: always() && matrix.system == 'ctss'
+        run: |
+          docker logs nanobench-ctss >"$OUT/ctss-container.log" 2>&1 || true
+          docker rm -f nanobench-ctss || true
+      - name: Multics availability (requires local provisioned DPS8M)
+        if: matrix.system == 'multics'
+        run: /usr/bin/python3 benchmarks/historical/campaign.py "$SYSTEM" --revision "$GITHUB_SHA" --source 'DPS8M MR12.8 planned local profile' --output "$OUT/report.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Preserve reports and transcripts, not OS images
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: nanobench-historical-${{ matrix.system }}
+          path: ${{ runner.temp }}/historical/
+          retention-days: 90

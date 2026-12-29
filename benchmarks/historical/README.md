@@ -1,0 +1,102 @@
+# NanoBench: campaña de sistemas históricos (experimental)
+
+Esta campaña no es el panel `history.py` de versiones de NanoOS. Ejecuta invitados
+históricos en emuladores privados y guarda evidencia separada por arquitectura.
+No cambia el kernel, ABI, hardware objetivo ni los umbrales de NanoBench.
+
+## Qué se intenta ejecutar
+
+| Invitado | Plataforma | Prueba automatizada inicial |
+|---|---|---|
+| NanoOS (checkout exacto) | QEMU virt-8.2, Cortex-A53, 32 MiB, TCG | arranque a shell, carga común EL0, vuelta a shell; seis boots |
+| Research UNIX V6 | SIMH PDP-11 U18, 4 RK05 | arranque/login, programa de C compilado en V6, seis ejecuciones en un boot |
+| Microsoft Multitasking MS-DOS Beta 1.00 | QEMU PC 486, 16 MiB, floppy | versión por INT 21h, mismo algoritmo en COM, seis boots |
+| CTSS reconstruido | s709 IBM 7094; contenedor local | login SYSDEV y seis `listf` comprobados |
+| Multics MR12.8 | DPS8M, terminal local preparada | adaptador experimental `list`; CI informa **unavailable** sin instancia |
+
+MS-DOS es la beta multitarea basada en fuentes de DOS 2 que Microsoft conserva
+en `v4.0-ozzie`, **no** MS-DOS 4 retail, 6.22 ni FreeDOS. No se etiqueta el
+resultado como éstos. CTSS y Multics no ejecutan todavía el cálculo común.
+
+## Carga de trabajo común v1
+
+- CPU: estado inicial 1, 100 × 10.000 iteraciones de
+  `x = (x*13+17)&1023`; resultado esperado 449. Intermedios caben en 16 bits.
+- Memoria: 127 rondas, escribir 256 valores de 16 bits (512 B equivalentes);
+  luego recorrerlos calculando `s=(s*3+celda)&1023`, inicialmente 1. Esperado 385.
+- En NanoOS los accesos son volátiles; en V6 se usa su compilador C original y
+  en DOS se implementa en ensamblador. La semántica matemática es común, no
+  la secuencia de instrucciones, caché ni optimización.
+- Se exige cada marcador en orden y cada checksum exacto, no se acepta un eco.
+  Se conservan los datos en bruto, mediana, p95, p99 y máximo observado.
+  Primera muestra de operación como calentamiento; no se descarta ningún outlier.
+- Tiempos entre marcadores observados por el host: incluyen captura de consola,
+  buffering y emulación. Pueden resolverse en una misma lectura; no son tiempo
+  de CPU invitada. El arranque y comando completo se miden por separado.
+  No hay garantía temporal ni inferencia estadística con seis muestras.
+
+Cada trabajo de Actions puede correr en un host diferente. **No construir un
+ranking de velocidad entre arquitecturas, ni dividir tiempos de emuladores
+distintos.** Los comandos de directorio no equivalen a IPC, syscall o latencia
+del scheduler. Las operaciones sin adaptador no se rellenan con cero. El host
+C se usa únicamente como oráculo, nunca como resultado de un SO histórico.
+
+## Reproducción
+
+Workflow independiente **NanoBench historical guests**. Se activa al cambiar
+su código y manualmente después de fusionarlo. Los cinco trabajos se ejecutan
+independientemente: un fallo no cancela los otros. Cada artifact contiene
+transcripción y reporte, nunca las imágenes externas. Si hay un error de
+preparación antes del colector, la tarea de CI falla sin inventar informe.
+`status=measured` solo se produce cuando se han validado todas las rondas;
+`status=failed` implica una ejecución incompleta; `unavailable` no es éxito
+de un invitado. Si un puerto de Multics preparado permite login, emplear una
+instancia propia, no un sitio público. El adaptador necesita validación real
+del prompt y salida del directorio.
+
+    python3 -m unittest discover -s benchmarks -p test_historical_campaign.py
+    python3 benchmarks/historical/campaign.py multics --port 6180 \
+      --revision "$(git rev-parse HEAD)" --source 'DPS8M/guest exactos y hashes' \
+      --output report.json
+
+El colector requiere pexpect únicamente para la ejecución de invitados
+(`python3-pexpect` en Ubuntu); los tests de protocolos son opcionales en la
+CI general sin pexpect. `--rounds` acepta 2–50 (por defecto 6).
+Para reproducir NanoOS, usar el build aislado del workflow: no se habilita
+el contador privilegiado ni se parchea el núcleo.
+
+Fuentes:
+- UNIX V6: https://simh.trailing-edge.com/software.html (educativo; respetar
+  licencia Caldera del kit). https://simh.trailing-edge.com/pdf/simh_swre.pdf
+  documenta los cuatro discos y el arranque. Se registra SHA-256 del zip y de
+  cada disco; la primera descarga aún no está pre-pinneada por hash.
+- DOS: https://github.com/microsoft/MS-DOS/tree/2d04cacc5322951f187bb17e017c12920ac8ebe2/v4.0-ozzie
+  (MIT); la imagen original está fijada por SHA Git y se trabaja sobre copia.
+- CTSS: https://github.com/rupertl/eliza-ctss/tree/3af426b7da48224a55af682d0de1562c1af666ea
+  (reconstrucción s709, no silicio de 1963); Docker publica únicamente localhost.
+- Multics: https://www.multicians.org/simulator.html. Preparación de MR12.8
+  pendiente; no se descargan imágenes de origen incierto ni se usa un servidor
+  compartido. Confirmar configuración, licencia y digest antes de medir.
+
+## Siguientes pruebas prioritarias
+
+1. **Latencia del servicio**: syscall que solo devuelve información del sistema,
+   y abrir/cerrar un archivo en el mismo medio; diferenciar API de modo usuario
+   vs supervisor. Medir también una operación con datos de 64 B.
+2. **Integridad de fichero**: crear, escribir 512 B/4 KiB, releer y validar;
+   medir por separado RAM y disco persistente, y separar FLUSH de caché.
+3. **Carga concurrente**: entrega de mensaje/pipe, despertar y vuelta a CPU,
+   latencia máxima bajo carga, fairness entre usuarios cuando exista. MS-DOS
+   clásico no ofrece multitarea preventiva general: N/A.
+4. **Escalado y memoria**: 1/2/4/8 procesos, RAM mínima hasta una tarea funcional,
+   tamaño de imagen arrancable y carga de trabajo por byte de RAM.
+5. **Calibración**: contador/ciclos virtuales o instrucciones del invitado por
+   operación, misma ISA cuando sea posible, andamio bare metal sin SO, tiempo
+   medido en el invitado y reloj de host como medida secundaria.
+6. **FreeBSD** en campaña moderna separada: QEMU ARM64 con misma CPU,
+   memoria suficiente, 1 vCPU, misma carga, perfiles mínimos y completos;
+   usar KVM/hardware después. No comparar directamente su instalación con el
+   escritorio low de NanoOS sin indicar diferencias de funcionalidad.
+
+Estado inicial: los oráculos y pruebas Python se validaron localmente; no
+declarar invitados verificados hasta inspeccionar la ejecución de Actions.
