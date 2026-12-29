@@ -3,7 +3,7 @@ name: NanoBench Zephyr experimental
 on:
   workflow_dispatch:
   push:
-    branches: [main, feat/nanobench]
+    branches: [main]
     paths:
       - 'benchmarks/full-campaign.md'
       - 'src/**'
@@ -13,6 +13,7 @@ on:
       - 'benchmarks/zephyr/**'
       - 'benchmarks/baremetal/**'
       - '.github/workflows/nanobench-zephyr.yml'
+      - '.github/actions/setup-tools/**'
   pull_request:
     paths:
       - 'benchmarks/full-campaign.md'
@@ -23,6 +24,7 @@ on:
       - 'benchmarks/zephyr/**'
       - 'benchmarks/baremetal/**'
       - '.github/workflows/nanobench-zephyr.yml'
+      - '.github/actions/setup-tools/**'
 
 permissions:
   contents: read
@@ -33,10 +35,13 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - name: Install host tools
+      - name: Preparar herramientas
+        uses: ./.github/actions/setup-tools
+        with:
+          packages: qemu-system-arm gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu cmake ninja-build device-tree-compiler python3-venv
+          zig: true
+      - name: Create Python environment
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qemu-system-arm gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu cmake ninja-build device-tree-compiler python3-venv
           python3 -m venv "$RUNNER_TEMP/venv"
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
       - name: Fetch Zephyr v4.1.0 and manifest modules
@@ -67,10 +72,6 @@ jobs:
       - name: Build NanoOS and bare metal references on this runner
         shell: bash
         run: |
-          curl --fail --silent --show-error --location --retry 3 https://ziglang.org/download/0.15.2/zig-x86_64-linux-0.15.2.tar.xz -o /tmp/zig.tar.xz
-          echo "02aa270f183da276e5b5920b1dac44a63f1a49e55050ebde3aecc9eb82f93239  /tmp/zig.tar.xz" | sha256sum -c -
-          tar -xf /tmp/zig.tar.xz -C "$RUNNER_TEMP"
-          export PATH="$RUNNER_TEMP/zig-x86_64-linux-0.15.2:$PATH"
           zig cc -target aarch64-freestanding-none -O2 -ffreestanding -fno-stack-protector -nostdlib -Wl,-T,benchmarks/baremetal/link.ld benchmarks/baremetal/start.S benchmarks/baremetal/main.c benchmarks/baremetal/work.S -o "$RUNNER_TEMP/baremetal.elf"
           mkdir "$RUNNER_TEMP/nano-compute-src"
           git archive HEAD | tar -x -C "$RUNNER_TEMP/nano-compute-src"

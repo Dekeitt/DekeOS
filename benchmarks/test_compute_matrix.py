@@ -43,3 +43,17 @@ class ComputeMatrixTest(unittest.TestCase):
         self.assertEqual(summary["ratios"]["threadx"]["median"] /
                          summary["ratios"]["nano"]["median"], 1)
         self.assertEqual(summary["aggregate_us"]["nano"]["median"], 200)
+
+    def test_quality_detects_between_boot_variation_without_dropping_data(self):
+        modes = ["bare", "nano"]
+        rounds = []
+        for a, b in [(100, 100), (100, 400), (100, 100), (100, 400)]:
+            reports = {mode: dict(system=SYSTEMS[mode], iterations=100000, checksum=EXPECTED,
+                                  frequency=1000000, samples_ticks=[t]*10)
+                       for mode, t in zip(modes, (a, b))}
+            rounds.append(dict(order=modes, reports=reports))
+        summary = summarize(rounds, modes)
+        self.assertEqual(summary["timing_quality"]["unstable_profiles"], ["nano"])
+        self.assertEqual(summary["timing_quality"]["boot_median_max_over_min"]["nano"], 4)
+        self.assertTrue(summary["timing_quality"]["ranking_caution"])
+        self.assertEqual(len(summary["aggregate_us"]["nano"]["samples"]), 40)

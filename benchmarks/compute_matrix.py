@@ -12,6 +12,8 @@ from nanobench import distribution
 SYSTEMS = {"bare": "baremetal-arm64", "bare-mmu": "baremetal-arm64-mmu",
            "nano": "NanoOS-EL0", "zephyr": "Zephyr", "freertos": "FreeRTOS", "threadx": "ThreadX"}
 EXPECTED = 8189327137530073953
+# Diagnostic only: a large between-boot spread weighs against a speed ranking.
+BOOT_SPREAD_WARNING = 1.5
 
 def validate(report, mode):
     if (report["system"], report["iterations"], report["checksum"]) != (SYSTEMS[mode], 100000, EXPECTED):
@@ -32,6 +34,7 @@ def summarize(rounds, modes):
     all_samples = {mode: [] for mode in modes}
     ratios = {mode: [] for mode in modes[1:]}
     direct_ratios = {(a, b): [] for a, b in itertools.combinations(modes, 2)}
+    boot_medians = {mode: [] for mode in modes}
     frequencies = set()
     for entry in rounds:
         reports = entry["reports"]
@@ -43,13 +46,23 @@ def summarize(rounds, modes):
             frequencies.add(reports[mode]["frequency"])
             all_samples[mode].extend(sample)
             medians[mode] = statistics.median(sample)
+            boot_medians[mode].append(medians[mode])
         for mode in modes[1:]:
             ratios[mode].append(medians[mode] / medians[ref])
         for (a, b), values in direct_ratios.items():
             values.append(medians[b] / medians[a])
     if len(frequencies) != 1:
         raise ValueError("counter frequency mismatch")
+    boot_spread = {mode: max(values) / min(values) for mode, values in boot_medians.items()}
+    unstable = [mode for mode, spread in boot_spread.items() if spread > BOOT_SPREAD_WARNING]
     return {
+        "timing_quality": {
+            "boot_median_max_over_min": boot_spread,
+            "warning_threshold": BOOT_SPREAD_WARNING,
+            "unstable_profiles": unstable,
+            "ranking_caution": bool(unstable),
+            "limitations": "Descriptive diagnostic, not a significance test or an automatic failure; no observations removed.",
+        },
         "frequency": frequencies.pop(),
         "reference": ref,
         "rounds": rounds,
@@ -86,6 +99,12 @@ def main():
                              qemu=subprocess.check_output(["qemu-system-aarch64","--version"],text=True).splitlines()[0]),
                    limitations="TCG; machine/RAM profiles may differ (see each raw report); differing exception levels, IRQ policy and translation granularity; not hardware cycles; samples per boot correlated")
     args.output.write_text(json.dumps(summary, indent=2, allow_nan=False)+"\n")
+    quality = summary["timing_quality"]
+    for mode, spread in quality["boot_median_max_over_min"].items():
+        print(f"{mode} boot median max/min: {spread:.6f}")
+    if quality["ranking_caution"]:
+        print("WARN: large between-boot timing variation in " + ", ".join(quality["unstable_profiles"]) +
+              "; retain samples, do not assert a stable speed ranking from this campaign.")
     for mode, stats in summary["aggregate_us"].items():
         print(f"{mode} aggregate microseconds: median={stats['median']:.3f} p95={stats['p95']:.3f} p99={stats['p99']:.3f} max={stats['max']:.3f} n={len(stats['samples'])}")
     for pair, stats in summary["pairwise_time_ratios"].items():

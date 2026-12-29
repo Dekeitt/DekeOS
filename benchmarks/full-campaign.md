@@ -17,3 +17,8 @@ its hosted workflow checks only the original app and parser.
   screenshots and the entire disposable FAT image on every boot.
 - Keep historical calibration separate from new measurements. Qualify
   emulation and host timing; no real-hardware claim.
+
+Reconciliation: retain main's shared setup action, larger compute/syscall campaigns,
+robust calibration and nonduplicated core workflow triggers from PR #28.
+A diagnostic flags >1.5x max/min between independent boot medians. It is not
+a pass/fail criterion or a substitute for replicated campaigns.

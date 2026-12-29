@@ -25,6 +25,13 @@ def identity(r):
         if not isinstance(r.get(k),str) or not r[k]: raise ValueError("missing "+k)
     return r["system"],r["platform"]
 
+def holdout_rejects(profile,stat,exceeded):
+    """Match evaluate(): p99/max only warn. On shared TCG hosts isolated spikes hit
+    4-10% of boots, so a p95 excess must repeat in every holdout commit to reject."""
+    if stat=="median": return any(exceeded)
+    if stat=="p95": return all(exceeded) if profile=="tcg" else any(exceeded)
+    return False
+
 def metric(m):
     if type(m.get("deterministic")) is not bool or not isinstance(m.get("unit"),str) or not m["unit"]:
         raise ValueError("missing unit/type")
@@ -47,7 +54,7 @@ def calibrate(train,holdout,profile):
     keys=set(train[0]["metrics"])
     if not keys or any(set(r["metrics"])!=keys for r in all_r):
         raise ValueError("metric sets differ or empty")
-    thresholds={}
+    thresholds={};holdout_findings=[]
     for name in sorted(keys):
         ms=[r["metrics"][name] for r in train]
         hs=[r["metrics"][name] for r in holdout]
@@ -64,12 +71,15 @@ def calibrate(train,holdout,profile):
                 mad=statistics.median(abs(x-center) for x in values)
                 upper=max(max(values),center+max(center*FLOORS[profile],6*1.4826*mad))
                 if not math.isfinite(upper): raise ValueError("threshold overflow")
-                if any(m[key]>upper for m in hs):
+                exceeded=[m[key]>upper for m in hs]
+                if holdout_rejects(profile,key,exceeded):
                     raise ValueError("holdout exceeds provisional threshold: "+name+"/"+key)
+                holdout_findings+=[dict(commit=r["commit"],metric=name,stat=key,value=m[key],upper=upper)
+                                   for r,m,over in zip(holdout,hs,exceeded) if over]
                 stats[key]=dict(center=center,mad=mad,upper=upper)
         thresholds[name]=dict(unit=meta[0],deterministic=meta[1],stats=stats)
     return dict(schema=1,system=id0[0],platform=id0[1],profile=profile,approved=False,training_commits=[r["commit"] for r in train],
-        holdout_commits=[r["commit"] for r in holdout],metrics=thresholds,
+        holdout_commits=[r["commit"] for r in holdout],holdout_findings=holdout_findings,metrics=thresholds,
         method="max(training observed maximum, median + max(profile floor, 6 x 1.4826 x MAD)); holdout validates but does not fit thresholds. Observed bounds, not WCET guarantees.")
 
 def evaluate(policy,report):

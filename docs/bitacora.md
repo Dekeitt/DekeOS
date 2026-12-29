@@ -560,3 +560,16 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
 - El 404 de KolibriOS no era una retirada: el servidor había comprimido la
   misma imagen a `.img.zst`. SHA-256 idéntico tras descomprimir; el
   descargador prueba ambos nombres. [ADR 0027](adr/0027-nanobench.md).
+
+## NanoBench — calibración robusta y CI sin duplicados
+
+- La primera calibración en `main` se rechazó por un arranque ruidoso de
+  cinco. Al revisar 22 informes de CI, los picos no son raros: 4–10 % de los
+  arranques, de 1,2× a 4×.
+- La idea inicial, 15 arranques, no servía: con 15 el p95 sigue siendo el
+  máximo. Ni siquiera 20 bastan solos; también cambia qué rechaza. Los límites
+  no se tocan. [ADR 0027](adr/0027-nanobench.md), revisión 2.
+- Repetición local de los diez commits: candidato creado, sin aprobar, con
+  cuatro avisos de `ee88628`. La regla anterior habría rechazado esos mismos
+  datos.
+- CI: fuera las ejecuciones dobles por PR, y caché de paquetes y Zig.

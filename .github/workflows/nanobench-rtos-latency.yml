@@ -2,7 +2,7 @@ name: NanoBench RTOS latency
 on:
   workflow_dispatch:
   push:
-    branches: [main, feat/nanobench]
+    branches: [main]
     paths:
       - 'benchmarks/full-campaign.md'
       - 'benchmarks/rtos_latency/**'
@@ -10,6 +10,7 @@ on:
       - 'benchmarks/threadx/**'
       - 'benchmarks/zephyr/**'
       - '.github/workflows/nanobench-rtos-latency.yml'
+      - '.github/actions/setup-tools/**'
       - 'benchmarks/regression_policy.py'
       - 'benchmarks/policies/**'
   pull_request:
@@ -20,6 +21,7 @@ on:
       - 'benchmarks/threadx/**'
       - 'benchmarks/zephyr/**'
       - '.github/workflows/nanobench-rtos-latency.yml'
+      - '.github/actions/setup-tools/**'
 permissions:
   contents: read
 jobs:
@@ -31,10 +33,12 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - name: Install tools and host protocol tests
+      - name: Preparar herramientas
+        uses: ./.github/actions/setup-tools
+        with:
+          packages: qemu-system-arm gcc-aarch64-linux-gnu libc6-dev-arm64-cross binutils-aarch64-linux-gnu cmake ninja-build device-tree-compiler python3-venv
+      - name: Host protocol tests and Python environment
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qemu-system-arm gcc-aarch64-linux-gnu libc6-dev-arm64-cross binutils-aarch64-linux-gnu cmake ninja-build device-tree-compiler python3-venv
           python3 benchmarks/rtos_latency/test_protocol.py
           python3 -m venv "$RUNNER_TEMP/venv"
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
