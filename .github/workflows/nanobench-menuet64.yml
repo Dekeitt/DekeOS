@@ -4,11 +4,13 @@ on:
   push:
     branches: [main, feat/nanobench]
     paths:
+      - 'benchmarks/full-campaign.md'
       - 'benchmarks/menuet64/**'
       - 'benchmarks/x86/work64.S'
       - '.github/workflows/nanobench-menuet64.yml'
   pull_request:
     paths:
+      - 'benchmarks/full-campaign.md'
       - 'benchmarks/menuet64/**'
       - 'benchmarks/x86/work64.S'
       - '.github/workflows/nanobench-menuet64.yml'

@@ -4,6 +4,7 @@ on:
   push:
     branches: [main, feat/nanobench]
     paths:
+      - 'benchmarks/full-campaign.md'
       - 'benchmarks/rtos_latency/**'
       - 'benchmarks/freertos/**'
       - 'benchmarks/threadx/**'
@@ -13,6 +14,7 @@ on:
       - 'benchmarks/policies/**'
   pull_request:
     paths:
+      - 'benchmarks/full-campaign.md'
       - 'benchmarks/rtos_latency/**'
       - 'benchmarks/freertos/**'
       - 'benchmarks/threadx/**'

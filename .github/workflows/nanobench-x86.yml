@@ -4,11 +4,13 @@ on:
   push:
     branches: [main, feat/nanobench]
     paths:
+      - 'benchmarks/full-campaign.md'
       - 'benchmarks/x86/**'
       - 'benchmarks/nanobench.py'
       - '.github/workflows/nanobench-x86.yml'
   pull_request:
     paths:
+      - 'benchmarks/full-campaign.md'
       - 'benchmarks/x86/**'
       - 'benchmarks/nanobench.py'
       - '.github/workflows/nanobench-x86.yml'

@@ -27,3 +27,19 @@ class ComputeMatrixTest(unittest.TestCase):
         reports["nano"]["checksum"] = 0
         with self.assertRaises(ValueError):
             summarize([round], modes)
+
+    def test_direct_ratio_is_not_ratio_of_reference_medians(self):
+        modes = ["bare", "nano", "threadx"]
+        rounds = []
+        for times in [(100, 100, 200), (100, 200, 300), (100, 300, 100)]:
+            reports = {m: dict(system=SYSTEMS[m], iterations=100000, checksum=EXPECTED,
+                               frequency=1000000, samples_ticks=[t]*10)
+                       for m, t in zip(modes, times)}
+            rounds.append(dict(order=modes, reports=reports))
+        summary = summarize(rounds, modes)
+        direct = summary["pairwise_time_ratios"]["threadx/nano"]
+        self.assertEqual(direct["samples"], [2, 1.5, 1/3])
+        self.assertEqual(direct["median"], 1.5)
+        self.assertEqual(summary["ratios"]["threadx"]["median"] /
+                         summary["ratios"]["nano"]["median"], 1)
+        self.assertEqual(summary["aggregate_us"]["nano"]["median"], 200)

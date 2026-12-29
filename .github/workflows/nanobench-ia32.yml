@@ -4,12 +4,14 @@ on:
   push:
     branches: [main, feat/nanobench]
     paths:
+      - 'benchmarks/full-campaign.md'
       - 'benchmarks/x86_32/**'
       - '.github/workflows/nanobench-ia32.yml'
       - 'benchmarks/regression_policy.py'
       - 'benchmarks/policies/**'
   pull_request:
     paths:
+      - 'benchmarks/full-campaign.md'
       - 'benchmarks/x86_32/**'
       - '.github/workflows/nanobench-ia32.yml'
 permissions:

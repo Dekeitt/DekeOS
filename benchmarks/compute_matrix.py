@@ -31,6 +31,7 @@ def summarize(rounds, modes):
     ref = modes[0]
     all_samples = {mode: [] for mode in modes}
     ratios = {mode: [] for mode in modes[1:]}
+    direct_ratios = {(a, b): [] for a, b in itertools.combinations(modes, 2)}
     frequencies = set()
     for entry in rounds:
         reports = entry["reports"]
@@ -44,6 +45,8 @@ def summarize(rounds, modes):
             medians[mode] = statistics.median(sample)
         for mode in modes[1:]:
             ratios[mode].append(medians[mode] / medians[ref])
+        for (a, b), values in direct_ratios.items():
+            values.append(medians[b] / medians[a])
     if len(frequencies) != 1:
         raise ValueError("counter frequency mismatch")
     return {
@@ -51,6 +54,7 @@ def summarize(rounds, modes):
         "reference": ref,
         "rounds": rounds,
         "aggregate_us": {m: distribution(v) for m,v in all_samples.items()},
+        "pairwise_time_ratios": {f"{b}/{a}": distribution(values) for (a, b), values in direct_ratios.items()},
         "ratios": {m: {"per_round": v, "median": statistics.median(v),
                         "relative_throughput": 1/statistics.median(v)} for m,v in ratios.items()},
     }
@@ -82,6 +86,10 @@ def main():
                              qemu=subprocess.check_output(["qemu-system-aarch64","--version"],text=True).splitlines()[0]),
                    limitations="TCG; machine/RAM profiles may differ (see each raw report); differing exception levels, IRQ policy and translation granularity; not hardware cycles; samples per boot correlated")
     args.output.write_text(json.dumps(summary, indent=2, allow_nan=False)+"\n")
+    for mode, stats in summary["aggregate_us"].items():
+        print(f"{mode} aggregate microseconds: median={stats['median']:.3f} p95={stats['p95']:.3f} p99={stats['p99']:.3f} max={stats['max']:.3f} n={len(stats['samples'])}")
+    for pair, stats in summary["pairwise_time_ratios"].items():
+        print(f"{pair} direct paired time ratio: median={stats['median']:.6f} p95={stats['p95']:.6f}")
     for mode, ratio in summary["ratios"].items():
         print(f"{mode}/{summary['reference']} median paired time ratio: {ratio['median']:.6f}")
 

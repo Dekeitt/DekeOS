@@ -4,10 +4,12 @@ on:
   push:
     branches: [main, feat/nanobench]
     paths:
+      - 'benchmarks/full-campaign.md'
       - 'benchmarks/x86/**'
       - '.github/workflows/nanobench-baremetal-os.yml'
   pull_request:
     paths:
+      - 'benchmarks/full-campaign.md'
       - 'benchmarks/x86/**'
       - '.github/workflows/nanobench-baremetal-os.yml'
 permissions:

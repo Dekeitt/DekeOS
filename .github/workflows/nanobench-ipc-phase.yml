@@ -4,6 +4,11 @@ on:
   push:
     branches: [main, feat/nanobench]
     paths:
+      - 'benchmarks/full-campaign.md'
+      - 'src/**'
+      - 'apps/**'
+      - 'build.zig'
+      - 'benchmarks/compute_matrix.py'
       - 'benchmarks/ipc_phase.py'
       - 'benchmarks/ipc_diagnostic.py'
       - 'benchmarks/test_ipc_phase.py'
@@ -13,6 +18,11 @@ on:
       - '.github/workflows/nanobench-ipc-phase.yml'
   pull_request:
     paths:
+      - 'benchmarks/full-campaign.md'
+      - 'src/**'
+      - 'apps/**'
+      - 'build.zig'
+      - 'benchmarks/compute_matrix.py'
       - 'benchmarks/ipc_phase.py'
       - 'benchmarks/ipc_diagnostic.py'
       - 'benchmarks/test_ipc_phase.py'

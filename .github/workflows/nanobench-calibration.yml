@@ -4,10 +4,19 @@ on:
   push:
     branches: [main, feat/nanobench]
     paths:
+      - 'benchmarks/full-campaign.md'
       - 'benchmarks/calibration/**'
       - 'benchmarks/calibration_replay.py'
       - 'benchmarks/syscall_campaign.py'
       - 'benchmarks/test_syscall_campaign.py'
+      - 'benchmarks/test_calibration_replay.py'
+      - '.github/workflows/nanobench-calibration.yml'
+  pull_request:
+    paths:
+      - 'benchmarks/full-campaign.md'
+      - 'benchmarks/calibration/**'
+      - 'benchmarks/calibration_replay.py'
+      - 'benchmarks/syscall_campaign.py'
       - 'benchmarks/test_calibration_replay.py'
       - '.github/workflows/nanobench-calibration.yml'
 permissions:
