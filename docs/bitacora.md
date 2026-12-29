@@ -635,3 +635,13 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
   Corregida, las 150 cifras exactas de GPU coinciden muestra a muestra con `main`;
   la puerta no se ha tocado. No se vio en local porque el informe no usaba
   referencia, y la subida era visible en las cifras.
+
+## Medición 31 — Disco por bloques
+
+- Prototipo en copia aparte, sin integrar: 4 KiB contiguos 389→111 µs y 64 KiB
+  6.131→1.127 µs; fragmentados, sin mejora. Mismas instrucciones: ahorra esperas.
+- El escritorio no lee nunca dos sectores de datos seguidos y el límite de archivo
+  es 4 KiB. **No se implementa** hasta ampliar ese límite.
+- Corrección: al proponerlo se dio por hecho que faltaba una caché de FAT; existe
+  desde H17. Las primeras cuentas de instrucciones no valían, incluían el sondeo.
+  TCG, no hardware. [Informe](31-disk-measurement.md).
