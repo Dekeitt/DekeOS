@@ -715,3 +715,20 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
   456 bytes libres de 16 KiB; tiene 32 en ese modo.
 - Dos errores introducidos a propósito pasaron desapercibidos en la primera pasada.
   Ambos tienen prueba. [Informe](35-under-1mib.md).
+
+## Hito 34 — Editor más grande
+
+- El editor enseña 14 × 24 caracteres en vez de 2 × 20, y el escritorio baja de 256 a
+  244 KiB. 152/152 en Small, 151/151 en Debug.
+- El programa del editor se pasaba de su página en 1.076 bytes. Sobraban los textos en
+  blanco copiados desde constantes y una búsqueda vectorial de 440 bytes para 24 letras.
+- El explorador mostraba restos de la línea anterior: `set` había dejado de borrar la
+  fila. Lo detectó la comparación de píxeles.
+- La primera versión subía el arranque un 9 % y la sesión un 11 %. Comparar por palabras
+  y descartar filas por altura los dejaron en 7 y 5.
+- NanoBench rechazó la primera distribución: pintaba un 0,26 % más. Se ajustaron las
+  medidas de las ventanas. También se cambió la variante de control del benchmark de
+  GPU, cuyo coste dependía del tamaño de la ventana.
+- Primera ejecución en silicio ARM64, en un ejecutor de GitHub: solo rutinas sueltas,
+  porque no tiene KVM. Borrar una página es 32 veces más rápido que con `compiler_rt`.
+  [Informe](36-bigger-editor.md).

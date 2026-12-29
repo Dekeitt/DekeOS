@@ -50,7 +50,8 @@ La placa física queda por acordar.
 | 30 Orden de texto | Texto en el lote de dibujo, serie silenciosa por defecto y sonda de disco estable | Verificado en [PR #32](https://github.com/Dekeitt/nano-os/pull/32) ([informe](30-text-order.md)) |
 | 31 Archivos de 64 KiB | Leer por tramos, crear y reemplazar con todo o nada ante un corte, y usarlo desde el editor | Verificado en [PR #34](https://github.com/Dekeitt/nano-os/pull/34) ([informe](33-large-files.md)) |
 | 32 Kernel más ligero | Pintar por franjas, no borrar RAM al arrancar, serie silenciosa y menos trabajo repetido | Verificado en [PR #35](https://github.com/Dekeitt/nano-os/pull/35) ([informe](34-light-kernel.md)) |
-| 33 Menos de 1 MiB | Imagen baja con descripción de hardware compacta y programas sin duplicar en RAM | Verificado en local, Small y Debug ([informe](35-under-1mib.md)); CI pendiente |
+| 33 Menos de 1 MiB | Imagen baja con descripción de hardware compacta y programas sin duplicar en RAM | Verificado en [PR #36](https://github.com/Dekeitt/nano-os/pull/36) ([informe](35-under-1mib.md)) |
+| 34 Editor más grande | Ventanas por partes, una página de colas, pila de 12 KiB y rutinas medidas en ARM64 real | Verificado en local, Small y Debug ([informe](36-bigger-editor.md)); CI pendiente |
 
 ## Portabilidad
 

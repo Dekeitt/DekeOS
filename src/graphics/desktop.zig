@@ -29,6 +29,13 @@ extern fn nano_user_return() void;
 // la pantalla entera en RAM.
 const pages = if (options.apps) suite.pending.pages else abi.width * abi.height * 4 / 4096;
 const rows = if (options.apps) suite.pending.strip_rows else abi.height;
+// Las colas de los tres dispositivos, seguidas en una sola página.
+const keyboard_offset = gpu_driver.dma_bytes;
+const mouse_offset = keyboard_offset + input.dma_bytes;
+comptime {
+    if (keyboard_offset % 16 != 0 or mouse_offset % 16 != 0 or mouse_offset + input.dma_bytes > 4096)
+        @compileError("las colas no caben en su página");
+}
 const Action = enum { running, present, wait, exit, fault };
 var p: proc.Process = undefined;
 var saved: Frame align(16) = undefined;
@@ -289,75 +296,58 @@ fn blockTimeoutProbe(owner: *@import("../fs/desktop_disk.zig").Owner, initial: u
     uart.write("NANO_BLOCK_TIMEOUT_OK\n");
 }
 
+/// Devuelve la memoria que ven los tres dispositivos, que comparten la página de
+/// colas: nada vuelve al asignador hasta que los tres confirman su reset. Si uno no
+/// responde se conserva todo. Repetir un reset, o darlo sin configurar, es inocuo.
+fn release(gpu: *gpu_driver.Gpu, keyboard: *input.Input, mouse: *input.Input, fb: u64) !void {
+    try mouse.reset();
+    try keyboard.reset();
+    try gpu.reset();
+    scrub(gpu.dma, 1);
+    scrub(fb, pages);
+    physical.allocator.free(gpu.dma) catch unreachable;
+    physical.allocator.freeRun(fb, pages) catch unreachable;
+}
+
 fn runDesktop(backing: ?*suite.FatStore) !void {
     const initial = physical.allocator.free_pages;
     const base = try gpu_driver.find();
     const devices = try input.find();
     const fb = physical.allocator.allocateRun(pages) orelse return error.DesktopRam;
-    var gpu_safe = true;
-    var gpu_owned = true;
-    defer if (gpu_safe and gpu_owned) physical.allocator.freeRun(fb, pages) catch unreachable;
-    const queue = physical.allocator.allocate() orelse return error.DesktopRam;
-    defer if (gpu_safe and gpu_owned) physical.allocator.free(queue) catch unreachable;
-    const kq = physical.allocator.allocate() orelse return error.DesktopRam;
-    var ksafe = true;
-    var kowned = true;
-    defer if (ksafe and kowned) physical.allocator.free(kq) catch unreachable;
-    const mq = physical.allocator.allocate() orelse return error.DesktopRam;
-    var msafe = true;
-    var mowned = true;
-    defer if (msafe and mowned) physical.allocator.free(mq) catch unreachable;
+    const queues = physical.allocator.allocate() orelse {
+        physical.allocator.freeRun(fb, pages) catch unreachable;
+        return error.DesktopRam;
+    };
+    var gpu = gpu_driver.Gpu{ .base = base, .dma = queues };
+    var keyboard = input.Input{ .base = devices.keyboard, .dma = queues + keyboard_offset };
+    var mouse = input.Input{ .base = devices.mouse, .dma = queues + mouse_offset };
+    var owned = true;
+    errdefer if (owned) release(&gpu, &keyboard, &mouse, fb) catch {};
     const device_free = physical.allocator.free_pages;
-    if (device_free + pages + 3 != initial) return error.DesktopAccounting;
+    if (device_free + pages + 1 != initial) return error.DesktopAccounting;
     for (0..pages) |i| try checkFrame(fb + i * 4096);
-    for ([_]u64{ queue, kq, mq, base, devices.keyboard, devices.mouse }) |pa| try proc.denied(pa);
-    for ([_]u64{ queue, kq, mq }) |pa| try checkFrame(pa);
+    for ([_]u64{ base, devices.keyboard, devices.mouse }) |pa| try proc.denied(pa);
+    try checkFrame(queues);
     scrub(fb, pages);
     if (!options.apps) {
         const pixels: [*]u32 = @ptrFromInt(fb);
         surface = try raster.Surface.init(pixels[0..abi.width * abi.height], abi.width, abi.height, abi.width);
     }
-    var gpu = gpu_driver.Gpu{ .base = base, .dma = queue };
-    var keyboard = input.Input{ .base = devices.keyboard, .dma = kq };
-    var mouse = input.Input{ .base = devices.mouse, .dma = mq };
-    // Incluso por error, solo reciclar DMA después de confirmar reset.
-    gpu_safe = false;
-    defer if (gpu_owned and !gpu_safe) {
-        if (gpu.reset()) |_| {
-            scrub(fb, pages);
-            scrub(queue, 1);
-            gpu_safe = true;
-        } else |_| {}
-    };
     try gpu.configure();
     try gpu.create(abi.width, abi.height, fb, rows);
-    ksafe = false;
-    defer if (kowned and !ksafe) {
-        if (keyboard.reset()) |_| {
-            scrub(kq, 1);
-            ksafe = true;
-        } else |_| {}
-    };
     try keyboard.configure();
-    msafe = false;
-    defer if (mowned and !msafe) {
-        if (mouse.reset()) |_| {
-            scrub(mq, 1);
-            msafe = true;
-        } else |_| {}
-    };
     try mouse.configure();
     var number: u64 = 0;
     if (options.apps) {
         if (options.apps_disk) try events.start(&keyboard, &mouse);
         defer if (options.apps_disk) events.stop();
         uart.write("APPS: dma_pages=");
-        uart.writeDecimal(pages + 3);
+        uart.writeDecimal(pages + 1);
         uart.write(" initial=");
         uart.writeDecimal(initial);
         uart.write("\n");
         var frame = suite.pending.Frame{ .memory = @ptrFromInt(fb) };
-        try suite.run(&frame, &gpu, &keyboard, &mouse, &.{ fb, fb + (pages - 1) * 4096, queue, kq, mq, base, devices.keyboard, devices.mouse }, backing);
+        try suite.run(&frame, &gpu, &keyboard, &mouse, &.{ fb, fb + (pages - 1) * 4096, queues, base, devices.keyboard, devices.mouse }, backing);
         if (options.apps_disk) events.report();
     } else {
     const image: [*]const u8 = @ptrCast(&nano_desktop_image);
@@ -368,13 +358,13 @@ fn runDesktop(backing: ?*suite.FatStore) !void {
     var attached = true;
     defer if (attached) virtual.deactivateProcess(&p.branch) catch unreachable;
     try proc.checkMaps(&p);
-    for ([_]u64{ fb, queue, kq, mq, base, devices.keyboard, devices.mouse }) |pa| try proc.denied(pa);
+    for ([_]u64{ fb, queues, base, devices.keyboard, devices.mouse }) |pa| try proc.denied(pa);
     const count = p.branch.count;
     const frames = p.branch.frame_count;
     if (physical.allocator.free_pages + frames != device_free) return error.DesktopProcAccounting;
     uart.write("DESK: isolated EL0 pages=");
     uart.writeDecimal(frames);
-    uart.write(" dma_pages=78 initial=");
+    uart.write(" dma_pages=76 initial=");
     uart.writeDecimal(initial);
     uart.write(" free=");
     uart.writeDecimal(physical.allocator.free_pages);
@@ -410,23 +400,9 @@ fn runDesktop(backing: ?*suite.FatStore) !void {
     try proc.checkRetired(p.branch.mappings[0..count], p.branch.frames[0..frames], device_free);
     if (action != .exit or code != 0 or rejected != 6 or number == 0) return error.DesktopProcessFailed;
     }
-    try mouse.reset();
-    try keyboard.reset();
     try gpu.close();
-    scrub(mq, 1);
-    scrub(kq, 1);
-    scrub(queue, 1);
-    scrub(fb, pages);
-    msafe = true;
-    ksafe = true;
-    gpu_safe = true;
-    try physical.allocator.free(mq);
-    mowned = false;
-    try physical.allocator.free(kq);
-    kowned = false;
-    physical.allocator.free(queue) catch unreachable;
-    physical.allocator.freeRun(fb, pages) catch unreachable;
-    gpu_owned = false;
+    try release(&gpu, &keyboard, &mouse, fb);
+    owned = false;
     if (physical.allocator.free_pages != initial) return error.DesktopLeak;
     uart.write(if (options.apps) "APPS: restored=" else "DESK: restored=");
     uart.writeDecimal(initial);

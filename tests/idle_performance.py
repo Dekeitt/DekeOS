@@ -169,7 +169,7 @@ def session(kernel,memory,backend):
             restored=until(rb"PERSIST: restored=(\d+) reads=(\d+) writes=6 flushes=2")[0]
             assert initial[1]==restored[1]
             private=until(rb"APPS: contexts=4 private_pages=(\d+) mailbox=\d+ free=(\d+)")[0]
-            assert int(private[1])==16 and int(initial[1])-int(private[2])==28
+            assert int(private[1])==16 and int(initial[1])-int(private[2])==26
             desired=saved_note(original,NEW_NOTE)
             assert image.read_bytes()==desired
             deadline=None

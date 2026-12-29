@@ -64,12 +64,15 @@ FONT = {
     ':': (0,12,12,0,12,12,0),
     ' ': (0,0,0,0,0,0,0),
 }
-PANELS = [(8,32,180,100), (196,32,116,100), (8,140,304,92)]
+PANELS = [(8,32,159,198), (177,32,135,94), (177,136,135,94)]
+# Primera fila, separación, raya y fila de estado, desde lo alto de cada ventana.
+ROWS = [(27,11,181,188), (32,18,65,72), (32,18,65,72)]
 TITLES = ["EDITOR", "CALC", "FILES"]
 ACCENTS = [0x41c7b1, 0x91a7ff, 0xe8b96c]
 
 
 def expected(editor, calc, files, focus, cursor, lost=False, editor_lost=False, caret=None):
+    # Cada ventana: sus filas de texto y, la última, la de estado.
     data = bytearray(WIDTH*HEIGHT*3)
     def fill(x,y,w,h,color):
         pixel = color.to_bytes(3,"big")
@@ -98,11 +101,13 @@ def expected(editor, calc, files, focus, cursor, lost=False, editor_lost=False, 
         fill(x+1,y+1,w-2,h-2,0x152334)
         fill(x+1,y+1,w-2,22,ACCENTS[i] if focused else 0x33465a)
         text(x+8,y+5,TITLES[i],2,0x102032 if focused else 0xf3f6fa,w-16)
-        fill(x+8,y+65,w-16,1,0x33465a)
-        for row,line in enumerate(lines):
-            text(x+8,y+32+(0,18,40)[row],line,1,0x9caec2 if row==2 else 0xf3f6fa,w-16)
+        top,step,rule,status=ROWS[i]
+        fill(x+8,y+rule,w-16,1,0x33465a)
+        for row,line in enumerate(lines[:-1]):
+            text(x+8,y+top+row*step,line,1,0xf3f6fa,w-16)
+        text(x+8,y+status,lines[-1],1,0x9caec2,w-16)
         if i==0 and caret:
-            fill(x+8+caret[1]*6,y+40+caret[0]*18,5,2,0xffd166)
+            fill(x+8+caret[1]*6,y+top+8+caret[0]*step,5,2,0xffd166)
     x,y=cursor
     fill(x,y,2,10,0xf3f6fa)
     fill(x+2,y+2,2,6,0xf3f6fa)
@@ -249,21 +254,21 @@ def smoke(image,memory):
                             print("APPS_PNG_BASE64: "+base64.b64encode(png(data)).decode("ascii"))
                     send(key("esc",True))
                     until(rb"NANO_APPS_TIMER_OK")
-            start=until(rb"APPS: dma_pages=11 initial=(\d+)")
+            start=until(rb"APPS: dma_pages=9 initial=(\d+)")
             private=until(rb"APPS: contexts=4 private_pages=(\d+) mailbox=(\d+) free=(\d+)")
             summary=until(rb"APPS: private_restored=(\d+) messages=(\d+) blocked=(\d+) switches=(\d+) preemptions=(\d+) denied=(\d+) bad_ptr=(\d+) faults=(\d+) files=(\d+)")
             restored=until(rb"APPS: restored=(\d+)\r?\n")
             assert int(start[1])==int(restored[1])
-            assert int(start[1])==int(private[1])+11+int(private[3])
+            assert int(start[1])==int(private[1])+9+int(private[3])
             assert int(summary[1])==int(private[3])+int(private[1])
-            assert (int(summary[2]),int(summary[6]),int(summary[7]),int(summary[8]),int(summary[9]))==(26,14,6,1,2),summary.groups()
+            assert (int(summary[2]),int(summary[6]),int(summary[7]),int(summary[8]),int(summary[9]))==(28,14,6,1,2),summary.groups()
             assert int(summary[3])>=4 and int(summary[5])>=1
             fault=until(rb"APPS: reap id=3 frames=(\d+) closed=0 dropped=0 esr=0x([0-9a-f]+) far=0x0*a000000")
             esr=int(fault[2],16)
             assert esr>>26&0x3f==0x24 and esr&0x3f==15 and esr&0x40==0
             for ident in (1,2,4):
                 assert re.search(rb"APPS: reap id="+str(ident).encode()+rb" frames=\d+ closed=0 dropped=0 exit=0",output)
-            print(f"APPS OK: {memory} MiB, 20 capturas exactas, 26 mensajes, 1 fallo aislado, {int(private[1])+11} páginas recuperadas")
+            print(f"APPS OK: {memory} MiB, 20 capturas exactas, 28 mensajes, 1 fallo aislado, {int(private[1])+9} páginas recuperadas")
         finally:
             proc.terminate()
             try:

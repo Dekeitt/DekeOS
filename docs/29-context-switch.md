@@ -69,7 +69,8 @@ NANOBENCH_HARDWARE_ID=mi-placa python3 benchmarks/kvm_profile.py \
     /tmp/sym/bin/nano-persistent.elf --output perfil.json
 ```
 
-**No se ha ejecutado todavía**: no hay hardware ARM64 disponible. Están probados
+**No se ha ejecutado todavía**: los ejecutores ARM64 de GitHub no tienen `/dev/kvm`
+([hito 34](36-bigger-editor.md)) y no hay otro hardware disponible. Están probados
 el análisis de resultados y la negativa a recurrir a TCG, no la captura real.
 
 ## Comprobaciones

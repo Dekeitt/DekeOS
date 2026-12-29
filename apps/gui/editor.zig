@@ -50,12 +50,12 @@ const App = struct {
         }
         return client.nano_call(4, fd, 0, 0) == 0 and rest.len == 0;
     }
-    pub fn init(s: *App, v: *protocol.View) void {
+    pub fn init(s: *App, v: *protocol.Page) void {
         s.loaded = s.load();
         if (!s.loaded) s.state.status = .unreadable;
         s.state.view(v);
     }
-    pub fn key(s: *App, code: u16, v: *protocol.View) void {
+    pub fn key(s: *App, code: u16, v: *protocol.Page) void {
         if (options.persistent and code == 67) {
             // F9: prueba explícita de reap con un descriptor abierto.
             const fd = client.nano_call(3, @intFromPtr(path.ptr), path.len, 1);
@@ -72,5 +72,5 @@ const App = struct {
 };
 export fn _start() callconv(.c) noreturn {
     var app = App{};
-    client.run(2, &app);
+    client.run(2, protocol.Page, &app);
 }

@@ -42,8 +42,16 @@ def check(raw: bytes, base: int = KERNEL_START) -> None:
     require(entry == base, "punto de entrada inesperado")
     require(any(flags & 1 and start <= entry < start + filesz
                 for flags, start, _, filesz in loads), "entrada fuera de código cargado")
-    require(any(flags & 2 and memsz - filesz >= 16 * 1024
+    require(any(flags & 2 and memsz - filesz >= 12 * 1024
                 for flags, _, memsz, filesz in loads), "pila/BSS no reservadas en memoria")
+    # La cadena de llamadas más larga del escritorio persistente suma 8,5 KiB.
+    shoff, = struct.unpack_from("<Q", raw, 40)
+    shentsize, shnum, shstrndx = struct.unpack_from("<HHH", raw, 58)
+    sections = [struct.unpack_from("<IIQQQQ", raw, shoff + i * shentsize) for i in range(shnum)]
+    names = sections[shstrndx][4]
+    stacks = [size for name, kind, _, _, _, size in sections
+              if kind == 8 and raw[names + name:].startswith(b".stack\0")]
+    require(len(stacks) == 1 and stacks[0] >= 12 * 1024, "pila de arranque menor de 12 KiB")
     ordered = sorted((start, start + size) for _, start, size, _ in loads)
     require(all(start % 4096 == 0 for start, _ in ordered), "PT_LOAD no alineado a página")
     require(all((end + 4095) // 4096 * 4096 <= next_start

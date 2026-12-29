@@ -10,11 +10,28 @@ const W = 320;
 const H = 240;
 const Rect = damage.Rect;
 const screen = Rect{.x=0,.y=0,.w=W,.h=H};
-const panels = [_]Rect{
-    .{.x=8,.y=32,.w=180,.h=100},
-    .{.x=196,.y=32,.w=116,.h=100},
-    .{.x=8,.y=140,.w=304,.h=92},
+/// Ventana de texto: `lines` filas de `cols` columnas y, bajo la línea, el estado.
+const Panel = struct {
+    r:Rect, cols:u8, lines:u8, top:u8, step:u8, rule:u8,
+    fn rowY(p:*const Panel,row:usize) i32 {
+        return p.r.y+(if(row==p.lines) @as(i32,p.rule)+7 else @as(i32,p.top)+@as(i32,@intCast(row))*p.step);
+    }
+    /// Subrayado bajo la columna donde se escribirá.
+    fn caret(p:*const Panel,at:u16) ?Rect {
+        if(at==0) return null;
+        return .{.x=p.r.x+8+@as(i32,(at-1)%p.cols)*6,.y=p.rowY((at-1)/p.cols)+8,.w=5,.h=2};
+    }
 };
+fn panel(comptime G:type,r:Rect,top:u8,step:u8,rule:u8) Panel {
+    if(G.columns*6-1>r.w-16 or top+(G.lines-1)*step+10>rule or rule+15>r.h) @compileError("el texto no cabe en su ventana");
+    return .{.r=r,.cols=G.columns,.lines=G.lines,.top=top,.step=step,.rule=rule};
+}
+const panels = [_]Panel{
+    panel(protocol.Page,.{.x=8,.y=32,.w=159,.h=198},27,11,181),
+    panel(protocol.View,.{.x=177,.y=32,.w=135,.h=94},32,18,65),
+    panel(protocol.View,.{.x=177,.y=136,.w=135,.h=94},32,18,65),
+};
+const max_cells = protocol.Page.parts*protocol.part_cells;
 const titles = [_][]const u8{"EDITOR","CALC","FILES"};
 const accents = [_]u32{0x41c7b1,0x91a7ff,0xe8b96c};
 const Command = extern struct {x:u16,y:u16,w:u16,h:u16,color:u32,len:u8=0,scale:u8=0,skip_x:u8=0,skip_y:u8=0};
@@ -25,15 +42,9 @@ fn exit(status:u64) noreturn {
     _ = nano_call(2,status,0,0);
     unreachable;
 }
-/// Subrayado bajo la columna donde se escribirá.
-fn caretRect(id:usize,caret:u32) ?Rect {
-    if(caret==0) return null;
-    const row:i32=@intCast((caret-1)/protocol.max_cols);
-    const column:i32=@intCast((caret-1)%protocol.max_cols);
-    return .{.x=panels[id].x+8+column*6,.y=panels[id].y+40+row*18,.w=5,.h=2};
-}
 const State = struct {
-    views: [3]protocol.View = [_]protocol.View{.{}} ** 3,
+    text: [3][max_cells]u8 align(4) = [_][max_cells]u8{[_]u8{' '} ** max_cells} ** 3,
+    carets: [3]u16 = .{0,0,0},
     alive: [3]bool = .{true,true,true},
     focus: usize = 0,
     x:i32=4,y:i32=26,dx:i64=0,dy:i64=0,
@@ -46,7 +57,7 @@ const State = struct {
         return .{.x=s.x,.y=s.y,.w=8,.h=10};
     }
     fn markTitle(s:*State,id:usize) void {
-        const r=panels[id];
+        const r=panels[id].r;
         s.mark(if(optimized) .{.x=r.x+1,.y=r.y+1,.w=r.w-2,.h=22} else r);
     }
     fn focusTo(s:*State,id:usize) void {
@@ -57,46 +68,57 @@ const State = struct {
     }
     fn lost(s:*State,id:usize) void {
         s.alive[id]=false;
-        s.views[id]=.{};
-        s.views[id].set(0,"CLIENT LOST");
-        s.mark(panels[id]);
+        @memset(&s.text[id],' ');
+        s.text[id][0..11].*="CLIENT LOST".*;
+        s.carets[id]=0;
+        s.mark(panels[id].r);
     }
+    /// Ventana entera de un cliente: partes en orden hasta la que no anuncia más.
     fn receive(s:*State,id:usize) void {
-        var v=protocol.View{};
-        const got=nano_call(13,id+2,@intFromPtr(&v),@sizeOf(protocol.View));
-        if(got==-32) {
-            s.lost(id);
-            return;
-        }
-        if(got!=@sizeOf(protocol.View) or !v.valid()) {
-            s.lost(id);
-            return;
-        }
-        if(!std.mem.eql(u8,std.mem.asBytes(&v),std.mem.asBytes(&s.views[id]))) {
-            if(optimized) {
-                const panel=panels[id];
-                for(s.views[id].text,v.text,0..) |old,new,row| {
-                    const y=panel.y+32+@as(i32,@intCast(row))*(if(row==2) @as(i32,20) else 18);
-                    if(damage.textDiff(&old,&new,panel.x+8,y,panel.w-16)) |r| s.mark(r);
+        const p=&panels[id];
+        const cols:usize=p.cols;
+        const old:[max_cells]u8 align(4)=s.text[id];
+        var least:usize=0;
+        while(true) {
+            var m:protocol.Message=undefined;
+            const got=nano_call(13,id+2,@intFromPtr(&m),@sizeOf(protocol.Message));
+            if(got!=@sizeOf(protocol.Message) or !m.valid(cols,p.lines+1,least)) return s.lost(id);
+            @memcpy(s.text[id][@as(usize,m.part)*protocol.part_cells..][0..protocol.part_cells],&m.text);
+            if(m.more==0) {
+                for(0..p.lines+1) |row| {
+                    const at=row*cols;
+                    const before=old[at..][0..cols];
+                    const now=s.text[id][at..][0..cols];
+                    if(protocol.same(@alignCast(before),@alignCast(now))) continue;
+                    var r=damage.textDiff(before,now,p.r.x+8,p.rowY(row),p.r.w-16) orelse continue;
+                    // Variante de control de la medición: la línea entera.
+                    if(!optimized) { r.x=p.r.x+8;r.w=p.r.w-16; }
+                    s.mark(r);
                 }
-                if(v.caret!=s.views[id].caret) {
-                    for([_]u32{s.views[id].caret,v.caret}) |caret| if(caretRect(id,caret)) |r| s.mark(r);
+                if(m.caret!=s.carets[id]) {
+                    for([_]u16{s.carets[id],m.caret}) |at| if(p.caret(at)) |r| s.mark(r);
                 }
-            } else s.mark(panels[id]);
-            s.views[id]=v;
+                s.carets[id]=m.caret;
+                return;
+            }
+            least=@as(usize,m.part)+1;
+            if(!s.tell(id,0)) return;
         }
+    }
+    /// Tecla para un cliente, o 0 para pedirle la parte siguiente.
+    fn tell(s:*State,id:usize,key:u16) bool {
+        var message=key;
+        const sent=nano_call(8,id+2,@intFromPtr(&message),@sizeOf(u16));
+        if(sent==-32) {
+            s.lost(id);
+            return false;
+        }
+        if(sent!=@sizeOf(u16)) exit(2);
+        return true;
     }
     fn sendKey(s:*State,key:u16) void {
         const id=s.focus;
-        if(!s.alive[id]) return;
-        var key_message=key;
-        const sent=nano_call(8,id+2,@intFromPtr(&key_message),@sizeOf(u16));
-        if(sent==-32) {
-            s.lost(id);
-            return;
-        }
-        if(sent!=@sizeOf(u16)) exit(2);
-        s.receive(id);
+        if(key!=0 and s.alive[id] and s.tell(id,key)) s.receive(id);
     }
     fn event(s:*State,kind:u16,code:u16,value:i32) void {
         if(kind==2) {
@@ -112,8 +134,8 @@ const State = struct {
             s.mark(s.cursor());
         } else if(kind==1 and value==1) {
             if(code==272) {
-                for(panels,0..) |r,id| {
-                    if(r.intersect(.{.x=s.x,.y=s.y,.w=1,.h=1})!=null) s.focusTo(id);
+                for(panels,0..) |p,id| {
+                    if(p.r.intersect(.{.x=s.x,.y=s.y,.w=1,.h=1})!=null) s.focusTo(id);
                 }
             } else if(code==1) {
                 exit(0);
@@ -150,6 +172,8 @@ const Painter = struct {
     }
     /// Una orden por texto: el kernel pone los glifos (5×7, avance 6).
     fn text(p:*Painter,x:i32,y:i32,chars:[]const u8,scale:i32,color:u32,width:i32) void {
+        // Casi todas las filas quedan fuera por altura: ni mirar sus letras.
+        if(y>=p.dirty.y+p.dirty.h or y+7*scale<=p.dirty.y) return;
         const step=6*scale;
         // Caracteres enteros que caben, sin los espacios finales.
         const line=std.mem.trimRight(u8,chars[0..@min(chars.len,@as(usize,@intCast(@divFloor(width+scale,step))))]," ");
@@ -175,7 +199,8 @@ fn paint(s:*const State,dirty:Rect) void {
     p.box(0,0,W,24,0x203248);
     p.text(8,5,"NANOOS",2,0xf3f6fa,120);
     p.text(236,8,"TAB / ESC",1,0x9caec2,80);
-    for(panels,0..) |r,id| {
+    for(&panels,0..) |*w,id| {
+        const r=w.r;
         // Cuatro bordes y el cuerpo bajo el título: nada se pinta dos veces.
         p.box(r.x,r.y,r.w,1,0x445568);
         p.box(r.x,r.y+r.h-1,r.w,1,0x445568);
@@ -184,11 +209,11 @@ fn paint(s:*const State,dirty:Rect) void {
         p.box(r.x+1,r.y+23,r.w-2,r.h-24,0x152334);
         p.box(r.x+1,r.y+1,r.w-2,22,if(s.focus==id and s.alive[id]) accents[id] else 0x33465a);
         p.text(r.x+8,r.y+5,titles[id],2,if(s.focus==id and s.alive[id]) 0x102032 else 0xf3f6fa,r.w-16);
-        p.box(r.x+8,r.y+65,r.w-16,1,0x33465a);
-        for(s.views[id].text,0..) |row,index| {
-            p.text(r.x+8,r.y+32+@as(i32,@intCast(index)) * (if(index==2) @as(i32,20) else 18),&row,1,if(index==2) 0x9caec2 else 0xf3f6fa,r.w-16);
-        }
-        if(caretRect(id,s.views[id].caret)) |c| p.box(c.x,c.y,c.w,c.h,0xffd166);
+        p.box(r.x+8,r.y+w.rule,r.w-16,1,0x33465a);
+        const cols:usize=w.cols;
+        for(0..w.lines+1) |row|
+            p.text(r.x+8,w.rowY(row),s.text[id][row*cols..][0..cols],1,if(row==w.lines) 0x9caec2 else 0xf3f6fa,r.w-16);
+        if(w.caret(s.carets[id])) |c| p.box(c.x,c.y,c.w,c.h,0xffd166);
     }
     p.box(s.x,s.y,2,10,0xf3f6fa);
     p.box(s.x+2,s.y+2,2,6,0xf3f6fa);
