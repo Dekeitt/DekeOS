@@ -215,14 +215,12 @@ class Editor(Case):
         self.same_after_reset(m)
 
     def test_burst(self):
-        """Ráfagas de 8 teclas (los 32 sucesos que caben en la cola) sin esperar respuesta."""
+        """400 teclas con la cola siempre tan llena como admite: 32 sucesos, unas 8 teclas."""
         self.image.write_bytes(disk.new(b""))
         m = self.boot()
         r = random.Random(4)
         text = "".join(r.choice("abcdefghij klmno\n") for _ in range(400))
-        for i in range(0, len(text), 8):
-            m.type(text[i:i + 8])
-            m.settled(0.02)
+        m.type(text)
         m.type("z")
         self.assertEqual(disk.read(self.saved(m), 0).decode(), text + "z")
 

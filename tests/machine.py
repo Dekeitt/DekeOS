@@ -41,6 +41,9 @@ class Machine:
             arguments + ["-qmp", f"unix:{path},server=on,wait=off"], stdin=subprocess.DEVNULL,
                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.serial = b""
+        self.own = arguments is None
+        self.rings = None
+        self.in_flight = 0
         self.socket = socket.socket(socket.AF_UNIX)
         for _ in range(500):
             try:
@@ -106,10 +109,32 @@ class Machine:
                 last, stable = now, time.monotonic()
         return last
 
+    def half(self, address):
+        reply = self.qmp("human-monitor-command", **{"command-line": f"xp /1hx {address}"})
+        return int(reply.split(":")[1], 16)
+
+    def send(self, *events):
+        """Envía sucesos sin pasar de los que caben en la cola: QEMU tira los que sobran."""
+        if self.own and self.in_flight + len(events) + 1 > 32:
+            self.drain()
+        self.in_flight += len(events) + 1  # QEMU añade el de fin de grupo
+        self.qmp("input-send-event", events=list(events))
+
+    def drain(self, timeout=10):
+        """Espera a que el sistema haya leído todo, mirando sus colas en la memoria."""
+        if self.rings is None:
+            self.rings = [self.qmp("x-query-virtio-queue-status", path=d["path"], queue=0)
+                          for d in self.qmp("x-query-virtio") if d["name"] == "virtio-input"]
+        deadline = time.monotonic() + timeout
+        for r in self.rings:
+            while (self.half(r["vring-avail"] + 2) - self.half(r["vring-used"] + 2)) & 0xFFFF != r["vring-num"]:
+                if time.monotonic() > deadline:
+                    raise AssertionError("el sistema no lee la entrada")
+        self.in_flight = 0
+
     def key(self, name, down=None):
         for state in ([True, False] if down is None else [down]):
-            self.qmp("input-send-event", events=[{"type": "key", "data": {
-                "down": state, "key": {"type": "qcode", "data": name}}}])
+            self.send({"type": "key", "data": {"down": state, "key": {"type": "qcode", "data": name}}})
 
     def type(self, text):
         for c in text:
@@ -123,12 +148,11 @@ class Machine:
 
     def move(self, x, y):
         scale = lambda v, size: -(-v * 32768 // size)
-        self.qmp("input-send-event", events=[
-            {"type": "abs", "data": {"axis": "x", "value": scale(x, WIDTH)}},
-            {"type": "abs", "data": {"axis": "y", "value": scale(y, HEIGHT)}}])
+        self.send({"type": "abs", "data": {"axis": "x", "value": scale(x, WIDTH)}},
+                  {"type": "abs", "data": {"axis": "y", "value": scale(y, HEIGHT)}})
 
     def button(self, down):
-        self.qmp("input-send-event", events=[{"type": "btn", "data": {"button": "left", "down": down}}])
+        self.send({"type": "btn", "data": {"button": "left", "down": down}})
 
     def click(self, x, y):
         self.move(x, y)
