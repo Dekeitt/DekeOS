@@ -15,11 +15,12 @@ pub extern fn nano_timer_control() u64;
 pub extern fn nano_exception_probe() u64;
 pub extern fn nano_test_brk() void;
 
-pub extern fn nano_mmu_enable(root: u64, mair: u64, tcr: u64) void;
+pub extern fn nano_mmu_enable(root: u64, mair: u64, tcr: u64, window: u64) void;
 pub extern fn nano_read_sctlr() u64;
 pub extern fn nano_read_tcr() u64;
 pub extern fn nano_read_mair() u64;
 pub extern fn nano_read_ttbr0() u64;
+pub extern fn nano_read_ttbr1() u64;
 pub extern fn nano_read_mmfr0() u64;
 pub extern fn nano_translate_read(va: u64) u64;
 pub extern fn nano_protected_write(va: u64, value: u64) void;

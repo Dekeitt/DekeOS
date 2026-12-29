@@ -40,7 +40,7 @@ SECTIONS {
         *(.got .got.*)
     } :data
 
-    .bss ALIGN(64) (NOLOAD) : {
+    .bss ALIGN(128) (NOLOAD) : {
         __bss_start = .;
         *(.bss .bss.* .sbss .sbss.*)
         *(COMMON)

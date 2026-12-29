@@ -1,5 +1,8 @@
 # Hito 12 — IPC, dos contextos EL0 y memoria compartida
 
+> Desde el [hito 35](37-user-window.md), las aplicaciones viven en `TTBR1`, a partir de
+> `0xfffffffffe000000`, con una tabla por proceso. Lo que sigue describe el diseño original.
+
 ## Objetivo y estado
 Implementación inicial en perfil separado `nano-ipc.elf`, verificada en [CI #54](https://github.com/Dekeitt/nano-os/actions/runs/52130668242), ReleaseSmall/Debug y 32/64 MiB. No se convierte la prueba en servicio permanente ni se cambia el arranque interactivo del hito 11. `zig build ipc-image` instala la imagen; `zig build test` construye y ejecuta la prueba en QEMU. No hay Zig ni QEMU locales; 32 pruebas Python anteriores aprobadas.
 

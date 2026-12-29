@@ -3,6 +3,8 @@ import re
 import subprocess
 import sys
 
+WINDOW = 0xfffffffffe000000  # ventana EL0, traducida por TTBR1
+
 
 def validate_boot_memory(output: bytes, memory_mib: int, probes: bool,
                          mmio_count: int = 3, expected_reclaim=None) -> dict:
@@ -150,7 +152,7 @@ def validate(output: bytes, memory_mib: int = 32, probes: bool = True) -> int:
     if not registers:
         raise ValueError("faltan registros MMU")
     sctlr, tcr, mair, ttbr0 = (int(value, 16) for value in registers.groups())
-    expected_tcr = 32 | (1 << 8) | (1 << 10) | (3 << 12) | (25 << 16) | (1 << 23) | (1 << 24) | (1 << 26) | (3 << 28) | (2 << 30)
+    expected_tcr = 32 | (1 << 8) | (1 << 10) | (3 << 12) | (39 << 16) | (1 << 22) | (1 << 24) | (1 << 26) | (3 << 28) | (2 << 30)
     if sctlr & 0x81005 != 0x81005 or tcr != expected_tcr or mair != 0xff00 or ttbr0 != root:
         raise ValueError("MMU, cachés, WXN o atributos incorrectos")
     if probes:
@@ -211,13 +213,13 @@ def validate(output: bytes, memory_mib: int = 32, probes: bool = True) -> int:
             raise ValueError("faltan mapa EL0 o destinos de fallos")
         code, code_pa, data, data_pa, stack, stack_pa = (int(v, 16) for v in user_map.groups()[:6])
         kernel_target, mmio, guard = (int(v, 16) for v in targets.groups())
-        if (code, data, stack, guard, mmio) != (0xc0000000, 0xc0002000, 0xc0004000, 0xc0001000, 0x08000004):
+        if (code, data, stack, guard, mmio) != (WINDOW, WINDOW + 0x2000, WINDOW + 0x4000, WINDOW + 0x1000, 0x08000004):
             raise ValueError("ventana EL0 incorrecta")
         if code_pa % 4096 or not ro_start <= code_pa or code_pa + 4096 > data_start or not data_start <= kernel_target < kernel_end or kernel_target % 8:
             raise ValueError("código EL0 no pertenece a página RO dedicada o destino kernel inválido")
         if data_pa == stack_pa or any(not frame(addr) or addr in (root, pa) for addr in (data_pa, stack_pa)):
             raise ValueError("páginas privadas EL0 inválidas")
-        if tuple(map(int, user_map.groups()[6:])) != (4, remaining - 4):
+        if tuple(map(int, user_map.groups()[6:])) != (3, remaining - 3):
             raise ValueError("contabilidad de rama EL0 incorrecta")
         user_faults = re.findall(rb"USER: fault step=([0-9]+) slot=8 ESR=(0x[0-9a-f]{16}) ELR=(0x[0-9a-f]{16}) FAR=(0x[0-9a-f]{16}) SPSR=(0x[0-9a-f]{16})\r?\n", output)
         if len(user_faults) != 7:
@@ -252,7 +254,7 @@ def validate(output: bytes, memory_mib: int = 32, probes: bool = True) -> int:
         if not syscall_begin or tuple(map(int, syscall_begin.groups())) != (1, 256) or not syscall_result:
             raise ValueError("falta ABI o resultado de syscalls")
         calls, ok, errors, byte_count, exit_code, syscall_irq, syscall_free = map(int, syscall_result.groups())
-        if (calls, ok, errors, byte_count, exit_code) != (29, 8, 20, 55, 42) or syscall_irq < 1 or syscall_free != remaining - 4:
+        if (calls, ok, errors, byte_count, exit_code) != (29, 8, 20, 55, 42) or syscall_irq < 1 or syscall_free != remaining - 3:
             raise ValueError("resultado de syscalls, IRQ, memoria o exit incorrecto")
         begin_line = syscall_begin.end()
         result_line = syscall_result.start()
@@ -294,9 +296,9 @@ def validate_process(output: bytes, remaining: int) -> int:
     first_entry = int(runs[0][2], 16)
     first_pages = int(runs[0][3])
     first_frames = int(runs[0][4])
-    if not 0xc0000000 <= first_entry < 0xc0002000 or first_entry % 4 or not 5 <= first_pages <= 17:
+    if not WINDOW <= first_entry < WINDOW + 0x2000 or first_entry % 4 or not 5 <= first_pages <= 17:
         raise ValueError("cargador ELF: entrada o páginas inválidas")
-    if first_frames != first_pages + 2 or int(rollback[1]) != first_frames:
+    if first_frames != first_pages + 1 or int(rollback[1]) != first_frames:
         raise ValueError("cargador ELF: tablas o reservas sin comprobar")
     end = output.find(b"NANO_PROCESS_OK", runs[-1].end())
     if end < 0:
@@ -326,12 +328,12 @@ def validate_process(output: bytes, remaining: int) -> int:
             if not esr & (1 << 25) or esr & 0x480 or pc % 4:
                 raise ValueError("cargador ELF: síndrome de aborto inválido")
             ec, status, write = esr >> 26 & 0x3f, esr & 0x3f, bool(esr & 0x40)
-            wanted = {1:(0x24, 7, False, 0xc01fd000), 2:(0x24, 15, True, first_entry),
+            wanted = {1:(0x24, 7, False, WINDOW + 0x1fd000), 2:(0x24, 15, True, first_entry),
                       4:(0x24, 15, False, 0x08000004)}
             if mode == 3:
-                if ec != 0x20 or status != 15 or pc != far or not 0xc0004000 <= far < 0xc01fd000 or far % 4096:
+                if ec != 0x20 or status != 15 or pc != far or not WINDOW + 0x4000 <= far < WINDOW + 0x1fd000 or far % 4096:
                     raise ValueError("cargador ELF: ejecución NX no rechazada")
-            elif (ec, status, write, far) != wanted[mode] or not 0xc0000000 <= pc < 0xc0002000:
+            elif (ec, status, write, far) != wanted[mode] or not WINDOW <= pc < WINDOW + 0x2000:
                 raise ValueError("cargador ELF: fallo de protección incorrecto")
         if restored != remaining or unmapped != first_pages:
             raise ValueError("cargador ELF: páginas perdidas o traducciones activas")

@@ -308,7 +308,7 @@ fn prepare(image: []const u8, mode: u64) !void {
         slot.frame.gpr[1] = mode;
         slot.frame.elr = slot.p.entry;
         slot.frame.spsr = protocol.user_spsr;
-        slot.sp = elf.stack_top;
+        slot.sp = slot.p.sp;
         slot.state = .ready;
         slot.pending = false;
         slot.audited = 0;

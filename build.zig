@@ -59,7 +59,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "demo", .source = "apps/demo/main.zig", .symbol = "nano_demo_image" },
     }) |program| {
         const bench_demo = compute_benchmark and std.mem.eql(u8, program.name, "demo");
-        const image = makeProgram(b, user_target, program.name, if (bench_demo) "benchmarks/nano_el0/main.zig" else program.source, "apps/shell/linker.ld");
+        const image = makeProgram(b, user_target, program.name, if (bench_demo) "benchmarks/nano_el0/main.zig" else program.source, b.path("apps/shell/linker.ld"));
         if (bench_demo) image.root_module.addAssemblyFile(b.path("benchmarks/baremetal/work.S"));
         const embed_program = b.addSystemCommand(&.{ "python3", "tests/embed_elf.py" });
         embed_program.addArtifactArg(image);
@@ -68,7 +68,7 @@ pub fn build(b: *std.Build) void {
         shell_kernel.root_module.addAssemblyFile(assembly);
     }
     const ipc_kernel = makeKernel(b, base, "nano-ipc.elf", .{ .ipc = true });
-    const ipc_app = makeProgram(b, user_target, "ipc", "apps/ipc/main.zig", "apps/shell/linker.ld");
+    const ipc_app = makeProgram(b, user_target, "ipc", "apps/ipc/main.zig", b.path("apps/shell/linker.ld"));
     ipc_app.root_module.addAssemblyFile(b.path("apps/ipc/simd.S"));
     const ipc_embed = b.addSystemCommand(&.{ "python3", "tests/embed_elf.py" });
     ipc_embed.addArtifactArg(ipc_app);
@@ -90,7 +90,7 @@ pub fn build(b: *std.Build) void {
     gfx_run.stdio = .inherit;
     b.step("graphics", "Mostrar la escena original NanoOS con VirtIO GPU").dependOn(&gfx_run.step);
     const desktop_kernel = makeKernel(b, base, "nano-desktop.elf", .{ .graphics = true, .desktop = true });
-    const desktop_app = makeProgram(b, user_target, "desktop", "apps/desktop/main.zig", "apps/shell/linker.ld");
+    const desktop_app = makeProgram(b, user_target, "desktop", "apps/desktop/main.zig", b.path("apps/shell/linker.ld"));
     const desktop_embed = b.addSystemCommand(&.{ "python3", "tests/embed_elf.py" });
     desktop_embed.addArtifactArg(desktop_app);
     const desktop_assembly = desktop_embed.addOutputFileArg("desktop_image.S");
@@ -140,7 +140,7 @@ pub fn build(b: *std.Build) void {
             .{ .name = "calculator", .source = "apps/gui/calculator.zig", .symbol = "nano_calculator_image" },
             .{ .name = "explorer", .source = "apps/gui/explorer.zig", .symbol = "nano_explorer_image" },
         }) |program| {
-            const executable = makeProgram(b, user_target, if (persistent) b.fmt("{s}-disk", .{program.name}) else program.name, program.source, "apps/gui/linker.ld");
+            const executable = makeProgram(b, user_target, if (persistent) b.fmt("{s}-disk", .{program.name}) else program.name, program.source, guiLinker(b, std.mem.eql(u8, program.name, "editor")));
             const app_options = b.addOptions();
             app_options.addOption(bool, "persistent", persistent);
             app_options.addOption(bool, "preempt_probe", !persistent or preempt_probe);
@@ -182,7 +182,7 @@ pub fn build(b: *std.Build) void {
     apps_run.stdio = .inherit;
     b.step("apps", "Arrancar las aplicaciones gráficas EL0").dependOn(&apps_run.step);
     const storage_kernel = makeKernel(b, base, "nano-storage.elf", .{ .storage = true, .storage_benchmark = storage_benchmark });
-    const storage_app = makeProgram(b, user_target, "storage", "apps/storage/main.zig", "apps/shell/linker.ld");
+    const storage_app = makeProgram(b, user_target, "storage", "apps/storage/main.zig", b.path("apps/shell/linker.ld"));
     const storage_embed = b.addSystemCommand(&.{ "python3", "tests/embed_elf.py" });
     storage_embed.addArtifactArg(storage_app);
     const storage_assembly = storage_embed.addOutputFileArg("storage_image.S");
@@ -400,19 +400,34 @@ const Features = struct {
 };
 const Base = struct { target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, boot: Boot };
 
-fn linkerScript(b: *std.Build, base: Base) std.Build.LazyPath {
-    var text: []const u8 = @embedFile("src/arch/aarch64/linker.ld");
-    // Sin optimizar, el escritorio persistente llega a usar 16 KiB de pila; en
-    // ReleaseSmall usa 7,5 y su cadena de llamadas más larga no pasa de 9.
-    const stack = if (base.optimize == .Debug) "32K" else "12K";
-    for ([_][2][]const u8{
-        .{ ". = KERNEL_BASE;", b.fmt(". = 0x{x};", .{base.boot.kernel_base}) },
-        .{ ". += STACK_SIZE;", b.fmt(". += {s};", .{stack}) },
-    }) |change| {
-        std.debug.assert(std.mem.count(u8, text, change[0]) == 1);
+/// Sustituye cada marca, que debe aparecer exactamente las veces indicadas.
+fn fillScript(b: *std.Build, template: []const u8, changes: []const struct { []const u8, []const u8, usize }) std.Build.LazyPath {
+    var text = template;
+    for (changes) |change| {
+        std.debug.assert(std.mem.count(u8, text, change[0]) == change[2]);
         text = std.mem.replaceOwned(u8, b.allocator, text, change[0], change[1]) catch @panic("OOM");
     }
     return b.addWriteFiles().add("linker.ld", text);
+}
+
+/// Los datos de una aplicación gráfica van en los últimos 64 bytes de su página de
+/// pila. El editor guarda el documento entero y necesita una página para él.
+fn guiLinker(b: *std.Build, own_page: bool) std.Build.LazyPath {
+    return fillScript(b, @embedFile("apps/gui/linker.ld"), &.{
+        .{ " DATA_VA;", if (own_page) " 0xfffffffffe004000;" else " 0xfffffffffe1fefc0;", 1 },
+        .{ " DATA_VA,", if (own_page) " 0xfffffffffe004000," else " 0xfffffffffe1fefc0,", 1 },
+        .{ " DATA_MAX,", if (own_page) " 4096," else " 64,", 1 },
+    });
+}
+
+fn linkerScript(b: *std.Build, base: Base) std.Build.LazyPath {
+    // Sin optimizar, el escritorio persistente llega a usar 16 KiB de pila; en
+    // ReleaseSmall usa 7,5 y su cadena de llamadas más larga no pasa de 9.
+    const stack = if (base.optimize == .Debug) "32K" else "12K";
+    return fillScript(b, @embedFile("src/arch/aarch64/linker.ld"), &.{
+        .{ ". = KERNEL_BASE;", b.fmt(". = 0x{x};", .{base.boot.kernel_base}), 1 },
+        .{ ". += STACK_SIZE;", b.fmt(". += {s};", .{stack}), 1 },
+    });
 }
 
 fn makeKernel(b: *std.Build, base: Base, name: []const u8, features: Features) *std.Build.Step.Compile {
@@ -458,12 +473,12 @@ fn makeKernel(b: *std.Build, base: Base, name: []const u8, features: Features) *
 
 
 fn makeApp(b: *std.Build, target: std.Build.ResolvedTarget) *std.Build.Step.Compile {
-    const app = makeProgram(b, target, "hello", "apps/hello/main.zig", "apps/hello/linker.ld");
+    const app = makeProgram(b, target, "hello", "apps/hello/main.zig", b.path("apps/hello/linker.ld"));
     b.installArtifact(app);
     return app;
 }
 
-fn makeProgram(b: *std.Build, target: std.Build.ResolvedTarget, name: []const u8, source: []const u8, linker: []const u8) *std.Build.Step.Compile {
+fn makeProgram(b: *std.Build, target: std.Build.ResolvedTarget, name: []const u8, source: []const u8, linker: std.Build.LazyPath) *std.Build.Step.Compile {
     const module = b.createModule(.{
         .root_source_file = b.path(source),
         .target = target,
@@ -488,6 +503,6 @@ fn makeProgram(b: *std.Build, target: std.Build.ResolvedTarget, name: []const u8
     // Lo que se copia solo necesita offsets alineados a 16; lo que se ejecuta en su
     // sitio empieza en el offset 0. Con 4096 el relleno triplicaba la imagen embebida.
     app.link_z_max_page_size = 16;
-    app.setLinkerScript(b.path(linker));
+    app.setLinkerScript(linker);
     return app;
 }

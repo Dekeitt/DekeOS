@@ -61,7 +61,7 @@ def validate(transcript, release=True):
         if i == 0:
             assert b[5] == b"22"
         else:
-            assert b[7] == b"0x00000000c01fc000"
+            assert b[7] == b"0xfffffffffe1fc000"
             assert int(b[6],16) & 0x3f == 15
     assert ends[0][0] == ends[1][0]
     # A espera bloqueado "ack", "reply" sale directo hacia B y "done" hacia A.

@@ -4,7 +4,7 @@ extern fn nano_call(u64, u64, u64, u64) i64;
 extern fn nano_simd_call(u64, u64, u64, u64, seed: u64) i64;
 extern fn nano_simd_residue() u64;
 var private: u64 = 0x1234;
-const shared: *volatile u64 = @ptrFromInt(0xc01fc000);
+const shared: *volatile u64 = @ptrFromInt(0xfffffffffe1fc000);
 const stamp: u64 = 0x4e414e4f;
 
 fn exit(status: u64) noreturn {
@@ -54,7 +54,7 @@ export fn _start(id: u64, mode: u64) callconv(.c) noreturn {
     if (id == 1) {
         require(receive(&buffer, false) == -11, 40);
         // The entire requested range must be valid even when the queue is empty.
-        require(nano_call(9, 0xc01feffc, 64, 1) == -14, 108);
+        require(nano_call(9, 0xfffffffffe1feffc, 64, 1) == -14, 108);
         require(send(1, "self") == -13, 41);
         require(send(3, "bad") == -22, 42);
         require(nano_call(8, 2, 0, 3) == -14, 43);
@@ -84,7 +84,7 @@ export fn _start(id: u64, mode: u64) callconv(.c) noreturn {
     require(nano_call(9, 0, 64, 0) == -14, 61);
     // Three message bytes fit, but the requested 64-byte range crosses the unmapped stack top.
     // A failed receive must not consume the message (the next expect verifies FIFO).
-    require(nano_call(9, 0xc01feffc, 64, 0) == -14, 109);
+    require(nano_call(9, 0xfffffffffe1feffc, 64, 0) == -14, 109);
     require(receive(buffer[0..1], false) == -90, 62);
     expect(&buffer, "one", 63);
     expect(&buffer, "two", 64);

@@ -15,8 +15,8 @@ class KvmProfile(unittest.TestCase):
         self.assertEqual(cmd, ["qemu-system-aarch64", "-accel", "kvm", "-cpu", "host", "-m", "32M"])
 
     def test_samples_are_attributed(self):
-        rows = K.parse_samples("        40100010 \n        40100010 \n        40100204\n c0000040\n")
-        self.assertEqual(rows, [(0x40100010, 2), (0x40100204, 1), (0xc0000040, 1)])
+        rows = K.parse_samples("        40100010 \n        40100010 \n        40100204\n fffffffffe000040\n")
+        self.assertEqual(rows, [(0x40100010, 2), (0x40100204, 1), (0xfffffffffe000040, 1)])
         total = K.attribute(rows, [(0x40100000, "a"), (0x40100200, "b")])
         self.assertEqual(total, {"a": 2, "b": 1, "EL0": 1})
         with self.assertRaises(ValueError):

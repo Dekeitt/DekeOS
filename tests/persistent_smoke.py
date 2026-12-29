@@ -242,7 +242,7 @@ def session(kernel,memory,image,mode,iops=0,measure=False):
                 restored=until(rb"APPS: restored=(\d+)")
                 summary=until(rb"APPS: private_restored=(\d+) messages=(\d+) blocked=(\d+) switches=(\d+) preemptions=(\d+) denied=(\d+) bad_ptr=(\d+) faults=(\d+) files=(\d+)")
                 assert int(gpu[1])+1==int(start[1]) and int(restored[1])==int(gpu[1])
-                assert int(private[1])==16
+                assert int(private[1])==9
                 assert int(private[3])+int(private[1])+9==int(gpu[1])
                 assert int(summary[1])==int(private[3])+int(private[1])
                 # En IRQ el trabajo puede terminar antes del próximo tick; no

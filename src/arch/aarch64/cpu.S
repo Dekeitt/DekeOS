@@ -92,14 +92,14 @@ nano_test_brk:
     ret
 
 /* MMU de EL1: entrada desde reset de QEMU, cachés y traducción desactivadas.
- * x0=TTBR0, x1=MAIR, x2=TCR. Las tablas y el código están en RAM identidad.
+ * x0=TTBR0, x1=MAIR, x2=TCR, x3=TTBR1. Las tablas y el código están en RAM identidad.
  */
 FUNCTION nano_mmu_enable
     dsb sy
     msr mair_el1, x1
     msr tcr_el1, x2
     msr ttbr0_el1, x0
-    msr ttbr1_el1, xzr
+    msr ttbr1_el1, x3
     isb
     tlbi vmalle1
     dsb sy
@@ -128,6 +128,9 @@ FUNCTION nano_read_mair
     ret
 FUNCTION nano_read_ttbr0
     mrs x0, ttbr0_el1
+    ret
+FUNCTION nano_read_ttbr1
+    mrs x0, ttbr1_el1
     ret
 FUNCTION nano_read_mmfr0
     mrs x0, id_aa64mmfr0_el1
@@ -169,12 +172,12 @@ FUNCTION nano_sync_tlb_asid
     isb
     ret
 
-/* x0=TTBR0 completo, ASID y raíz en una sola escritura: no hay instante con el
- * ASID de un proceso y las tablas de otro. Las hojas del kernel son globales e
- * iguales en todas las raíces, así que no hace falta invalidar nada. */
+/* x0=TTBR1 completo, ASID y raíz en una sola escritura: no hay instante con el
+ * ASID de un proceso y las tablas de otro (TCR.A1=1). Las del kernel están en
+ * TTBR0 y no cambian, así que no hace falta invalidar nada. */
 FUNCTION nano_switch_space
     dsb ishst                   // tablas escritas antes, visibles al recorrido
-    msr ttbr0_el1, x0
+    msr ttbr1_el1, x0
     isb
     ret
 

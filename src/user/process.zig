@@ -37,7 +37,7 @@ pub fn checkStack() !void {
 comptime {
     if (elf.page_size != paging.page_size or elf.image_base != paging.user_code_va or
         elf.stack_va != paging.process_stack_va or elf.guard_va != paging.process_guard_va or
-        elf.max_pages != paging.process_max_image_pages) @compileError("geometria ELF/MMU incompatible");
+        elf.stack_top != paging.process_stack_top or elf.max_pages != paging.process_max_image_pages) @compileError("geometria ELF/MMU incompatible");
 }
 
 const Fault = struct { esr: u64, pc: u64, far: u64 };
@@ -49,6 +49,7 @@ pub const Process = struct {
     window: sys.Window,
     files: vfs.Table,
     entry: u64,
+    sp: u64, // inicial; por encima solo hay datos del proceso
     role: Role = .probe,
     state: State = .ready,
     completion: ?Completion = null,
@@ -137,6 +138,7 @@ pub fn prepare(process: *Process, image: []const u8, budget: ?usize) !void {
     process.window.initProcess(branch);
     process.files = .{};
     process.entry = plan.entry;
+    process.sp = plan.sp;
     process.role = .probe;
     process.state = .ready;
     process.completion = null;
@@ -156,15 +158,15 @@ pub fn denied(va: u64) !void {
 
 pub fn checkMaps(process: *const Process) !void {
     for (process.branch.mappings[0..process.branch.count]) |mapping| {
-        const read = cpu.nano_translate_user_read(mapping.va);
-        const write = cpu.nano_translate_user_write(mapping.va);
-        if (!virtual.matchesUserPage(mapping.va, mapping.pa, mapping.kind) or read & 1 != 0 or
+        const read = cpu.nano_translate_user_read(mapping.va());
+        const write = cpu.nano_translate_user_write(mapping.va());
+        if (!virtual.matchesUserPage(mapping.va(), mapping.pa, mapping.kind) or read & 1 != 0 or
             read & paging.address_mask != mapping.pa or
             (if (mapping.kind == .user_data) write & 1 != 0 or write & paging.address_mask != mapping.pa
                 else write & 1 == 0))
             return error.ProcessMapping;
         if (mapping.kind != .user_data and
-            (!mapping.sealed or !virtual.matchesUserPage(mapping.pa, mapping.pa, .rodata) or
+            (!mapping.sealed or !virtual.isReadOnlyAlias(mapping.pa) or
                 cpu.nano_translate_write(mapping.pa) & 1 == 0)) return error.ProcessCodeUnsealed;
         try denied(mapping.pa);
     }
@@ -173,16 +175,16 @@ pub fn checkMaps(process: *const Process) !void {
     try denied(physical.kernel_base);
     try denied(0x08000004);
     try denied(0x09000000);
-    for (process.branch.frames[0..2]) |pa| try denied(pa);
+    try denied(process.branch.frames[0]); // su tabla L3
 }
 
 pub fn checkRetired(addresses: []const paging.ImageMapping, frames: []const u64, initial: usize) !void {
     if (physical.allocator.free_pages != initial) return error.ProcessPageLeak;
     for (addresses) |mapping| {
-        try denied(mapping.va);
-        if (cpu.nano_translate_read(mapping.va) & 1 == 0) return error.ProcessStillMapped;
+        try denied(mapping.va());
+        if (cpu.nano_translate_read(mapping.va()) & 1 == 0) return error.ProcessStillMapped;
         // La imagen del kernel sigue siendo de solo lectura, también para EL1.
-        if (mapping.borrowed and (!virtual.matchesUserPage(mapping.pa, mapping.pa, .rodata) or
+        if (mapping.borrowed and (!virtual.isReadOnlyAlias(mapping.pa) or
             cpu.nano_translate_write(mapping.pa) & 1 == 0)) return error.BorrowedPageWritable;
     }
     // El alias se vuelve RW/NX (solo EL1) antes de devolver cada marco.
@@ -219,7 +221,7 @@ fn runOne(image: []const u8, mode: u64, sequence: usize, initial: usize) !void {
     const saved_sp = cpu.nano_read_sp_el0();
     process.state = .running;
     currentSlot().* = process;
-    const returned = nano_enter_user(process.entry, elf.stack_top, mode, sequence, 0, 0, 0, 0);
+    const returned = nano_enter_user(process.entry, process.sp, mode, sequence, 0, 0, 0, 0);
     currentSlot().* = null;
     if (returned != 1 or process.state != .stopped or cpu.nano_read_current_el() != 1 or
         !cpu.irqsMasked() or cpu.nano_read_sp_el0() != saved_sp or timer.ticks() -% ticks_before != process.irqs)
@@ -263,7 +265,7 @@ fn runOne(image: []const u8, mode: u64, sequence: usize, initial: usize) !void {
                     3 => blk: {
                         if (ec != 0x20 or status != 15 or fault.pc != fault.far) break :blk false;
                         for (process.branch.mappings[0..count]) |mapping| {
-                            if (mapping.kind == .user_data and mapping.va != elf.stack_va and fault.far == mapping.va)
+                            if (mapping.kind == .user_data and mapping.va() != elf.stack_va and fault.far == mapping.va())
                                 break :blk true;
                         }
                         break :blk false;
@@ -337,8 +339,8 @@ pub fn run() !void {
     if (elf.parse(&header)) |_| return error.AcceptedWrongMachine else |err| {
         if (err != error.InvalidHeader) return err;
     }
-    // Inyectar agotamiento en cada reserva real (incluidas las dos tablas).
-    const frame_count = plan.page_count + 3;
+    // Inyectar agotamiento en cada reserva real (incluida la tabla).
+    const frame_count = plan.page_count + 2;
     for (0..frame_count) |budget| {
         if (load(&process_slot, image, budget)) {
             try virtual.detachProcess(&process_slot.branch);
@@ -406,7 +408,7 @@ fn interactiveOne(image: []const u8, role: Role, initial: usize) !Completion {
     const saved_sp = cpu.nano_read_sp_el0();
     p.state = .running;
     currentSlot().* = p;
-    const returned = nano_enter_user(p.entry, elf.stack_top, 0, 0, 0, 0, 0, 0);
+    const returned = nano_enter_user(p.entry, p.sp, 0, 0, 0, 0, 0, 0);
     currentSlot().* = null;
     if (returned != 1 or p.state != .stopped or cpu.nano_read_current_el() != 1 or
         !cpu.irqsMasked() or cpu.nano_read_sp_el0() != saved_sp or timer.ticks() -% ticks_before != p.irqs)

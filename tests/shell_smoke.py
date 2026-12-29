@@ -77,7 +77,7 @@ def smoke(image, memory):
         initial = int(reaps[0][2])
         for (role, frames, free), (_, closed, restored, unmapped, _) in zip(starts, reaps):
             assert int(free) + int(frames) == int(restored) == initial
-            assert int(unmapped) + 2 == int(frames)
+            assert int(unmapped) + 1 == int(frames)
             assert int(closed) == (1 if role == b"demo" else 0)
         assert sum(int(x[4]) for x in reaps) > 0
         print(f"SHELL OK: {memory} MiB, 5 contextos, 2 demos, free={initial}, sin fugas")

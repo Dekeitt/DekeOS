@@ -20,7 +20,7 @@ El heap reserva páginas de forma perezosa: 0 marcos iniciales, cabecera de 80 B
 
 Scheduler round robin uniprocesador: tabla fija de tres entradas, un hilo boot y hasta dos trabajadores de EL1, pila contigua de dos marcos (8 KiB) por trabajador. Se restauran frames por dirección tras finalizar EOI del GIC, sin asignar memoria en IRQ. Normal: un único hilo boot, 0 páginas dinámicas de pila. Probe: dos hilos, seis cambios, dos quanta por trabajador, contabilidad de las cuatro páginas restaurada; después se ejecuta la prueba EL0.
 
-EL0: rama temporal L1[3] con código RO/X, datos y pila RW/NX; tres hojas, huecos inválidos, cuatro marcos dinámicos (2 tablas + 2 datos), todos recuperados después de TLBI. Siete abortos reales desde EL0, IRQ del reloj en EL0, regreso controlado a EL1 y otra IRQ posterior. Solo el probe contiene ambos programas originales, el protocolo SVC privado y la ruta SVC experimental probada; el normal no asigna la ventana.
+EL0 (hasta el hito 34; desde el 35, [ventana en TTBR1](docs/37-user-window.md)): rama temporal L1[3] con código RO/X, datos y pila RW/NX; tres hojas, huecos inválidos, cuatro marcos dinámicos (2 tablas + 2 datos), todos recuperados después de TLBI. Siete abortos reales desde EL0, IRQ del reloj en EL0, regreso controlado a EL1 y otra IRQ posterior. Solo el probe contiene ambos programas originales, el protocolo SVC privado y la ruta SVC experimental probada; el normal no asigna la ventana.
 
 ABI experimental v1: SVC #0, info/write/exit, validación de rangos completos y traducciones EL0, copia acotada a 256 B, UART cruda con progreso parcial/EAGAIN y salida controlada. Segundo programa EL0 en el probe y plataforma uniprocesador; no cambia el protocolo privado anterior. Probe ReleaseSmall: 54.024 B ELF, 67.028 B PT_LOAD; 7909/16101 páginas libres con 32/64 MiB, antes y después del contexto. Normal: 25.120 B ELF / 40.692 B PT_LOAD, sin crecimiento frente al hito 07 (no incluye las rutas sin referencias). Resultados: [hito 08](docs/08-syscalls.md).
 
@@ -42,11 +42,11 @@ Escritorio original (hito 14, verificado): `zig build desktop` arranca el compos
 
 Aplicaciones gráficas (hito 15, verificado): `zig build apps` arranca cuatro ELF aislados: compositor, editor de texto, calculadora y explorador del RAM disk. IPC estrella de tres canales privados, permisos por rol, preempción y reaper selectivo. `zig build apps-image` instala el perfil. ReleaseSmall 111.216 B ELF / 138.204 B PT_LOAD, 103 marcos dinámicos (412 KiB) recuperados; 80 capturas QMP exactas; seis perfiles anteriores sin cambio en ReleaseSmall. [Hito 15](docs/15-aplicaciones.md).
 
-Editor de 14 filas y 24 columnas (hito 34), con 244 KiB de RAM en uso y rutinas medidas en ARM64 real. [Hito 34](docs/36-bigger-editor.md).
+Editor de 14 filas y 24 columnas (hito 34), con rutinas medidas en ARM64 real. [Hito 34](docs/36-bigger-editor.md).
 
 ![Captura real de QEMU con el editor ampliado](docs/capturas/hito-34-qemu.png)
 
-Menos de 1 MiB (hito 33): `zig build persistent-low` abre el escritorio con 512 KiB de RAM; el mínimo es 248 KiB. [Hito 33](docs/35-under-1mib.md).
+Menos de 1 MiB (hito 33): `zig build persistent-low` abre el escritorio con 512 KiB de RAM; desde el hito 35 el mínimo es 216 KiB. [Hito 33](docs/35-under-1mib.md), [hito 35](docs/37-user-window.md).
 
 Escritorio ligero (hito 32): pinta por franjas y usa 288 KiB de RAM en total, frente a 556. Los escritorios arrancan en silencio; con `-append log` muestran el diagnóstico. [Hito 32](docs/34-light-kernel.md).
 

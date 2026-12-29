@@ -32,7 +32,7 @@ def parse(serial,backend):
     free,reads,writes,flushes=map(int,restored.groups())
     initial=int(re.search(rb"PERSIST: initial=(\d+)",serial)[1])
     private=re.search(rb"APPS: contexts=4 private_pages=(\d+) mailbox=\d+ free=(\d+)",serial)
-    assert free==initial and int(private[1])==16 and initial-int(private[2])==26
+    assert free==initial and int(private[1])==9 and initial-int(private[2])==19
     assert len(rows)==reads+writes+flushes
     assert [sum(r["kind"]==k for r in rows) for k in (0,1,4)]==[reads,writes,flushes]
     irq=None
@@ -40,7 +40,7 @@ def parse(serial,backend):
         irq=dict(zip(("total","used","config","empty"),map(int,re.search(COUNTS,serial).groups())))
         assert irq["used"]>0 and irq["config"]==0 and irq["total"]>=irq["used"]
     return {"frequency":hz,"requests":rows,"reads":reads,"writes":writes,"flushes":flushes,
-            "free_restored":free,"dynamic_pages":26,"irq":irq}
+            "free_restored":free,"dynamic_pages":19,"irq":irq}
 
 
 def run(kernel,memory,backend,iops):

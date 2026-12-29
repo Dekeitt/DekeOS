@@ -374,7 +374,7 @@ fn runDesktop(backing: ?*suite.FatStore) !void {
     defer fp.reset(&saved_fp);
     saved.elr = p.entry;
     saved.spsr = protocol.user_spsr;
-    sp = elf.stack_top;
+    sp = p.sp;
     var prefer_mouse = false;
     while (true) {
         try proc.checkStack();

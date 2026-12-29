@@ -108,7 +108,7 @@ fn session(initial: usize, dma: u64, base: usize) !void {
     defer fp.reset(&saved_fp);
     saved.elr = p.entry;
     saved.spsr = protocol.user_spsr;
-    sp = elf.stack_top;
+    sp = p.sp;
     var status: ?u8 = null;
     while (true) {
         try proc.checkStack();

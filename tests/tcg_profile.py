@@ -20,7 +20,7 @@ import time
 import persistent_smoke
 from make_fat16 import make
 
-USER = range(0xC000_0000, 0xC020_0000)
+USER = range(0xFFFF_FFFF_FE00_0000, 0xFFFF_FFFF_FE20_0000)
 KERNEL = 0x4010_0000
 
 
