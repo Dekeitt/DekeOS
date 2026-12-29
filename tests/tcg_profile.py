@@ -12,6 +12,7 @@ import collections
 import contextlib
 import io
 import os
+import select
 from pathlib import Path
 import subprocess
 import tempfile
@@ -60,15 +61,27 @@ def run(kernel, mode, work, memory):
         else:
             proc = subprocess.Popen(persistent_smoke.command(kernel, memory, image),
                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-            data, deadline = b"", time.monotonic() + 30
-            while b"APPS: frame=1 rect" not in data:
-                chunk = os.read(proc.stdout.fileno(), 4096)
-                if not chunk or time.monotonic() > deadline:
-                    raise RuntimeError("sin primer frame")
-                data += chunk
-            time.sleep(0.2)
-            proc.terminate()
-            proc.wait(timeout=10)
+            try:
+                data, deadline = b"", time.monotonic() + 30
+                while b"APPS: frame=1 rect" not in data:
+                    if time.monotonic() >= deadline or len(data) > 65536:
+                        raise RuntimeError("sin primer frame")
+                    if not select.select([proc.stdout], [], [], 0.1)[0]:
+                        continue
+                    chunk = os.read(proc.stdout.fileno(), 4096)
+                    if not chunk:
+                        raise RuntimeError("QEMU terminó antes del primer frame")
+                    data += chunk
+                    if b"BOOT ERROR" in data or b"FATAL EXCEPTION" in data:
+                        raise RuntimeError("error del kernel")
+                time.sleep(0.2)
+            finally:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
     finally:
         persistent_smoke.command = original
         os.environ.pop("NANO_PROFILE_OUT", None)

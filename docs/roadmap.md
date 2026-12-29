@@ -26,10 +26,7 @@ Cada fase deberá pasar su prueba antes de marcarse como terminada. «Implementa
 Los 16 hitos iniciales están verificados en QEMU, todavía como perfiles
 de experimentación separados. No equivalen a un sistema completo de
 uso general. Integrados almacenamiento, entrada IRQ, daño GPU preciso, reposo
-tickless, espera IRQ de disco/GPU, recuperación de RAM y arranque rápido,
-la siguiente prioridad es optimizar las asignaciones contiguas del PMM
-con el bitmap existente, preservando first-fit, validación transaccional
-y sin debilitar aislamiento.
+tickless, espera IRQ de disco/GPU, recuperación de RAM y arranque rápido.
 La placa física queda por acordar.
 
 | Subhito | Criterio | Estado |
@@ -43,7 +40,7 @@ La placa física queda por acordar.
 | 22 Espera de GPU | Sondeo/IRQ con plazo, preservar píxeles, fences, protección DMA y huella dinámica | Verificado en [CI #129](https://github.com/Dekeitt/nano-os/actions/runs/52254179756) y [CI #130](https://github.com/Dekeitt/nano-os/actions/runs/52300076698), 8/32/64 MiB Small y 32/64 MiB Debug |
 | 23 Memoria de arranque | Auditar vida del DTB, recuperar hueco reclamable, preservar reservas reales, guardas y W^X, medir ganancia neta | Verificado en [CI #138](https://github.com/Dekeitt/nano-os/actions/runs/52309748318): 255 páginas netas, 20 sesiones A/B |
 | 24 Arranque rápido | Medir saneado por palabra y consultas de mapa por bitmap, conservar huella y permisos | Verificado en [CI #147](https://github.com/Dekeitt/nano-os/actions/runs/52353379564), 40 sesiones factoriales y regresión H23 |
-| 25 PMM contiguo | Optimizar allocateRun/freeRun por palabra, conservar first-fit, atomicidad y huella | Propuesto ([issue #25](https://github.com/Dekeitt/nano-os/issues/25)) |
+| 25 PMM contiguo | Optimizar allocateRun/freeRun por palabra, conservar first-fit, atomicidad y huella | Descartado: tras H32 y H35 los tramos son cortos; no ahorra instrucciones y añade una página ([issue #25](https://github.com/Dekeitt/nano-os/issues/25)) |
 | 26 Rutas calientes | Perfilar el sistema completo y corregir lo dominante sin cambiar ABI ni aislamiento | Verificado en [CI #152](https://github.com/Dekeitt/nano-os/actions/runs/52356916262) ([informe](26-hot-paths.md)) |
 | 28 Kernel completo | Reducir instrucciones y RAM en todo el kernel sin debilitar aislamiento | Verificado en [PR #30](https://github.com/Dekeitt/nano-os/pull/30) ([informe](28-kernel-optimization.md)) |
 | 29 Cambio de contexto | ASID, SIMD selectivo, IPC directo y relevo sin cambiar ABI ni aislamiento; preparar el perfil en ARM64 físico | Verificado en [CI #174](https://github.com/Dekeitt/nano-os/actions/runs/52477635422) ([informe](29-context-switch.md)); hardware pendiente |
