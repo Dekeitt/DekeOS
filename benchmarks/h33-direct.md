@@ -19,3 +19,5 @@ QEMU TCG wall time, single A53, distinct native machine/privilege profiles
 (Zephyr GICv3/128 MiB, others GICv2/32 MiB). Batch percentiles are not
 per-call latency bounds. RTOS semaphore and NanoOS isolated IPC semantics
 are distinct; no cross-OS IPC or scheduler ranking, no physical-board claim.
+
+Scheduler boot validation imports the exact archived revision's validator in a separate Python process, preserving its checks (H32 adds dirty-RAM proof).

@@ -82,6 +82,27 @@ def subprocess_report(elf, mode, logfile):
     return json.loads(p.stdout)
 
 
+def scheduler_report(elf, logfile):
+    # The boot validator evolved in H32. Import all boot helpers from the
+    # exact archived guest revision in an isolated Python process.
+    archive = elf.resolve().parents[2]
+    code = """
+import json
+from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(sys.argv[1]) / "benchmarks"))
+from kernel_campaign import run_boot, SCHED_MARKER, validate_boot, scheduler_samples
+data, _ = run_boot(Path(sys.argv[2]), 32, SCHED_MARKER,
+                   lambda d: validate_boot(d, 32, True), Path(sys.argv[3]))
+print(json.dumps(scheduler_samples(data)))
+"""
+    proc = subprocess.run([sys.executable, "-c", code, str(archive), str(elf.resolve()), str(logfile.resolve())],
+                          text=True, capture_output=True, timeout=45)
+    logfile.with_suffix(".stderr").write_text(proc.stderr)
+    proc.check_returncode()
+    return json.loads(proc.stdout)
+
+
 def measure(kind, mode, paths, logfile):
     if kind=="compute":
         return {"compute-us":report_values(mode,subprocess_report(paths[mode],"nano" if mode in NANO else mode,logfile))}
@@ -89,15 +110,14 @@ def measure(kind, mode, paths, logfile):
         raw=subprocess_report(paths[mode],"nano-syscall",logfile)
         metrics=summarize_syscalls([raw])
         return {f"syscall-{op}-ns":dict(frequency=raw["frequency"], values=metrics[op]["samples"],raw=raw) for op in OPS}
-    from kernel_campaign import run_boot, IPC_MARKER, SCHED_MARKER, validate_ipc, validate_boot, ipc_samples, scheduler_samples
+    from kernel_campaign import run_boot, IPC_MARKER, validate_ipc, ipc_samples
     if kind=="ipc":
         data,_=run_boot(paths[mode],32,IPC_MARKER,validate_ipc,logfile)
         raw=ipc_samples(data)
         return {f"ipc-{size}-us":dict(frequency=raw["frequency"],
                 values=[t*1e6/raw["frequency"]/4 for t in raw["ticks"][size][1:]],raw=raw) for size in ("8","64")}
     if kind=="scheduler":
-        data,_=run_boot(paths[mode],32,SCHED_MARKER,lambda d:validate_boot(d,32,True),logfile)
-        raw=scheduler_samples(data)
+        raw=scheduler_report(paths[mode],logfile)
         return {"scheduler-vector-us":dict(frequency=raw["frequency"],values=[t*1e6/raw["frequency"] for t in raw["ticks"][3:]],raw=raw)}
     raise ValueError("unknown kind")
 
