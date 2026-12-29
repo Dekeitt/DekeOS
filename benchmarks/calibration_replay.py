@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from compute_regression import REPEATS
 from regression_policy import calibrate,policy_filename
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -65,7 +66,7 @@ def main(a):
         env=dict(clean_env,GITHUB_SHA=sha)
         run(['zig','build','shell-image','-Dcompute-benchmark=true'],cwd=src,env=env)
         image=src/'zig-out/bin/nano-shell.elf'
-        run([sys.executable,'benchmarks/compute_matrix.py','--profile',f'bare-mmu={mmu}','--profile',f'bare={bare}','--profile',f'nano={image}','--output',dest/'compute-matrix.json'],env=env)
+        run([sys.executable,'benchmarks/compute_matrix.py','--profile',f'bare-mmu={mmu}','--profile',f'bare={bare}','--profile',f'nano={image}','--repeats',REPEATS,'--output',dest/'compute-matrix.json'],env=env)
         run([sys.executable,'benchmarks/syscall_campaign.py',image,dest/'syscall-campaign.json','--source-commit',sha],env=env)
         run([sys.executable,'benchmarks/compute_regression.py','--matrix',dest/'compute-matrix.json','--syscalls',dest/'syscall-campaign.json','--commit',sha,'--output',dest/'compute-regression.json'],env=env)
         reports[sha]=json.loads((dest/'compute-regression.json').read_text())
@@ -76,6 +77,7 @@ def main(a):
         result=calibrate([reports[r['sha']] for r in rows[:8]],[reports[r['sha']] for r in rows[8:]],'tcg')
     except ValueError as e:
         write('rejected.json',dict(reason=str(e),approved=False));raise
+    for f in result['holdout_findings']:print('NB CAL WARN',f['commit'],f['metric'],f['stat'],f['value'],'>',f['upper'],flush=True)
     write(policy_filename(result['system'],result['platform']),result)
     print('NB CAL CANDIDATE created; approved=false; review before adding to policies/',flush=True)
 

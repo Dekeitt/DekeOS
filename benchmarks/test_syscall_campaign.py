@@ -1,6 +1,6 @@
 import unittest
 from baremetal.syscall_protocol import sample, report, OPS, CALLS
-from syscall_campaign import summarize, source_commit
+from syscall_campaign import BOOTS, summarize, source_commit
 from unittest.mock import patch
 
 class SyscallBenchmarkTest(unittest.TestCase):
@@ -10,9 +10,9 @@ class SyscallBenchmarkTest(unittest.TestCase):
             for _ in range(11):
                 sample(f"NB SVC {op} 62500 {CALLS}",samples)
         r=report(samples,62500000)
-        d=summarize([r]*5)
+        d=summarize([r]*BOOTS)
         self.assertEqual(d["info-version"]["median"],1000)
-        self.assertEqual(len(d["info-version"]["samples"]),50)
+        self.assertEqual(len(d["info-version"]["samples"]),BOOTS*10)
         with self.assertRaises(ValueError):
             sample("NB SVC info-version 500 1000",samples)
 

@@ -29,5 +29,22 @@ Consecuencias:
   ambos nombres y el SHA-256 fijado se comprueba sobre la imagen
   descomprimida, sin cambiar de versión. Si algún día la retiran, queda
   `KOLIBRI_IMAGE_MIRROR`; una imagen ausente o distinta sigue fallando.
+- Revisión 2, muestras: con 5 arranques el p95 era el máximo, y un pico del
+  anfitrión decidía. Syscalls pasa a 20 arranques y cómputo a 24 rondas. El
+  tamaño forma parte de la plataforma: no se comparan campañas distintas y la
+  primera ejecución posterior no tiene referencia.
+- Revisión 2, calibración: más arranques no bastan, porque entre el 4 y el 10 %
+  sufre un pico. En TCG el p95 solo rechaza si lo superan los dos commits
+  reservados; p99 y máximo solo avisan. Los límites no cambian y todo exceso
+  queda en el candidato. Datos en
+  [policies/README.md](../../benchmarks/policies/README.md).
+- Revisión 2, CI: los workflows que corren en todas las ramas usan solo
+  `push`. Con `pull_request`, cada commit de un PR se ejecutaba dos veces. A
+  cambio ya no se prueba la mezcla con `main` antes de fusionar, sino en el
+  `push` posterior, y un PR desde un fork no tendría esas comprobaciones.
+- Revisión 2, descargas: `.github/actions/setup-tools` guarda los `.deb` y Zig.
+  La clave incluye la versión exacta de la imagen del runner; si la caché
+  falla, se usa la red. El SHA-256 de Zig se comprueba siempre; los `.deb` de
+  la caché ya no pasan por la firma de apt, solo al descargarlos.
 - Tiempos TCG: no son hardware, WCET ni una clasificación entre
   arquitecturas. MenuetOS y ARM64 físico siguen sin medirse.

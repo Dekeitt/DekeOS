@@ -1,0 +1,54 @@
+name: Preparar herramientas
+description: Instala paquetes apt y, si se pide, Zig 0.15.2; reutiliza las descargas entre ejecuciones
+inputs:
+  packages:
+    description: Paquetes apt separados por espacios
+    required: true
+  zig:
+    description: "'true' para instalar Zig 0.15.2 y añadirlo al PATH"
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Calcular la clave de los paquetes
+      id: key
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      # Los .deb solo valen para la imagen exacta del runner con la que se resolvieron.
+      run: echo "apt=apt-v1-$RUNNER_ARCH-$ImageOS-$ImageVersion-$(echo "$PACKAGES" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+    - name: Recuperar paquetes
+      id: apt
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      with:
+        path: ${{ runner.temp }}/apt-debs
+        key: ${{ steps.key.outputs.apt }}
+    - name: Instalar paquetes
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+        CACHE_HIT: ${{ steps.apt.outputs.cache-hit }}
+      run: bash "$GITHUB_ACTION_PATH/install_packages.sh" "$RUNNER_TEMP/apt-debs"
+    - name: Guardar paquetes
+      if: steps.apt.outputs.cache-hit != 'true'
+      uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      with:
+        path: ${{ runner.temp }}/apt-debs
+        key: ${{ steps.key.outputs.apt }}
+    - name: Recuperar Zig
+      id: zig
+      if: inputs.zig == 'true'
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      with:
+        path: ${{ runner.temp }}/zig-dist
+        key: zig-0.15.2-x86_64-linux-02aa270f183da276
+    - name: Instalar Zig (versión y SHA-256 fijados)
+      if: inputs.zig == 'true'
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/install_zig.sh" "$RUNNER_TEMP/zig-dist"
+    - name: Guardar Zig
+      if: inputs.zig == 'true' && steps.zig.outputs.cache-hit != 'true'
+      uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      with:
+        path: ${{ runner.temp }}/zig-dist
+        key: zig-0.15.2-x86_64-linux-02aa270f183da276

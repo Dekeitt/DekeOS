@@ -9,6 +9,9 @@ from pathlib import Path
 from baremetal.syscall_protocol import OPS, CALLS
 from nanobench import distribution
 
+# With nearest-rank p95, 20 is the smallest count where one outlier is not the p95.
+BOOTS=20
+
 def summarize(boots):
     if not boots:
         raise ValueError("no syscall boots")
@@ -46,7 +49,7 @@ def main():
     args=parser.parse_args()
     commit=source_commit(args.source_commit)
     boots=[]
-    for _ in range(5):
+    for _ in range(BOOTS):
         boots.append(json.loads(subprocess.check_output([sys.executable,
                      str(Path(__file__).parent/"baremetal/run.py"),str(args.elf),"nano-syscall"],text=True)))
     metrics=summarize(boots)

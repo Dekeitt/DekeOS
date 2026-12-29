@@ -59,13 +59,13 @@ La ejecución [52191979030](https://github.com/Dekeitt/nano-os/actions/runs/5219
 
 ## Latencia de llamadas al sistema (v14, validada en TCG)
 
-El mismo demo EL0, después del marcador NB DONE de cómputo, ejecuta lotes de 1000 llamadas reales a info(0): versión ABI, write(stdout, NULL, 0) y un ID desconocido (ENOSYS). Comprueba el retorno de cada llamada. No añade una syscall artificial ni altera el dispatcher. Cinco arranques independientes, 10 lotes medidos por ruta y arranque, un calentamiento; 50 000 llamadas medidas por ruta. Conserva ticks, frecuencia y distribución de promedios en ns/llamada. Incluye wrapper SVC, validación, bucle y posibles interrupciones; p95/p99 son de medias de lotes, no latencias individuales. No comparar con una función RTOS que no cruza privilegios. El workflow de cómputo conserva syscall-campaign.json; no se aplica aún umbral temporal automático.
+El mismo demo EL0, después del marcador NB DONE de cómputo, ejecuta lotes de 1000 llamadas reales a info(0): versión ABI, write(stdout, NULL, 0) y un ID desconocido (ENOSYS). Comprueba el retorno de cada llamada. No añade una syscall artificial ni altera el dispatcher. Veinte arranques independientes (cinco en las campañas anteriores a ADR 0027 rev. 2), 10 lotes medidos por ruta y arranque, un calentamiento; 200 000 llamadas medidas por ruta. Conserva ticks, frecuencia y distribución de promedios en ns/llamada. Incluye wrapper SVC, validación, bucle y posibles interrupciones; p95/p99 son de medias de lotes, no latencias individuales. No comparar con una función RTOS que no cruza privilegios. El workflow de cómputo conserva syscall-campaign.json; no se aplica aún umbral temporal automático.
 
 Primera campaña validada: [CI 52250713887](https://github.com/Dekeitt/nano-os/actions/runs/52250713887), nueve pruebas host y todos los pasos de cómputo/syscall superados. Medianas y enlaces a los datos en `results/README.md`.
 
 ## v15–v18: kernel latency, RAM and idle (experimental)
 
-The dedicated nanobench-kernel.yml workflow runs on commits and PRs. It builds unmodified normal/IPC profiles and an isolated git archive instrumented by instrument_kernel.py. The latter does not alter production source or release artifacts.
+The dedicated nanobench-kernel.yml workflow runs on every push. It builds unmodified normal/IPC profiles and an isolated git archive instrumented by instrument_kernel.py. The latter does not alter production source or release artifacts.
 - **v15:** actual EL1 IRQ switches after saving x0/x1, before the remaining saves, through dispatch/selection and SIMD/status restore, before final GPR restore/ERET. 30 switches per boot, five boots, exclude first three each; validates original worker integrity and all boot probes. Includes probe checks, excludes initial/final vector instructions and instrumentation storage, not full hardware context-switch latency.
 - **v16:** real IPC round trip between private EL0 processes, payloads 8 and 64 bytes, sequence/check each byte in request/reply, four round trips per batch, 11 batches (one warmup), five independent boots. Existing IPC smoke also verifies exit, faults, cleanup, permissions and no leaks. Includes copy/validation, switching address spaces and blocking; p95 is of batch means.
 - **v17:** ELF bytes and PT_LOAD, PMM accounting, 2/4/6/8/16/32 MiB production boot sweep, two attempts per profile per size; normal and IPC. Report lowest *tested* size passing twice; failures include diagnostics and do not establish an absolute minimum. No graphics or physical board claim. Known 8 MiB normal and 32 MiB normal/IPC must pass.
@@ -81,7 +81,7 @@ Fetch upstream FreeRTOS-Kernel V11.1.0 at the exact commit dbf70559b27d39c1fdb68
 
 ## Compute and syscall regression trends
 
-The compute workflow now selects a previous successful main artifact using the same baseline mechanism. A trend report recalculates metrics from raw ticks and retains per-independent-boot medians and paired ratios (12 compute rounds, five syscall boots); it checks balanced orders, workload identity, host, commit, count and frequency. Both median and p95 must worsen by >25% to warn; different platforms skip timing comparisons, missing metrics fail. No reference on main means bootstrap, not a passed historical comparison.
+The compute workflow now selects a previous successful main artifact using the same baseline mechanism. A trend report recalculates metrics from raw ticks and retains per-independent-boot medians and paired ratios (24 compute rounds, 20 syscall boots; the counts are part of the platform string, so campaigns of different size are never compared); it checks balanced orders, workload identity, host, commit, count and frequency. Both median and p95 must worsen by >25% to warn; different platforms skip timing comparisons, missing metrics fail. No reference on main means bootstrap, not a passed historical comparison.
 
 FreeRTOS initial build 52253057713 failed on the V11.1.0 static timer-memory callback requiring configTIMER_TASK_STACK_DEPTH despite disabled software timers; define the depth and retain configUSE_TIMERS=0. Pending rerun.
 
@@ -97,7 +97,7 @@ nanobench-ipc-ab.yml measures individual validated RTTs (8/64 B) on alternating 
 
 ## Historical dashboard
 
-Run `python3 benchmarks/history.py --output history` for offline index.html and history.json from the archived verified campaigns. Add `--live --repo Dekeitt/nano-os --branch main` with authenticated gh for the latest successful compute/kernel reports and CI statuses (three available reports per workflow by default). Reports are grouped by exact platform, system, metric and unit. The history workflow publishes an artifact on commit/PR and can be dispatched after comparisons finish; after integration into main it also runs after completed main compute/kernel workflows. Expired artifacts are identified, not imputed. No GitHub Pages publication is assumed.
+Run `python3 benchmarks/history.py --output history` for offline index.html and history.json from the archived verified campaigns. Add `--live --repo Dekeitt/nano-os --branch main` with authenticated gh for the latest successful compute/kernel reports and CI statuses (three available reports per workflow by default). Reports are grouped by exact platform, system, metric and unit. The history workflow publishes an artifact on every push and can be dispatched after comparisons finish; after integration into main it also runs after completed main compute/kernel workflows. Expired artifacts are identified, not imputed. No GitHub Pages publication is assumed.
 
 ## IA-32, Menuet64, RTOS latency, KVM and frozen policies
 

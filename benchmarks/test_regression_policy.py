@@ -20,6 +20,17 @@ class Policy(unittest.TestCase):
             r=reports()
             r[-1]["metrics"][name].update(distribution(values))
             with self.assertRaises(ValueError): calibrate(r[:8],r[8:],"tcg")
+    def test_holdout_tail(self):
+        spike=distribution([100,101,300])
+        r=reports();r[-1]["metrics"]["ipc"].update(spike)
+        p=calibrate(r[:8],r[8:],"tcg")
+        # One spike in one commit is recorded for the reviewer, never dropped.
+        self.assertEqual([(f["commit"],f["stat"],f["value"]) for f in p["holdout_findings"]],
+            [(r[-1]["commit"],k,300) for k in ("p95","p99","max")])
+        with self.assertRaises(ValueError): calibrate(r[:8],r[8:],"kvm")
+        r[-2]["metrics"]["ipc"].update(spike)
+        with self.assertRaises(ValueError): calibrate(r[:8],r[8:],"tcg")
+        r=reports();self.assertEqual(calibrate(r[:8],r[8:],"tcg")["holdout_findings"],[])
     def test_tail_and_gate(self):
         r=reports()
         p=calibrate(r[:8],r[8:],"tcg")

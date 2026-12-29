@@ -9,6 +9,12 @@ No approved policies exist yet. Each file name is the SHA256 of the exact JSON p
 
 The floor is a chosen starting margin (15% TCG, 5% KVM/native, 0% instruction clock); the actual limit also includes observed training maximum and 6 scaled MAD. These are engineering limits, not confidence bounds or certified hard real-time deadlines. Calibrated policies cannot be truthfully published until the independent matching runs are available.
 
+## Held-out commits and isolated spikes
+
+A holdout above its limit rejects the candidate when it is a deterministic metric or a median. For p95, one commit is enough on KVM/native/IA-32; on TCG **both** held-out commits must exceed it. p99 and max never reject, matching their warning-only role in `check`. Every excess that does not reject is listed in the candidate as `holdout_findings` and printed as `NB CAL WARN`: the reviewer must read it. Limits themselves are computed as before.
+
+Reason: in 22 hosted compute reports, 4-10% of independent boots had an isolated 1.2-4x spike. With spikes like those and no regression, simulation rejects 47-87% of calibrations under the former rule (any statistic, any commit), whatever the number of boots, and 3-13% under this one. A 20% slowdown is still always rejected; a tail growing to 35% of boots is rejected in 89% or more of cases. The cost: a tail regression present only in the newest commit is reported, not rejected.
+
 ## Same-host replay
 
 `nanobench-calibration.yml` verifies the ten explicit compute-run IDs in calibration/compute-reference.json against GitHub Actions, asserts every SHA is an ancestor, and replays the ten archived guest sources on one host with the current canonical compute harness (8 training, 2 chronologically newer held-out commits, interleaved execution order). It retains raw matrix/syscall reports and normalized metrics for each commit. A holdout failure is an explicit failing run with a rejection report; a passing candidate is always `approved=false` and is not placed in this directory. One host session is not between-day hardware validation; review all values and provenance before freezing an exact platform policy.
