@@ -18,7 +18,7 @@ MS-DOS es la beta multitarea basada en fuentes de DOS 2 que Microsoft conserva
 en `v4.0-ozzie`, **no** MS-DOS 4 retail, 6.22 ni FreeDOS. No se etiqueta el
 resultado como éstos. CTSS y Multics no ejecutan todavía el cálculo común.
 
-## Carga de trabajo común v1
+## Carga de trabajo común v2
 
 - CPU: estado inicial 1, 100 × 10.000 iteraciones de
   `x = (x*13+17)&1023`; resultado esperado 449. Intermedios caben en 16 bits.
@@ -27,6 +27,7 @@ resultado como éstos. CTSS y Multics no ejecutan todavía el cálculo común.
 - En NanoOS los accesos son volátiles; en V6 se usa su compilador C original y
   en DOS se implementa en ensamblador. La semántica matemática es común, no
   la secuencia de instrucciones, caché ni optimización.
+- Archivo: escribir/releer 512 B y comprobar cada byte, en RAM VFS de NanoOS, disco emulado de V6 y DOS. No equivale a FLUSH ni persistencia física.
 - Se exige cada marcador en orden y cada checksum exacto, no se acepta un eco.
   Se conservan los datos en bruto, mediana, p95, p99 y máximo observado.
   Primera muestra de operación como calentamiento; no se descarta ningún outlier.
@@ -100,3 +101,6 @@ Fuentes:
 
 Estado inicial: los oráculos y pruebas Python se validaron localmente; no
 declarar invitados verificados hasta inspeccionar la ejecución de Actions.
+
+
+Ampliación: [servicios y perfiles adicionales](../extended/README.md). FreeDOS usa el mismo COM histórico v2 y una imagen de su distribución oficial. El PR sigue experimental; la primera campaña no recibió runners.

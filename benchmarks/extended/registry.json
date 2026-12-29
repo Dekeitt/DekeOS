@@ -1,0 +1,23 @@
+{
+  "schema": "NanoBench-extended-targets-v1",
+  "note": "Coverage is planned or implemented, not a result or evidence of successful boot.",
+  "profiles": [
+    {"system":"NanoOS","architecture":"aarch64","status":"experimental-ci","probe":"nano-v1; historical-v2; existing scheduler/IPC/footprint campaigns","clock":"architectural counter and separate host marker"},
+    {"system":"Linux minimal","architecture":"aarch64","status":"experimental-ci","probe":"posix-v1 in static initramfs","clock":"guest CLOCK_MONOTONIC"},
+    {"system":"FreeBSD 14.4","architecture":"aarch64","status":"experimental-ci","probe":"posix-v1 UFS offline cloud-init","clock":"guest CLOCK_MONOTONIC"},
+    {"system":"xv6","architecture":"riscv64","status":"experimental-ci","probe":"xv6-v1 pinned source","clock":"guest uptime ticks"},
+    {"system":"FreeDOS 1.4","architecture":"x86","status":"experimental-ci","probe":"historical-v2 DOS COM","clock":"host serial markers"},
+    {"system":"Research UNIX V6","architecture":"pdp-11","status":"experimental-ci","probe":"historical-v2 native C","clock":"host console markers"},
+    {"system":"MS-DOS multitasking beta 1.00","architecture":"x86","status":"experimental-ci","probe":"historical-v2 DOS COM, not DOS retail","clock":"host serial markers"},
+    {"system":"CTSS restored","architecture":"ibm-7094","status":"experimental-ci","probe":"login and directory listing only","clock":"host local-console command"},
+    {"system":"Multics","architecture":"dps8m","status":"local-guest-required","probe":"directory listing via prepared terminal","clock":"host local-console command"},
+    {"system":"MINIX 3","architecture":"x86","status":"local-guest-required","probe":"posix-v1 source + private terminal; portability pending","clock":"guest CLOCK_MONOTONIC"},
+    {"system":"QNX Neutrino","architecture":"x86_64/aarch64","status":"licensed-local-guest-required","probe":"posix-v1 source + private terminal; SDK and portability pending","clock":"guest CLOCK_MONOTONIC"},
+    {"system":"CP/M","architecture":"8080/z80","status":"local-guest-required","probe":"legacy-v1 ANSI C compatible compiler + proof import","clock":"none until native timer implemented"},
+    {"system":"AmigaOS","architecture":"m68k","status":"licensed-local-guest-required","probe":"legacy-v1 ANSI C compatible compiler + proof import","clock":"none until native timer implemented"},
+    {"system":"Project Oberon","architecture":"oberon-risc","status":"local-guest-required","probe":"NanoBench.Mod native module + proof import","clock":"none until native timer implemented"},
+    {"system":"Zephyr","architecture":"aarch64","status":"existing-campaign","probe":"compute, RTOS latency","clock":"existing NanoBench clock profiles"},
+    {"system":"FreeRTOS","architecture":"aarch64","status":"existing-campaign","probe":"compute, RTOS latency","clock":"existing NanoBench clock profiles"},
+    {"system":"ThreadX","architecture":"aarch64","status":"existing-campaign","probe":"compute, RTOS latency","clock":"existing NanoBench clock profiles"}
+  ]
+}

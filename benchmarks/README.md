@@ -125,3 +125,8 @@ Early v2 smoke diagnosed the FreeRTOS assertion precisely against the pinned ups
 ## Invitados históricos (experimental)
 
 [Campaña separada](historical/README.md) con NanoOS, Research UNIX V6, MS-DOS multitarea beta, CTSS y un adaptador local para Multics. Cargas de cálculo/memoria con checksum y tiempos de consola; no comparar cifras entre arquitecturas ni con las series de regresión existentes. Los estados de invitado quedan pendientes hasta comprobar los artifacts del workflow `nanobench-historical.yml`.
+
+
+## Servicios y objetivos adicionales
+
+[Suite extendida](extended/README.md): 27 métricas POSIX, 12 observaciones fairness, perfiles NanoOS/xv6, Linux mínimo y FreeBSD ARM64, FreeDOS, y cargas/adaptadores locales para MINIX, QNX, CP/M, AmigaOS y Oberon. Se conservan relojes y semánticas separados. No se declaran invitados verificados antes de Actions. Los perfiles de scheduler/IPC y referencia bare metal anteriores se mantienen.

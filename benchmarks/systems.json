@@ -94,6 +94,65 @@
       "status": "experimental",
       "notes": "Prepared local terminal adapter only; no provisioned guest or verified measurement.",
       "source": "https://www.multicians.org/simulator.html"
+    },
+    {
+      "name": "FreeBSD 14.4",
+      "architecture": "aarch64",
+      "source": "https://download.freebsd.org/releases/VM-IMAGES/14.4-RELEASE/aarch64/Latest/",
+      "notes": "Offline UFS BASIC-CLOUDINIT QEMU profile, POSIX suite; pending guest validation.",
+      "status": "experimental"
+    },
+    {
+      "name": "Linux minimal",
+      "architecture": "aarch64",
+      "notes": "Ubuntu ARM64 kernel and static initramfs; POSIX suite; pending guest validation.",
+      "status": "experimental"
+    },
+    {
+      "name": "xv6",
+      "architecture": "riscv64",
+      "source": "https://github.com/mit-pdos/xv6-riscv",
+      "notes": "Pinned native user workload, guest uptime ticks; pending guest validation.",
+      "status": "experimental"
+    },
+    {
+      "name": "FreeDOS 1.4",
+      "architecture": "x86",
+      "source": "https://www.freedos.org/",
+      "notes": "Native DOS COM historical-v2; pending guest validation.",
+      "status": "experimental"
+    },
+    {
+      "name": "MINIX 3",
+      "architecture": "x86",
+      "source": "https://minix3.org/download/",
+      "notes": "Prepared local guest and portable POSIX workload required; not yet validated.",
+      "status": "experimental"
+    },
+    {
+      "name": "QNX Neutrino",
+      "architecture": "x86_64/aarch64",
+      "notes": "Authorized local image/SDK and portable POSIX workload required; not yet validated.",
+      "status": "experimental"
+    },
+    {
+      "name": "CP/M",
+      "architecture": "8080/z80",
+      "notes": "Prepared local guest/compiler and ANSI C proof import, no timings.",
+      "status": "experimental"
+    },
+    {
+      "name": "AmigaOS",
+      "architecture": "m68k",
+      "notes": "Authorized ROM/OS and compiler, C proof import, no timings.",
+      "status": "experimental"
+    },
+    {
+      "name": "Project Oberon",
+      "architecture": "oberon-risc",
+      "source": "https://github.com/fzipp/oberon",
+      "notes": "Native Oberon module and proof import, local guest and timing pending.",
+      "status": "experimental"
     }
   ]
 }

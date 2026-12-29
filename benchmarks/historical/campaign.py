@@ -19,9 +19,9 @@ except ImportError:
     pexpect = None  # optional, only the historical workflow needs it
 
 HERE = Path(__file__).resolve().parent
-EXPECTED = {"CPU": 449, "MEM": 385}
-WORK = {"CPU": {"iterations": 1000000}, "MEM": {"rounds": 127, "words": 256}}
-SYSTEMS = ("nano", "unix-v6", "msdos-mt-beta", "ctss", "multics")
+EXPECTED = {"CPU": 449, "MEM": 385, "FILE": 512}
+WORK = {"CPU": {"iterations": 1000000}, "MEM": {"rounds": 127, "words": 256}, "FILE": {"verified_bytes": 512}}
+SYSTEMS = ("nano", "unix-v6", "msdos-mt-beta", "freedos", "ctss", "multics")
 UNIX_NAMES = tuple("unix%d_v6_rk.dsk" % i for i in range(4))
 QEMU_NANO = ["qemu-system-aarch64", "-machine",
              "virt-8.2,virtualization=off,secure=off,gic-version=2", "-cpu",
@@ -61,7 +61,7 @@ def expect_line(child, expression, timeout=120):
 def capture_work(child, clock=time.monotonic_ns):
     """Time the observed guest markers; include emulation/terminal buffering."""
     sample = {}
-    for kind in ("CPU", "MEM"):
+    for kind in ("CPU", "MEM", "FILE"):
         expect_line(child, "HIST BEGIN " + kind)
         start = clock()
         match = expect_line(child, "HIST " + kind + r" ([0-9]+)")
@@ -257,12 +257,12 @@ def main():
     args = parser.parse_args()
     if not 2 <= args.rounds <= 50 or not re.fullmatch(r"[a-f0-9]{40}",args.revision):
         parser.error("invalid rounds or revision")
-    if args.system in ("nano","unix-v6","msdos-mt-beta") and not args.input:
+    if args.system in ("nano","unix-v6","msdos-mt-beta","freedos") and not args.input:
         parser.error("--input required")
     if args.system == "multics" and args.port is not None and not 1 <= args.port <= 65535:
         parser.error("invalid local port")
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    report = {"schema": "NanoBench-historical-v1", "system": args.system,
+    report = {"schema": "NanoBench-historical-v2", "system": args.system,
               "commit": args.revision, "source": args.source, "workload": WORK,
               "host": {"platform": platform.platform(), "machine": platform.machine()},
               "clock": "host_monotonic_ns; includes simulator and terminal I/O",
@@ -278,7 +278,7 @@ def main():
             elif args.system == "multics":
                 samples, config = multics(args.port,log,args.rounds)
             else:
-                samples, config = {"nano": nano, "unix-v6": unix, "msdos-mt-beta": dos}[args.system](
+                samples, config = {"nano": nano, "unix-v6": unix, "msdos-mt-beta": dos,"freedos":dos}[args.system](
                     args.input.resolve(),log,args.rounds)
         report.update(status="measured", samples=samples, config=config, metrics=summarize(samples))
     except Exception as exc:

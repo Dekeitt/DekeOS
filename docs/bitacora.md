@@ -740,3 +740,10 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
 - Añadidos adaptadores para NanoOS, UNIX V6, MS-DOS multitarea beta y CTSS reconstruido; Multics necesita una terminal DPS8M local preparada.
 - Nueve pruebas Python pasan localmente; el oráculo C moderno imprime ambos checksums. No hay Zig, QEMU ni SIMH en el entorno local; falta validar los invitados en Actions. No se declaran comparativas de velocidad ni mínimos de RAM equivalentes.
 - Metodología, procedencia, límites y próximas pruebas: [campaña histórica](../benchmarks/historical/README.md).
+
+
+### Ampliación de NanoBench histórico (29-12-2026)
+
+- Primera campaña: Actions 52574425948 generó cinco trabajos sin runner ni pasos; ningún resultado de invitado. El PR permanece abierto y no se fusiona.
+- Añadida suite de 27 servicios POSIX con 32 lotes y 12 observaciones de equidad. Oráculo local C ejecutado, 27 métricas, checksums y ficheros correctos; no es una comparación de invitados.
+- 21 pruebas Python pasan localmente (9 históricas, 12 nuevas); carga histórica v2 valida fichero 512 B, C89 legado también. Perfil NanoOS y xv6, Linux mínimo y FreeBSD ARM64, FreeDOS experimental; MINIX/QNX/CP-M/AmigaOS/Oberon requieren preparación local. Multics sigue sin invitado preparado. No disponibles localmente Zig/QEMU/SIMH; los arranques necesitan Actions. [Método y límites](../benchmarks/extended/README.md).

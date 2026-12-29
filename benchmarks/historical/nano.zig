@@ -2,6 +2,8 @@
 extern fn nano_call(u64, u64, u64, u64) i64;
 var cells: [256]u16 = undefined;
 var seed: u16 = 1;
+var bytes: [512]u8 = undefined;
+var got: [512]u8 = undefined;
 
 fn output(s: []const u8) void {
     var i: usize = 0;
@@ -42,6 +44,23 @@ export fn _start() callconv(.c) noreturn {
     output("HIST MEM ");
     number(s);
     output("\n");
+    output("HIST BEGIN FILE\n");
+    for (&bytes, 0..) |*v,i| v.* = @intCast(i & 127);
+    const path = "/hist";
+    const wr = nano_call(3,@intFromPtr(path.ptr),path.len,2|4|8);
+    if (wr < 3) unreachable;
+    const fd:u64=@intCast(wr);
+    if (nano_call(1,fd,@intFromPtr(&bytes),256)!=256) unreachable;
+    if (nano_call(1,fd,@intFromPtr(&bytes[256]),256)!=256) unreachable;
+    if (nano_call(4,fd,0,0)!=0) unreachable;
+    const rd=nano_call(3,@intFromPtr(path.ptr),path.len,1);
+    if (rd < 3) unreachable;
+    const read_fd:u64=@intCast(rd);
+    if (nano_call(5,read_fd,@intFromPtr(&got),256)!=256) unreachable;
+    if (nano_call(5,read_fd,@intFromPtr(&got[256]),256)!=256) unreachable;
+    if (nano_call(4,read_fd,0,0)!=0) unreachable;
+    for (bytes,got) |u,v| if (u!=v) unreachable;
+    output("HIST FILE 512\n");
     _ = nano_call(2, 0, 0, 0);
     unreachable;
 }

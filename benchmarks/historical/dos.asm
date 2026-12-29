@@ -72,10 +72,69 @@ start:
     mov ax, bx
     call number
     call newline
+    mov si, file_begin
+    call puts
+    xor di, di
+    mov cx, 512
+.file_fill:
+    mov ax, di
+    and ax, 127
+    mov [filebuf+di], al
+    inc di
+    loop .file_fill
+    mov ah, 3ch
+    xor cx,cx
+    mov dx, filename
+    int 21h
+    jc fail
+    mov bx, ax
+    mov ah, 40h
+    mov cx, 512
+    mov dx, filebuf
+    int 21h
+    jc fail
+    cmp ax, 512
+    jne fail
+    mov ah, 3eh
+    int 21h
+    jc fail
+    mov ax, 3d00h
+    mov dx, filename
+    int 21h
+    jc fail
+    mov bx, ax
+    mov ah, 3fh
+    mov cx, 512
+    mov dx, filegot
+    int 21h
+    jc fail
+    cmp ax, 512
+    jne fail
+    mov ah, 3eh
+    int 21h
+    jc fail
+    push ds
+    pop es
+    cld
+    mov si,filebuf
+    mov di,filegot
+    mov cx,512
+    repe cmpsb
+    jne fail
+    mov ah,41h
+    mov dx,filename
+    int 21h
+    jc fail
+    mov si,file_result
+    call puts
     mov dx, 0f4h ; explicit QEMU isa-debug-exit after valid result
     mov al, 10h
     out dx, al
     mov ax, 4c00h
+    int 21h
+
+fail:
+    mov ax,4c02h
     int 21h
 
 putc:
@@ -119,4 +178,9 @@ cpu_begin db 'HIST BEGIN CPU',13,10,0
 cpu_result db 'HIST CPU ',0
 mem_begin db 'HIST BEGIN MEM',13,10,0
 mem_result db 'HIST MEM ',0
+file_begin db 'HIST BEGIN FILE',13,10,0
+file_result db 'HIST FILE 512',13,10,0
+filename db 'NBFILE.DAT',0
 cells times 256 dw 0
+filebuf times 512 db 0
+filegot times 512 db 0

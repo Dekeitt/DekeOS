@@ -19,16 +19,16 @@ class HistoricalCampaignTests(unittest.TestCase):
             a = [(i+r)&1023 for i in range(256)]
             for value in a:
                 s = (s*3+value)&1023
-        self.assertEqual({"CPU":x,"MEM":s}, campaign.EXPECTED)
+        self.assertEqual({"CPU":x,"MEM":s,"FILE":512}, campaign.EXPECTED)
 
     def simulate(self, text):
         log = io.StringIO()
         with campaign.spawn([sys.executable,"-c",f"print({text!r},end='')"],log) as job:
-            return campaign.capture_work(job, clock=iter((1,5,10,20)).__next__)
+            return campaign.capture_work(job, clock=iter((1,5,10,20,30,40)).__next__)
 
     @unittest.skipIf(campaign.pexpect is None, "optional pexpect not installed")
     def test_valid_markers(self):
-        report = self.simulate("HIST BEGIN CPU\nHIST CPU 449\nHIST BEGIN MEM\nHIST MEM 385\n")
+        report = self.simulate("HIST BEGIN CPU\nHIST CPU 449\nHIST BEGIN MEM\nHIST MEM 385\nHIST BEGIN FILE\nHIST FILE 512\n")
         self.assertEqual(report["CPU"]["host_marker_ns"], 4)
         self.assertEqual(report["MEM"]["checksum"], 385)
 

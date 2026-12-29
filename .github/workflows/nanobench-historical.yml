@@ -36,6 +36,7 @@ jobs:
           "$RUNNER_TEMP/work-oracle" | tee "$OUT/host-oracle.log"
           grep -Fx 'HIST CPU 449' "$OUT/host-oracle.log"
           grep -Fx 'HIST MEM 385' "$OUT/host-oracle.log"
+          grep -Fx 'HIST FILE 512' "$OUT/host-oracle.log"
       - name: NanoOS tools
         if: matrix.system == 'nano'
         uses: ./.github/actions/setup-tools
