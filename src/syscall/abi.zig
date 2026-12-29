@@ -81,6 +81,7 @@ fn fileError(err: anyerror) Reply {
         error.AccessDenied => errno.access,
         error.NoEntry => errno.no_entry,
         error.NoSpace => errno.no_space,
+        error.Busy => errno.again,
         error.TooManyFiles => errno.too_many_files,
         error.NameTooLong => errno.name_too_long,
         error.IsDirectory => errno.is_dir,
@@ -103,7 +104,7 @@ pub fn dispatchFiles(number: u64, args: [6]u64, backend: anytype, disk: anytype,
             return .{ .value = @intCast(fd) };
         },
         close_file => {
-            table.close(args[0]) catch |err| return fileError(err);
+            disk.close(table, args[0]) catch |err| return fileError(err);
             return .{ .value = 0 };
         },
         read_file => {

@@ -2,7 +2,7 @@ import struct
 import tempfile
 import unittest
 from pathlib import Path
-from make_fat16 import make, LARGE, TOTAL, SECTOR, ROOT, DATA, NOTE_LBA, ORIGINAL, WELCOME
+from make_fat16 import make, read_files, LARGE, PIECES, RO, TOTAL, SECTOR, ROOT, DATA, NOTE_LBA, ORIGINAL, WELCOME
 
 class ImageTests(unittest.TestCase):
     def test_geometry_and_fragmented_file(self):
@@ -27,6 +27,12 @@ class ImageTests(unittest.TestCase):
             self.assertEqual(a[ROOT*SECTOR:ROOT*SECTOR+128],b[ROOT*SECTOR:ROOT*SECTOR+128])
             self.assertEqual(b[(DATA+198)*SECTOR:(DATA+326)*SECTOR],LARGE)
             self.assertEqual(len(LARGE),65536)
+            files=read_files(b)
+            self.assertEqual((files["LARGE   TXT"],files["PIECES  TXT"],files["RO      TXT"]),(LARGE,PIECES,RO))
+            leaked=bytearray(b)
+            for first in (1,33): struct.pack_into("<H",leaked,first*SECTOR+2*150,0xffff)
+            with self.assertRaises(AssertionError):
+                read_files(leaked)
     def test_never_overwrite_existing(self):
         with tempfile.TemporaryDirectory() as work:
             p=Path(work)/"existing.img"

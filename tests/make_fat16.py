@@ -63,6 +63,31 @@ def make(path, large=False):
         f.write(disk)
 
 
+
+def read_files(image):
+    """Lector independiente del kernel: {nombre: datos}. Exige espejos iguales y que
+    la FAT no marque ningún clúster que no sea de un archivo."""
+    le=lambda off: struct.unpack_from("<H",image,off)[0]
+    assert image[SECTOR:(1+FAT_SECTORS)*SECTOR]==image[(1+FAT_SECTORS)*SECTOR:ROOT*SECTOR]
+    files,owned={},set()
+    for off in range(ROOT*SECTOR,DATA*SECTOR,32):
+        if image[off]==0: break
+        if image[off]==0xe5: continue
+        cluster,size=struct.unpack_from("<HI",image,off+26)
+        data=b""
+        while len(data)<size:
+            assert 2<=cluster<TOTAL-DATA+2 and cluster not in owned
+            owned.add(cluster)
+            data+=image[(DATA+cluster-2)*SECTOR:(DATA+cluster-1)*SECTOR]
+            cluster=le(SECTOR+2*cluster)
+        assert cluster>=0xfff8 if size else cluster==0
+        name=image[off:off+11].decode("ascii")
+        assert name not in files
+        files[name]=data[:size]
+    assert owned=={c for c in range(2,TOTAL-DATA+2) if le(SECTOR+2*c)}
+    return files
+
+
 if __name__=="__main__":
     if len(sys.argv)!=2:
         raise SystemExit("uso: python3 tests/make_fat16.py NUEVO_ARCHIVO.img")

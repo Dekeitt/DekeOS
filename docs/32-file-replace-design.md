@@ -59,7 +59,8 @@ dañar el sector del directorio; evitarlo exigiría un diario, fuera de esta pro
   4 KiB.
 - **Clústeres compartidos:** se comparan tramos, no clústeres. Con 8×64 KiB, un
   máximo de 2.016 comparaciones en lugar de más de medio millón.
-- **Reserva:** el primer hueco, prolongando el tramo anterior si se puede. Respeta
+- **Reserva:** el hueco más grande (al implementarlo se descartó el primero, que
+  podía agotar los ocho tramos). Respeta
   los clústeres marcados como defectuosos. Sin sitio o con más de ocho tramos:
   `-28`, y el archivo anterior intacto.
 - **Lectura:** los 7 sectores que caben en la página DMA actual hacen de caché.

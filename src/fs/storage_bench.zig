@@ -34,7 +34,7 @@ fn measure(dev: *block.Block, comptime cached: bool) !Result {
             }
             store.commitRead(&table, fd, bytes.len);
         }
-        try table.close(fd);
+        try store.close(&table, fd);
         if (pos != length) return error.BenchFixture;
     }
     const read_ticks = cpu.nano_timer_counter() -% begin_read;

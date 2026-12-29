@@ -668,3 +668,13 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
 - La prueba de QEMU falló primero por una constante mía puesta a ojo (12 lecturas
   de montaje en vez de 8); la cuenta correcta está razonada en el código.
   [Informe](33-large-files.md).
+
+## Hito 31 — Crear y reemplazar archivos
+
+- Todo o nada ante un corte, comprobado sobre el código real con todas las
+  combinaciones de sectores pendientes. 137/137 en Small, 136/136 en Debug.
+- Tres recuentos exactos de las pruebas nuevas estaban mal en la primera versión;
+  se corrigieron razonando la cuenta, no copiando el resultado.
+- Dieciséis errores introducidos a propósito: 15 detectados. El que faltaba (restos
+  de memoria en el sobrante del último sector) tiene ahora su prueba.
+- Guardar 16 B pasa de 0,22 a 0,99 ms en TCG. Es el precio de la garantía.

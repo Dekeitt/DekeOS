@@ -9,8 +9,9 @@ import subprocess
 import sys
 import tempfile
 import time
-from make_fat16 import make, LARGE, PIECES, NOTE_LBA, ORIGINAL, PERSISTED, WELCOME, SECTOR, FAT_SECTORS
+from make_fat16 import make, LARGE, PIECES, RO, read_files, NOTE_LBA, ORIGINAL, PERSISTED, WELCOME, SECTOR, FAT_SECTORS
 
+SHORT=b"nota corta"
 # Arranque, un sector de cada FAT y raíz; LARGE y PIECES caen cada uno en otro
 # sector de FAT, que se lee en sus dos espejos.
 MOUNT_LARGE=4+2+2
@@ -66,7 +67,7 @@ def boot(kernel,memory,image,mode):
             until(b"NANO_STORAGE_REJECT_OK")
         else:
             until(b"disk> ")
-            assert b"STORAGE: FAT16 clusters=8123 files="+(b"6" if mode=="large" else b"4") in transcript
+            assert b"STORAGE: FAT16 clusters=8123 files="+{"large":b"6","replace":b"6","after":b"8"}.get(mode,b"4") in transcript
             if mode=="write":
                 request(b"probe",b"STORAGE USER OK")
                 request(b"ls",b"/welcome.txt\n/note.txt\n/ro.txt\n/empty.txt\n")
@@ -89,7 +90,23 @@ def boot(kernel,memory,image,mode):
                     reply=request(b"cat "+name,data[:64])
                     assert reply.endswith(data+b"\ndisk> ") and len(reply)<len(data)+64, name
                 request(b"put /large.txt X",b"ERR ACCESS")
+            elif mode=="replace":
+                request(b"cp /large.txt /copy.txt",b"SAVED")
+                request(b"cp /pieces.txt /large.txt",b"SAVED")
+                request(b"save /note.txt "+SHORT,b"SAVED")
+                request(b"save /new.x "+SHORT*3,b"SAVED")
+                request(b"cat /note.txt",SHORT+b"\ndisk> ")
+                request(b"ls",b"/pieces.txt\n/copy.txt\n/new.x\n")
+                request(b"save /ninth X",b"ERR NOSPACE")
+                request(b"save /ro.txt X",b"ERR ACCESS")
+                request(b"save /bad.name X",b"ERR INVALID")
+                request(b"cp /note.txt /note.txt",b"ERR BUSY")
+                request(b"cat /note.txt",SHORT+b"\ndisk> ")
+            elif mode=="after":
+                for name,data in ((b"/copy.txt",LARGE),(b"/large.txt",PIECES),(b"/new.x",SHORT*3)):
+                    assert request(b"cat "+name,data[:16]).endswith(data+b"\ndisk> "), name
             elif mode=="readonly":
+                request(b"save /note.txt FAIL",b"ERR ACCESS")
                 request(b"put /note.txt FAIL",b"ERR ACCESS")
                 request(b"cat /note.txt",PERSISTED)
             send(b"exit\n")
@@ -99,7 +116,12 @@ def boot(kernel,memory,image,mode):
         end=re.search(rb"STORAGE: restored=(\d+) reads=(\d+) writes=(\d+) flushes=(\d+)",transcript)
         assert start and end and int(start[2])==int(start[3])+1==int(end[1])
         assert int(start[1])==int(mode=="readonly")
-        assert int(end[3])==int(end[4])==int(mode=="write")
+        if mode=="replace":
+            # 128+24+1+1 sectores de datos, publicar cuatro y dos FLUSH por guardado;
+            # el resto son las dos FAT al enlazar y al liberar.
+            assert int(end[4])==8 and int(end[3])>=128+24+1+1+4, end[0]
+        else:
+            assert int(end[3])==int(end[4])==int(mode=="write")
         assert b"STORAGE: range_reject=2" in transcript
         if mode=="large":
             # 128 sectores en grupos de 7 y un grupo por cada tramo de tres.
@@ -141,6 +163,12 @@ def smoke(kernel,memory):
         before=large.read_bytes()
         boot(kernel,memory,large,"large")
         assert large.read_bytes()==before
+        boot(kernel,memory,large,"replace")
+        written=large.read_bytes()
+        assert read_files(written)=={"WELCOME TXT":WELCOME,"NOTE    TXT":SHORT,"RO      TXT":RO,"EMPTY   TXT":b"",
+                                     "LARGE   TXT":PIECES,"PIECES  TXT":PIECES,"COPY    TXT":LARGE,"NEW     X  ":SHORT*3}
+        boot(kernel,memory,large,"after")
+        assert large.read_bytes()==written
         corrupt=Path(work)/"corrupt.img"
         make(corrupt)
         broken=bytearray(corrupt.read_bytes())
@@ -148,7 +176,7 @@ def smoke(kernel,memory):
         corrupt.write_bytes(broken)
         boot(kernel,memory,corrupt,"corrupt")
         assert corrupt.read_bytes()==broken
-        print(f"STORAGE OK: {memory} MiB, persistencia tras reinicio, 64 KiB, RO, FAT corrupta rechazada, "
+        print(f"STORAGE OK: {memory} MiB, persistencia tras reinicio, 64 KiB, reemplazo y creación, RO, FAT corrupta rechazada, "
               f"único sector {NOTE_LBA}, SHA256={hashlib.sha256(expected).hexdigest()}")
 
 

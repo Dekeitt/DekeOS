@@ -13,7 +13,7 @@ const App = struct {
         // Comprueba EFAULT sin consumir offset y rango inválido en la ABI real.
         if (client.nano_call(5,@intCast(fd),0x0a000000,1) != -14 or
             client.nano_call(5,@intCast(fd),0,257) != -90 or
-            client.nano_call(3,@intFromPtr(path.ptr),path.len,14) != -13) client.exit(7);
+            client.nano_call(3,@intFromPtr(path.ptr),path.len,15) != -13) client.exit(7);
         var bytes: [note.size+1]u8 = undefined;
         const got = client.nano_call(5,@intCast(fd),@intFromPtr(&bytes),bytes.len);
         const closed = client.nano_call(4,@intCast(fd),0,0);

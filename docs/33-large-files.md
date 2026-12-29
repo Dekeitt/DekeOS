@@ -43,4 +43,46 @@ ciclos y clústeres compartidos. Todo volumen aceptado antes sigue siéndolo.
   lecturas exactas en la sesión y la imagen del host intacta.
 - 135/135 pasos en Small, 134/134 en Debug, benchmarks de CI en local.
 
+## Entrega 2: crear y reemplazar
+
+Abrir con «truncar» (8) empieza un reemplazo; con «crear» (4), también si el archivo
+no existe. `write` añade al final y `close` lo confirma. Está en
+`src/fs/fat_replace.zig`.
+
+| Situación | Resultado |
+|---|---|
+| El programa muere o sale sin cerrar | Queda el archivo anterior |
+| Error al escribir, más de 64 KiB o sin sitio | Se descarta entero, aunque se cierre |
+| Abierto por otro, u otro reemplazo en curso | `-11` |
+| Leer y reemplazar con el mismo descriptor | `-13` |
+| Noveno archivo o directorio lleno | `-28` |
+| Fallo justo al publicar | `-5` en todo el volumen hasta remontar: no se sabe qué quedó |
+
+**Cambio sobre el diseño:** se reserva en el hueco más grande, no en el primero. El
+primero podía agotar los ocho tramos en huecos sueltos habiendo sitio seguido.
+
+| Guardar, 32 MiB, TCG, 18 muestras | Peticiones | Mediana |
+|---|---:|---:|
+| 16 B dentro del sector, como antes | 3 | 0,22 ms |
+| 16 B reemplazando | 15 | 0,99 ms |
+| 4 KiB | 19 | 1,36 ms |
+| 64 KiB | 139 | 8,59 ms |
+
+Las escrituras van de sector en sector: agruparlas exigiría más RAM.
+
+### Verificación
+
+- El barrido de cortes corre sobre el código real: siete guardados en seis
+  situaciones del directorio, de 355 a 483 cortes cada una, y una muestra de 400 por
+  grupo con 64 KiB. Todos montan y conservan lo confirmado.
+- Fallo inyectado en cada una de las 14 peticiones de un guardado: nunca se anuncia
+  un guardado que no esté confirmado, y después se puede volver a guardar.
+- Clústeres defectuosos, falta de sitio y 300 guardados al azar, comparando la
+  memoria con el volumen vuelto a montar y sin espacio perdido.
+- Se estropeó el código de 16 maneras; las pruebas detectaron 15. Faltaba comprobar
+  que el sobrante del último sector va a cero; añadida.
+- En QEMU, la shell de disco copia 64 KiB, reemplaza y crea. La imagen se revisa con
+  un lector independiente en Python y, a mano, con mtools.
+- 137/137 pasos en Small, 136/136 en Debug.
+
 TCG no mide hardware; un disco real tendrá otras latencias.

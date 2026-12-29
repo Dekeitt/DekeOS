@@ -66,7 +66,8 @@ No usar archivos de información real, rutas de dispositivos ni medios físicos.
   no revisa clústeres libres ni todas las entradas no utilizadas.
 - Lectura de archivos fragmentados, peek/commit del offset tras copiar
   a EL0. Escritura **solo en archivos existentes, no RO, de un clúster,
-  dentro de su tamaño asignado**. No crear, truncar, ampliar ni modificar
+  dentro de su tamaño asignado** (crear y reemplazar, desde el
+  [hito 31](33-large-files.md)). No crear, truncar, ampliar ni modificar
   las FAT o el directorio. Read-modify-write de un sector, luego FLUSH.
   No hay garantía transaccional si se interrumpe una escritura ni
   compatibilidad frente a montajes concurrentes.
