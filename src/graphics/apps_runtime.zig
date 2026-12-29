@@ -337,7 +337,7 @@ fn prepare(backing: ?*FatStore) !usize {
         fp.reset(&slot.fp);
         slot.frame.elr = slot.p.entry;
         slot.frame.spsr = protocol.user_spsr;
-        slot.sp = elf.stack_top;
+        slot.sp = slot.p.sp;
         slot.state = .ready;
         slot.pending = false;
         slot.audited = 0;
