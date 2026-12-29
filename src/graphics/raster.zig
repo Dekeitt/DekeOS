@@ -10,6 +10,16 @@ pub const Point = struct { x: i32, y: i32 };
 pub const Rect = struct { x: i32, y: i32, w: i32, h: i32 };
 pub const Region = struct {
     x: u32, y: u32, w: u32, h: u32,
+    pub fn contains(a: Region, b: Region) bool {
+        return b.x >= a.x and b.y >= a.y and b.x + b.w <= a.x + a.w and b.y + b.h <= a.y + a.h;
+    }
+    pub fn intersect(a: Region, b: Region) ?Region {
+        const x = @max(a.x, b.x);
+        const y = @max(a.y, b.y);
+        const right = @min(a.x + a.w, b.x + b.w);
+        const bottom = @min(a.y + a.h, b.y + b.h);
+        return if (x < right and y < bottom) .{ .x = x, .y = y, .w = right - x, .h = bottom - y } else null;
+    }
     pub fn unite(a: Region, b: Region) Region {
         const x = @min(a.x, b.x);
         const y = @min(a.y, b.y);
@@ -38,8 +48,7 @@ pub const Surface = struct {
             return;
         };
         // Habitual tras pintar un fondo: no cambia nada.
-        if (region.x >= old.x and region.y >= old.y and
-            region.x + region.w <= old.x + old.w and region.y + region.h <= old.y + old.h) return;
+        if (old.contains(region)) return;
         self.dirty = old.unite(region);
     }
     pub fn clearDirty(self: *Surface) void {
@@ -97,16 +106,17 @@ pub const Surface = struct {
             const shown = right - start;
             const visible = (~@as(u32, 0) >> @intCast(hidden)) & (if (shown >= 32) ~@as(u32, 0) else ~(~@as(u32, 0) >> @intCast(shown)));
             const glyph = font.glyph(c);
-            var row = self.offset(r.x, r.y);
+            const columns = &spread[scale - 1];
+            // Dirección del borde izquierdo del glifo: puede caer antes de `r`.
+            var row = self.offset(r.x, r.y) +% start -% skip.x;
             for (skip.y..skip.y + r.h) |y| {
-                const bits: u32 = glyph[y >> @intCast(scale - 1)];
-                var left = visible & (if (scale == 1) bits << 27 else double(bits) << 22);
+                var left = visible & columns[glyph[y >> @intCast(scale - 1)]];
                 while (left != 0) {
                     const column = @clz(left);
                     left ^= @as(u32, 1 << 31) >> @intCast(column);
-                    self.pixels[row + start + column - skip.x] = color(value);
+                    self.pixels[row +% column] = color(value);
                 }
-                row += self.stride;
+                row +%= self.stride;
             }
         }
         self.mark(r);
@@ -121,10 +131,15 @@ pub const Surface = struct {
         };
         return total;
     }
-    /// Duplica cada uno de los cinco bits de una fila de glifo.
-    fn double(b: u32) u32 {
-        return 3 * ((b & 1) | (b & 2) << 1 | (b & 4) << 2 | (b & 8) << 3 | (b & 16) << 4);
-    }
+    /// Fila de glifo → columnas desde el bit 31, a escala 1 y 2.
+    const spread = blk: {
+        var table: [2][32]u32 = undefined;
+        for (&table[0], &table[1], 0..) |*single, *double, b| {
+            single.* = b << 27;
+            double.* = 3 * ((b & 1) | (b & 2) << 1 | (b & 4) << 2 | (b & 8) << 3 | (b & 16) << 4) << 22;
+        }
+        break :blk table;
+    };
     pub fn clear(self: *Surface, value: u32) void {
         self.fill(.{ .x = 0, .y = 0, .w = @intCast(self.width), .h = @intCast(self.height) }, value);
     }

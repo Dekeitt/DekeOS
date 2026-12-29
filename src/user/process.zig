@@ -12,7 +12,7 @@ const protocol = @import("protocol.zig");
 const sys = @import("../syscall/kernel.zig");
 const vfs = @import("../fs/vfs.zig");
 const std = @import("std");
-const scrub = @import("../memory/boot_scrub.zig");
+const zero_page = @import("../memory/zero_page.zig");
 
 extern const nano_shell_image: u8;
 extern const nano_shell_image_end: u8;
@@ -178,7 +178,7 @@ pub fn checkRetired(addresses: []const paging.ImageMapping, frames: []const u64,
     for (frames) |pa| {
         if (physical.allocator.state(pa) != .free or !virtual.isWritableIdentityFrame(pa))
             return error.ProcessFrameNotRecovered;
-        if (!scrub.isZero(@ptrFromInt(pa))) return error.ProcessFrameNotScrubbed;
+        if (!zero_page.isZero(@ptrFromInt(pa))) return error.ProcessFrameNotScrubbed;
     }
 }
 

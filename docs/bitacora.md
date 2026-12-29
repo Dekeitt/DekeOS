@@ -690,3 +690,16 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
   cursor no se dibuja donde sobra.
 - Los benchmarks comprobaban una escritura y un FLUSH por guardado; ahora exigen seis
   y dos, exactos, porque la nota se reemplaza entera. [Informe](33-large-files.md).
+
+## Hito 32 — Un kernel más ligero
+
+- 556 → 288 KiB en uso y 368.016 → 250.898 instrucciones de arranque.
+  137/137 en Small, 136/136 en Debug.
+- La primera versión de las franjas *subía* el arranque a 378.636 instrucciones: cada
+  franja recorría todas las órdenes. Lo arreglaron descartar por altura, no pintar
+  dos veces los paneles y una tabla para el texto.
+- La primera caché de nombres del DTB fallaba en 130 de 219 consultas, porque `reg` e
+  `interrupts` chocaban. Con los offsets reales delante se eligió otra ranura: 61.
+- Los benchmarks de GPU daban por hecho una transferencia por región; ahora cuentan
+  una por franja, exacta. El compositor de referencia ocupa una página más.
+- La primera pantalla tarda unos 0,2 ms más. [Informe](34-light-kernel.md).

@@ -590,3 +590,27 @@ test "dos raíces comparten el kernel y separan la ventana EL0" {
     }
     try t.expect(!kernel.matchesPage(&storage, process_stack_va, pages[0], .user_data));
 }
+
+test "todo marco sucio se limpia al entregarlo" {
+    const t = @import("std").testing;
+    var storage: Fake = .{};
+    @memset(@as([*]u8, @ptrCast(&storage.tables))[0..@sizeOf(@TypeOf(storage.tables))], 0xa5);
+    var process = try ProcessBranch.create(&storage, &.{
+        .{ .va = user_code_va, .kind = .user_code },
+        .{ .va = user_code_va + page_size, .kind = .user_data },
+    });
+    for (process.mappings[0..process.count]) |mapping|
+        for (storage.table(mapping.pa)) |word| try t.expectEqual(@as(u64, 0), word);
+    // Las tablas: solo las entradas que se acaban de escribir.
+    for (process.frames[0..2], [_]usize{ 1, process.count }) |pa, expected| {
+        var used: usize = 0;
+        for (storage.table(pa)) |entry| used += @intFromBool(entry != 0);
+        try t.expectEqual(expected, used);
+    }
+    process.destroy(&storage);
+    @memset(@as([*]u8, @ptrCast(&storage.tables))[0..@sizeOf(@TypeOf(storage.tables))], 0xa5);
+    var user = try UserBranch.create(&storage, 0x40100000);
+    defer user.destroy(&storage);
+    for ([_]u64{ user.dataPA(), user.stackPA() }) |pa|
+        for (storage.table(pa)) |word| try t.expectEqual(@as(u64, 0), word);
+}

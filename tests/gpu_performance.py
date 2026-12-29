@@ -22,13 +22,19 @@ GPU = rb"GPU FRAME seq=(\d+) batches=(\d+) draws=(\d+) fill_pixels=(\d+) raster_
 FRAME = rb"APPS: frame=(\d+) rect=(\d+),(\d+),(\d+),(\d+) bytes=(\d+)\r?\n"
 
 
+def strips(regions):
+    """Transferencias: una por franja de 24 filas."""
+    return sum((r[3]+23)//24 for r in regions)
+
+
 def parse_metrics(gpu, frame, hz):
     fields=list(map(int,gpu.groups()[:10]))
     seq,batches,draws,pixels,raster,transfer,flush,commands,size,flushed=fields
     regions=[tuple(map(int,r.split(b","))) for r in gpu[11].split(b";")]
     nr,x,y,w,h,reported=map(int,frame.groups())
     assert seq==nr and batches>0 and batches<=draws<=16*batches and pixels>0
-    assert len(regions) in (1,2) and commands==len(regions)+1
+    # Todas las franjas y un único FLUSH.
+    assert len(regions) in (1,2) and commands==strips(regions)+1
     assert all(0<=a<WIDTH and 0<=b<HEIGHT and 0<c<=WIDTH-a and 0<d<=HEIGHT-b for a,b,c,d in regions)
     if len(regions)==2:
         a,b,c,d=regions[0]; e,f,g,k=regions[1]
@@ -151,12 +157,11 @@ def session(kernel,memory,backend,measure=False):
             restored=until(rb"PERSIST: restored=(\d+) reads=(\d+) writes=0 flushes=0")[0]
             assert initial[1]==restored[1] and image.read_bytes()==original
             private=until(rb"APPS: contexts=4 private_pages=(\d+) mailbox=\d+ free=(\d+)")[0]
-            # El compositor de referencia, sin daño preciso, cabe en una página de código.
-            pages={"union":24,"precise":25}[backend]
-            assert int(private[1])==pages and int(initial[1])-int(private[2])==pages+79
+            pages=25
+            assert int(private[1])==pages and int(initial[1])-int(private[2])==pages+12
             summary=until(rb"INPUT: summary keyboard_irq=(\d+) mouse_irq=(\d+) empty_irq=(\d+)")[0]
             assert int(summary[1])>0 and int(summary[2])>0
-            result={"samples":frames,"captures":captures,"free_restored":int(restored[1]),"dynamic_pages":pages+79,"frequency":frequency}
+            result={"samples":frames,"captures":captures,"free_restored":int(restored[1]),"dynamic_pages":pages+12,"frequency":frequency}
             if measure:
                 result.update(serial=bytes(serial),host_ms=(time.monotonic_ns()-host_begin)/1e6,
                               host_cpu_ms=(process_cpu_ticks(proc.pid)-cpu_begin)*1000/os.sysconf("SC_CLK_TCK"),

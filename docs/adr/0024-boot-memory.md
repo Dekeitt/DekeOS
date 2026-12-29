@@ -2,6 +2,8 @@
 
 Estado: aceptado, [CI #138](https://github.com/Dekeitt/nano-os/actions/runs/52309748318).
 
+El saneado al arrancar lo retira el [ADR 0033](0033-strip-rendering.md).
+
 Contexto: DTB de QEMU virt directo vive solo durante arranque. Reservar
 todo el MiB consume RAM utilizable. En otros boot paths pueden existir
 consumidores, initrd o reservas que impiden reutilizarlo.

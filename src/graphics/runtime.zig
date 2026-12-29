@@ -79,7 +79,7 @@ pub fn run() !void {
         } else |_| {} // fail-stop, no reutilizar memoria potencialmente activa
     };
     try gpu.configure();
-    try gpu.create(scene.width, scene.height, fb, byte_count);
+    try gpu.create(scene.width, scene.height, fb, scene.height);
     uart.write("GFX: device=");
     uart.writeHex(base);
     uart.write(" width=");

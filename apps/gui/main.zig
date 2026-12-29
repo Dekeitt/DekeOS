@@ -141,6 +141,8 @@ const Painter = struct {
     }
     fn box(p:*Painter,x:i32,y:i32,w:i32,h:i32,color:u32) void {
         const r=(Rect{.x=x,.y=y,.w=w,.h=h}).intersect(p.dirty) orelse return;
+        // Tapa todo lo anterior: no hace falta pintarlo.
+        if(std.meta.eql(r,p.dirty)) { p.count=0;p.area=0; }
         const area:u32=@intCast(r.w*r.h);
         if(p.count==16 or p.area+area>W*H*2) p.flush();
         p.batch[p.count]=.{.x=@intCast(r.x),.y=@intCast(r.y),.w=@intCast(r.w),.h=@intCast(r.h),.color=color};
@@ -174,8 +176,12 @@ fn paint(s:*const State,dirty:Rect) void {
     p.text(8,5,"NANOOS",2,0xf3f6fa,120);
     p.text(236,8,"TAB / ESC",1,0x9caec2,80);
     for(panels,0..) |r,id| {
-        p.box(r.x,r.y,r.w,r.h,0x445568);
-        p.box(r.x+1,r.y+1,r.w-2,r.h-2,0x152334);
+        // Cuatro bordes y el cuerpo bajo el título: nada se pinta dos veces.
+        p.box(r.x,r.y,r.w,1,0x445568);
+        p.box(r.x,r.y+r.h-1,r.w,1,0x445568);
+        p.box(r.x,r.y,1,r.h,0x445568);
+        p.box(r.x+r.w-1,r.y,1,r.h,0x445568);
+        p.box(r.x+1,r.y+23,r.w-2,r.h-24,0x152334);
         p.box(r.x+1,r.y+1,r.w-2,22,if(s.focus==id and s.alive[id]) accents[id] else 0x33465a);
         p.text(r.x+8,r.y+5,titles[id],2,if(s.focus==id and s.alive[id]) 0x102032 else 0xf3f6fa,r.w-16);
         p.box(r.x+8,r.y+65,r.w-16,1,0x33465a);

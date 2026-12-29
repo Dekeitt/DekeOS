@@ -19,8 +19,8 @@ def validate_boot_memory(output: bytes, memory_mib: int, probes: bool,
     if recovered != reclaim * 255 or (expected_reclaim is not None and reclaim != expected_reclaim):
         raise ValueError("páginas DTB reclamadas incorrectas")
     if probes and (b"BOOTMEM: mappings verified" not in output or
-                   (b"BOOTMEM: scrub verified" in output) != bool(reclaim)):
-        raise ValueError("faltan comprobaciones de saneado o permisos")
+                   (b"BOOTMEM: poison verified" in output) != bool(reclaim)):
+        raise ValueError("faltan la prueba con RAM sucia o los permisos")
     pmm = re.search(rb"PMM: total=([0-9]+) reserved=([0-9]+) free=([0-9]+) bitmap=([0-9]+) capacity=([0-9]+)\r?\n", output)
     if not pmm:
         raise ValueError("faltan contadores del PMM")
@@ -110,7 +110,7 @@ def validate(output: bytes, memory_mib: int = 32, probes: bool = True) -> int:
     else:
         markers += [b"NANO_IDLE_READY"]
         if any(m in output for m in (b"EXC: BRK ", b"MEM: probe", b"NANO_MEM_OK", b"EXC: DATA_ABORT ", b"PMM: probe_pages=",
-                                    b"BOOTMEM: scrub verified", b"BOOTMEM: mappings verified", b"MMU: alias=", b"HEAP: packed=", b"NANO_HEAP_OK", b"SCHED: stack_a=", b"SCHED: switches=",
+                                    b"BOOTMEM: poison verified", b"BOOTMEM: mappings verified", b"MMU: alias=", b"HEAP: packed=", b"NANO_HEAP_OK", b"SCHED: stack_a=", b"SCHED: switches=",
                                     b"NANO_SCHED_OK", b"USER: ", b"USER stdout:", b"SYSCALL: ", b"NANO_USER_READY", b"NANO_USER_OK",
                                     b"NANO_SYSCALL_OK", b"PROC: ", b"ELF stdout:", b"ELF cross:", b"NANO_PROCESS_OK", b"VFS:", b"VFS user:", b"NANO_VFS_OK", b"NANO_TIMER_OK")):
             raise ValueError("autopruebas presentes en el arranque normal")

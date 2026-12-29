@@ -49,7 +49,7 @@ recorte dentro del texto. La fuente 5×7 pasa del compositor al kernel.
 
 `APPS: frame=…` se escribía en cada repintado: unos 45 bytes, casi 4 ms a 115.200
 baudios en una placa real (cálculo, no medida). Ahora solo aparece si el kernel
-arranca con `-append frame-log`, leído de `/chosen/bootargs`. Las pruebas lo piden,
+arranca con `-append frame-log` (`log` desde el [hito 32](34-light-kernel.md)), leído de `/chosen/bootargs`. Las pruebas lo piden,
 de modo que comprueban el mismo binario que se entrega. `zig build persistent` no.
 
 ## Sonda de plazo de disco

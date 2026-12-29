@@ -18,7 +18,7 @@ const vfs = @import("../fs/vfs.zig");
 const timer = @import("../drivers/generic_timer.zig");
 const std = @import("std");
 const audit = @import("../audit.zig");
-const scrub = @import("../memory/boot_scrub.zig");
+const zero_page = @import("../memory/zero_page.zig");
 
 extern fn nano_resume_user(*const Frame, u64) u64;
 extern fn nano_user_return() void;
@@ -213,7 +213,7 @@ fn revoke() !void {
     @memset(bytes, 0);
     try physical.allocator.free(pa);
     if (physical.allocator.state(pa) != .free) return error.SharedFrameLeak;
-    if (!scrub.isZero(@ptrCast(@alignCast(bytes)))) return error.SharedNotScrubbed;
+    if (!zero_page.isZero(@ptrCast(@alignCast(bytes)))) return error.SharedNotScrubbed;
     shared = null;
     revocations += 1;
 }

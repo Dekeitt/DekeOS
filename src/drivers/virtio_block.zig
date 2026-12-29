@@ -175,6 +175,7 @@ pub const Block = struct {
         // hasta reset confirmado; errores de estado completados también son fail-stop.
         errdefer |err| {
             b.ready = false;
+            uart.alert();
             uart.write("BLOCK: request failed kind="); uart.writeDecimal(kind);
             uart.write(" reason="); uart.write(error_name.of(err)); uart.write("\n");
         }
