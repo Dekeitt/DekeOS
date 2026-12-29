@@ -120,3 +120,13 @@ Early v2 smoke diagnosed the FreeRTOS assertion precisely against the pinned ups
 - Replay [52354860277](https://github.com/Dekeitt/nano-os/actions/runs/52354860277) correctly rejected inconsistent provenance: syscall campaign had labelled the archived guest with the current harness HEAD. Pass the explicitly verified guest revision through the syscall CLI; normal runs still default to the checked-out HEAD. No policy approved.
 - IA-32 [52354860220](https://github.com/Dekeitt/nano-os/actions/runs/52354860220): bare reference passed; the exact formerly validated Kolibri nightly returned HTTP 404. Acquisition now emits structured status and optionally reads repository variable `KOLIBRI_IMAGE_MIRROR` (authorized HTTPS mirror of the exact original image, verified against the unchanged SHA-256). A missing or mismatched image fails the comparison; independent bare results survive. No silently changed OS version, no OS image uploaded.
 - IA-32 acquisition fixed: upstream compresses older builds in place, so the pinned image moved from `.img` to `.img.zst`. Both official names are tried and the unchanged SHA-256 is checked on the decompressed bytes. Same OS version, no policy change; `KOLIBRI_IMAGE_MIRROR` remains as a last resort.
+
+
+## Invitados históricos (experimental)
+
+[Campaña separada](historical/README.md) con NanoOS, Research UNIX V6, MS-DOS multitarea beta, CTSS y un adaptador local para Multics. Cargas de cálculo/memoria con checksum y tiempos de consola; no comparar cifras entre arquitecturas ni con las series de regresión existentes. Los estados de invitado quedan pendientes hasta comprobar los artifacts del workflow `nanobench-historical.yml`.
+
+
+## Servicios y objetivos adicionales
+
+[Suite extendida](extended/README.md): 27 métricas POSIX, 12 observaciones fairness, perfiles NanoOS/xv6, Linux mínimo y FreeBSD ARM64, FreeDOS, y cargas/adaptadores locales para MINIX, QNX, CP/M, AmigaOS y Oberon. Se conservan relojes y semánticas separados. No se declaran invitados verificados antes de Actions. Los perfiles de scheduler/IPC y referencia bare metal anteriores se mantienen.

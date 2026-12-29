@@ -747,3 +747,31 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
   del hito 34.
 - Un error deliberado pasó desapercibido y otro sigue sin prueba que lo provoque.
   [Informe](37-user-window.md).
+
+## 2026-12-29 — Campaña experimental de invitados históricos
+
+- Carga común de aritmética de 16 bits y memoria, con oráculos 449 y 385. NanoOS usa solo un demo EL0 aislado: no cambia el kernel.
+- Añadidos adaptadores para NanoOS, UNIX V6, MS-DOS multitarea beta y CTSS reconstruido; Multics necesita una terminal DPS8M local preparada.
+- Nueve pruebas Python pasan localmente; el oráculo C moderno imprime ambos checksums. No hay Zig, QEMU ni SIMH en el entorno local; falta validar los invitados en Actions. No se declaran comparativas de velocidad ni mínimos de RAM equivalentes.
+- Metodología, procedencia, límites y próximas pruebas: [campaña histórica](../benchmarks/historical/README.md).
+
+
+### Ampliación de NanoBench histórico (29-12-2026)
+
+- Primera campaña: Actions 52574425948 generó cinco trabajos sin runner ni pasos; ningún resultado de invitado. El PR permanece abierto y no se fusiona.
+- Añadida suite de 27 servicios POSIX con 32 lotes y 12 observaciones de equidad. Oráculo local C ejecutado, 27 métricas, checksums y ficheros correctos; no es una comparación de invitados.
+- 21 pruebas Python pasan localmente (9 históricas, 12 nuevas); carga histórica v2 valida fichero 512 B, C89 legado también. Perfil NanoOS y xv6, Linux mínimo y FreeBSD ARM64, FreeDOS experimental; MINIX/QNX/CP-M/AmigaOS/Oberon requieren preparación local. Multics sigue sin invitado preparado. No disponibles localmente Zig/QEMU/SIMH; los arranques necesitan Actions. [Método y límites](../benchmarks/extended/README.md).
+
+### Validación real local y correcciones (29-12-2026)
+
+- Se consiguió Zig 0.15.2, QEMU 10.0.13 y Open SIMH fijado a `87eb7d5e96f9ce0ee6ac183e20160e5c486b0712`. `zig build` 7/7; `zig build check unit` 58/58, 140/140 pruebas; ambos demos aislados 9/9. Las 24 pruebas Python pasan.
+- NanoOS, Research UNIX V6 y FreeDOS: seis ejecuciones reales por perfil, 449/385/512 correctos. V6: el disco original tiene tres duplicados en la lista de libres según icheck; se formatea RK4 desechable y monta en /tmp, sin cambiar la fuente. FreeDOS: COMMAND.COM está en FREEDOS/BIN. Se fijan hashes de las descargas.
+- NanoOS 9 métricas EL0 en 32, 8, 4 y 2 MiB; Linux ARM64 Debian 6.12.122-1 y FreeBSD 14.4 ARM64, 27 métricas POSIX y 12 observaciones de equidad cada uno; xv6 11 métricas en ticks. FreeBSD requiere YAML #cloud-config/runcmd, no script suelto. Son ejecuciones exploratorias TCG, no ranking ni resultados del runner Ubuntu. [Evidencia local](../benchmarks/verification/2026-12-29-local.json).
+- MS-DOS multitarea beta mostró banner 4.00 pero no ejecutó HIST.COM; probado PC/ISA PC y 1/16 MiB. CTSS requiere terminal local/Docker; Multics necesita imagen preparada. Se mantienen como perfiles manuales explícitos (include_unvalidated), sin ocultar fallos ni modificar los checks del kernel. MINIX/QNX/CP-M/Amiga/Oberon y barridos Linux/FreeBSD menores siguen pendientes.
+- `zig build test` NO está verde: 140/151 pasos; 140/140 pruebas unitarias, nueve fallos QMP por sockets Unix no permitidos y un fallo de alineación en mem_smoke previo al marcador esperado, aún no resuelto. El PR no cambia código de producción ni las pruebas existentes. Actions 52577541078 y 52577541392 (intento 2) fallaron sin runner ni pasos; motivo exacto no visible. No declarar hito completamente verificado.
+
+### Revalidación tras integrar H35 (29-12-2026)
+
+- Main avanzó por PR #41 a `ea45933baa946654d3bb6533d20dade4001ff03c`; se integró sin perder ninguna entrada de la bitácora. El cambio de ABI de H35 obliga a recompilar ambos programas EL0.
+- Zig 0.15.2: build 7/7, check/unit 58/58 con 142/142 pruebas, shell-image 9/9 para ambos perfiles. NanoOS H35 completó seis ejecuciones históricas con 449/385/512 y las nueve métricas EL0 a 32/8/4/2 MiB. [Evidencia H35](../benchmarks/verification/2026-12-29-h35.json). Los demás SO se prueban con ejecutables independientes de H35; sus resultados anteriores permanecen separados.
+- H35 baseline local `zig build test`: 148/159 pasos; 142/142 unitarias, nueve fallos por sockets QMP no permitidos y la misma excepción de alineación en mem_smoke. El PR #41 reporta 160/160 Small y 159/159 Debug en su entorno; no se ha reproducido la suite completa aquí. Actions de este repositorio siguen sin runner. No cambia producción, ABI ni checks existentes; esta campaña se entrega como experimental, no como hito íntegramente verificado.

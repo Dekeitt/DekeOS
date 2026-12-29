@@ -1,0 +1,231 @@
+name: NanoBench extended guest services
+on:
+  push:
+    paths:
+      - 'benchmarks/extended/**'
+      - 'benchmarks/test_extended.py'
+      - '.github/workflows/nanobench-extended.yml'
+  workflow_dispatch:
+    inputs:
+      sweep:
+        description: 'Also try smaller configured RAM capacities (exploratory)'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  oracle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m unittest discover -s benchmarks -p test_extended.py
+          mkdir -p "$RUNNER_TEMP/extended"
+          cc -std=c99 -O2 -Wall -Wextra -Werror benchmarks/extended/posix.c -o "$RUNNER_TEMP/extended/bench"
+          (cd "$RUNNER_TEMP/extended"; timeout 90 ./bench >host-oracle.log)
+          python3 benchmarks/extended/report.py --log "$RUNNER_TEMP/extended/host-oracle.log" --output "$RUNNER_TEMP/extended/host-oracle.json" --profile posix-v1 --system host-oracle --revision "$GITHUB_SHA" --source 'CI host functional oracle, not guest'
+          cc -std=c89 -pedantic -Wall -Wextra -Werror benchmarks/extended/legacy.c -o "$RUNNER_TEMP/extended/legacy"
+          (cd "$RUNNER_TEMP/extended"; ./legacy >legacy-oracle.log)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: extended-host-oracle
+          path: ${{ runner.temp }}/extended/*.log
+          retention-days: 90
+  arm64:
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [nano, linux-min, freebsd]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    env:
+      SYSTEM: ${{ matrix.system }}
+      SWEEP: ${{ inputs.sweep || false }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Tools and provenance
+        run: |
+          echo "OUT=$RUNNER_TEMP/extended" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/extended"
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-arm python3-pexpect qemu-utils
+          qemu-system-aarch64 --version | tee "$RUNNER_TEMP/extended/qemu-version.txt"
+          uname -a | tee "$RUNNER_TEMP/extended/host.txt"
+          lscpu >> "$RUNNER_TEMP/extended/host.txt"
+      - name: Zig 0.15.2
+        if: matrix.system == 'nano'
+        run: |
+          echo 'ziglang==0.15.2 --hash=sha256:edc0aa60ec964a4cf462d40f68d7de242ddf37fd9a80f2afaee6397059463230' > "$RUNNER_TEMP/zig.txt"
+          python3 -m venv "$RUNNER_TEMP/zig"
+          "$RUNNER_TEMP/zig/bin/pip" install --quiet --no-deps --only-binary :all: --require-hashes -r "$RUNNER_TEMP/zig.txt"
+      - name: NanoOS isolated demo, no production changes
+        if: matrix.system == 'nano'
+        run: |
+          work="$RUNNER_TEMP/nano-services"
+          mkdir -p "$work"
+          git archive HEAD | tar -x -C "$work"
+          cp benchmarks/extended/nano.zig "$work/benchmarks/nano_el0/main.zig"
+          python3 - "$work" <<'PY'
+          import sys
+          from pathlib import Path
+          p=Path(sys.argv[1])/"src/arch/aarch64/boot.S"
+          s=p.read_text()
+          anchor="    msr cpacr_el1, x1"
+          assert s.count(anchor)==1
+          p.write_text(s.replace(anchor,anchor+"\n    mrs x1, cntkctl_el1\n    orr x1, x1, #1\n    msr cntkctl_el1, x1"))
+          PY
+          (cd "$work"; "$RUNNER_TEMP/zig/bin/python" -m ziglang build shell-image -Dcompute-benchmark=true)
+          elf="$work/zig-out/bin/nano-shell.elf"
+          sha256sum "$elf" > "$OUT/kernel.sha256"
+          sizes=(32)
+          if [[ "$SWEEP" == true ]]; then sizes+=(8 4 2); fi
+          failed=0
+          for ram in "${sizes[@]}"; do
+            /usr/bin/python3 benchmarks/extended/run_guest.py --system nano --profile nano-v1 --source "NanoOS $GITHUB_SHA isolated EL0 counter" --revision "$GITHUB_SHA" --ram-mib "$ram" --output "$OUT/ram-$ram.json" --prompt 'nano> ' --roundtrip-command 'run demo' --timeout 120 --               qemu-system-aarch64 -machine virt-8.2,virtualization=off,secure=off,gic-version=2 -cpu cortex-a53 -accel tcg -smp 1 -m "$ram"M -nic none -no-reboot -display none -monitor none -serial stdio -kernel "$elf" || { if [[ "$ram" == 32 ]]; then failed=1; fi; }
+          done
+          python3 benchmarks/extended/ram_sweep.py "$OUT"/ram-*.json --output "$OUT/sweep.json"
+          exit "$failed"
+      - name: Linux minimal kernel and static initramfs (ARM64)
+        if: matrix.system == 'linux-min'
+        run: |
+          sudo apt-get install -y cpio gcc libc6-dev
+          work="$RUNNER_TEMP/linux-min"
+          mkdir -p "$work/root"/{dev,proc,tmp}
+          kernel_pkg=$(apt-cache depends linux-image-generic | awk '/Depends: linux-image-[0-9]/{print $2; exit}')
+          test -n "$kernel_pkg"
+          (cd "$work"; apt-get download "$kernel_pkg")
+          dpkg-deb -x "$work"/linux-image-*.deb "$work/kernel"
+          kernel=$(find "$work/kernel/boot" -name 'vmlinuz-*' -type f -print -quit)
+          test -n "$kernel"
+          dpkg-deb -f "$work"/linux-image-*.deb Package Version Architecture > "$OUT/kernel-package.txt"
+          sha256sum "$work"/linux-image-*.deb "$kernel" > "$OUT/kernel.sha256"
+          # QEMU expects the arm64 Image. Decompress only if it is gzip.
+          if gzip -t "$kernel" 2>/dev/null; then gzip -dc "$kernel" > "$work/Image"; kernel="$work/Image"; fi
+          cc -static -std=c99 -O2 -Wall -Wextra -Werror benchmarks/extended/posix.c -o "$work/root/bench"
+          cc -static -std=c99 -O2 -Wall -Wextra -Werror benchmarks/extended/linux-init.c -o "$work/root/init"
+          sudo mknod "$work/root/dev/console" c 5 1
+          sudo mknod "$work/root/dev/zero" c 1 5
+          sudo mknod "$work/root/dev/null" c 1 3
+          (cd "$work/root"; find . -print0 | cpio --null -o --format=newc | gzip -n > "$work/initramfs.gz")
+          sha256sum "$work/initramfs.gz" >> "$OUT/kernel.sha256"
+          sizes=(512)
+          if [[ "$SWEEP" == true ]]; then sizes+=(256 128 64 32); fi
+          failed=0
+          for ram in "${sizes[@]}"; do
+            /usr/bin/python3 benchmarks/extended/run_guest.py --system linux-min --profile posix-v1 --source "$kernel_pkg Ubuntu ARM64 static initramfs" --revision "$GITHUB_SHA" --ram-mib "$ram" --output "$OUT/ram-$ram.json" --timeout 180 --               qemu-system-aarch64 -machine virt-8.2,virtualization=off,secure=off,gic-version=2 -cpu cortex-a53 -accel tcg -smp 1 -m "$ram"M -nic none -no-reboot -display none -monitor none -serial stdio -kernel "$kernel" -initrd "$work/initramfs.gz" -append 'console=ttyAMA0 rdinit=/init quiet' || { if [[ "$ram" == 512 ]]; then failed=1; fi; }
+          done
+          python3 benchmarks/extended/ram_sweep.py "$OUT"/ram-*.json --output "$OUT/sweep.json"
+          exit "$failed"
+      - name: FreeBSD 14.4 ARM64 UFS offline cloud-init
+        if: matrix.system == 'freebsd'
+        run: |
+          sudo apt-get install -y qemu-efi-aarch64 genisoimage xz-utils
+          work="$RUNNER_TEMP/freebsd"
+          mkdir -p "$work"
+          base=https://download.freebsd.org/releases/VM-IMAGES/14.4-RELEASE/aarch64/Latest
+          image=FreeBSD-14.4-RELEASE-arm64-aarch64-BASIC-CLOUDINIT-ufs.qcow2.xz
+          curl --fail --location --retry 2 --max-time 300 --max-filesize 1000000000 "$base/$image" -o "$work/$image"
+          curl --fail --location --retry 2 --max-time 60 "$base/CHECKSUM.SHA256" -o "$OUT/CHECKSUM.SHA256"
+          hash=$(awk -v file="($image)" '$2==file&&$1=="SHA256"{print $4}' "$OUT/CHECKSUM.SHA256")
+          [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+          (cd "$work"; printf '%s  %s\n' "$hash" "$image" | sha256sum -c -; xz -d "$image")
+          python3 benchmarks/extended/freebsd_seed.py "$work/seed"
+          genisoimage -quiet -output "$work/seed.iso" -volid CIDATA -joliet -rock "$work/seed"
+          sha256sum "$work/seed.iso" > "$OUT/seed.sha256"
+          firmware=/usr/share/qemu-efi-aarch64/QEMU_EFI.fd
+          if [[ ! -f "$firmware" ]]; then firmware=/usr/share/AAVMF/AAVMF_CODE.fd; fi
+          test -f "$firmware"
+          sha256sum "$firmware" > "$OUT/firmware.sha256"
+          sizes=(1024)
+          if [[ "$SWEEP" == true ]]; then sizes+=(512 256 128); fi
+          failed=0
+          for ram in "${sizes[@]}"; do
+            overlay="$work/run-$ram.qcow2"
+            qemu-img create -f qcow2 -F qcow2 -b "$work/${image%.xz}" "$overlay"
+            /usr/bin/python3 benchmarks/extended/run_guest.py --system freebsd --profile posix-v1 --source "FreeBSD 14.4 UFS BASIC-CLOUDINIT $hash" --revision "$GITHUB_SHA" --ram-mib "$ram" --output "$OUT/ram-$ram.json" --timeout 420 --               qemu-system-aarch64 -machine virt-8.2,virtualization=off,secure=off,gic-version=2 -cpu cortex-a53 -accel tcg -smp 1 -m "$ram"M -nic none -no-reboot -display none -monitor none -serial stdio -bios "$firmware"               -drive if=none,file="$overlay",id=os,format=qcow2 -device virtio-blk-device,drive=os               -drive if=none,file="$work/seed.iso",id=seed,format=raw,readonly=on -device virtio-blk-device,drive=seed || { if [[ "$ram" == 1024 ]]; then failed=1; fi; }
+          done
+          python3 benchmarks/extended/ram_sweep.py "$OUT"/ram-*.json --output "$OUT/sweep.json"
+          exit "$failed"
+      - name: Reports only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: extended-${{ matrix.system }}
+          path: ${{ runner.temp }}/extended/
+          retention-days: 90
+  xv6:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Native xv6-RISC-V guest
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-misc gcc-riscv64-linux-gnu binutils-riscv64-linux-gnu python3-pexpect
+          out="$RUNNER_TEMP/extended"; work="$RUNNER_TEMP/xv6"
+          mkdir -p "$out"
+          revision=fa2ddcb7ca87a77af579380a6eafd5aff163b44f
+          git init "$work"
+          git -C "$work" fetch --depth 1 https://github.com/mit-pdos/xv6-riscv.git "$revision"
+          git -C "$work" checkout --detach FETCH_HEAD
+          test "$(git -C "$work" rev-parse HEAD)" = "$revision"
+          cp benchmarks/extended/xv6.c "$work/user/nb.c"
+          python3 - "$work" <<'PY'
+          import sys
+          from pathlib import Path
+          p=Path(sys.argv[1])/"Makefile"
+          s=p.read_text()
+          anchor="UPROGS=\\\n"
+          assert s.count(anchor)==1
+          p.write_text(s.replace(anchor,anchor+"\t$U/_nb\\\n"))
+          PY
+          make -C "$work" TOOLPREFIX=riscv64-linux-gnu- CPUS=1 kernel/kernel fs.img
+          qemu-system-riscv64 --version > "$out/qemu-version.txt"
+          /usr/bin/python3 benchmarks/extended/run_guest.py --system xv6 --profile xv6-v1 --source "mit-pdos/xv6-riscv@$revision" --revision "$GITHUB_SHA" --ram-mib 128 --output "$out/report.json" --prompt '$ ' --roundtrip-command nb --cwd "$work" --timeout 240 --               qemu-system-riscv64 -machine virt -bios none -kernel kernel/kernel -m 128M -smp 1 -nographic -monitor none -global virtio-mmio.force-legacy=false -drive file=fs.img,if=none,format=raw,id=x0 -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: extended-xv6
+          path: ${{ runner.temp }}/extended/
+          retention-days: 90
+  freedos:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: FreeDOS 1.4 native DOS workload
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 nasm mtools python3-pexpect
+          out="$RUNNER_TEMP/extended"; mkdir -p "$out"
+          base=https://www.ibiblio.org/pub/micro/pc-stuff/freedos/files/distributions/1.4
+          curl --fail --location --retry 2 --max-time 120 --max-filesize 50000000 "$base/FD14-FloppyEdition.zip" -o "$RUNNER_TEMP/freedos.zip"
+          printf '%s  %s\n' 45b1fa7c52dd996c3bfa5e352ffcd410781b952a6ad629f15a4c9ec4bbaefc5a "$RUNNER_TEMP/freedos.zip" | tee "$out/source.sha256" | sha256sum -c -
+          python3 benchmarks/extended/prepare_freedos.py "$RUNNER_TEMP/freedos.zip" "$RUNNER_TEMP/freedos.img" | tee "$out/source.txt"
+          qemu-system-i386 --version > "$out/qemu-version.txt"
+          /usr/bin/python3 benchmarks/historical/campaign.py freedos --input "$RUNNER_TEMP/freedos.img" --source 'FreeDOS 1.4 floppy release pinned SHA256' --revision "$GITHUB_SHA" --output "$out/report.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: extended-freedos
+          path: ${{ runner.temp }}/extended/
+          retention-days: 90
