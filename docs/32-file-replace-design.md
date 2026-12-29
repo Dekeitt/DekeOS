@@ -1,6 +1,6 @@
 # Diseño 32 — Archivos de hasta 64 KiB, creación y reemplazo seguro
 
-**Estado: propuesto, pendiente de revisión. No hay código del kernel.** Decisión en
+**Estado: aceptado.** Avance en el [hito 31](33-large-files.md). Decisión en
 el [ADR 0032](adr/0032-file-replace.md). Parte de la
 [medición 31](31-disk-measurement.md).
 

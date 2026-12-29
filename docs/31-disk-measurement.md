@@ -3,6 +3,9 @@
 Medición previa a un posible cambio. **Decisión: no implementarlo con los límites
 actuales.** El kernel no se ha modificado.
 
+> Al ampliarse el límite, la lectura agrupada se implementó en el
+> [hito 31](33-large-files.md).
+
 ## Qué hace hoy el sistema
 
 - Archivos de hasta 4 KiB (8 clústeres) y 8 archivos por volumen.

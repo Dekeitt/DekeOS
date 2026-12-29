@@ -1,6 +1,6 @@
 # ADR 0032 — Reemplazo de archivos por copia con el directorio como confirmación
 
-Estado: **propuesto**, pendiente de revisión.
+Estado: **aceptado**. Avance en el [hito 31](../33-large-files.md).
 
 ## Contexto
 
@@ -8,7 +8,7 @@ FAT16 solo admite escribir dentro de un archivo ya asignado de un sector
 ([ADR 0016](0016-fat16-acotado.md)). Ampliarlo exige cambiar metadatos, y FAT no
 tiene diario.
 
-## Decisión propuesta
+## Decisión
 
 1. **Reemplazar el archivo entero** en clústeres libres y publicarlo con la entrada
    de directorio, que cabe en un sector. Dos FLUSH: antes y después de publicar.

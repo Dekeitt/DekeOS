@@ -34,9 +34,7 @@ pub fn StoreConfigured(comptime Device: type, comptime cached: bool) type {
         vol: fat.Volume = .{},
         scratch: fat.Sector = undefined,
         read_buffer: [256]u8 = undefined,
-        cached_lba: ?u64 = null,
         pub fn mount(s: *Self) !void {
-            s.cached_lba = null;
             try s.vol.mountConfigured(s.device, cached);
         }
         pub fn nameAt(s: *const Self, ordinal: u64) ?[]const u8 {
@@ -48,7 +46,7 @@ pub fn StoreConfigured(comptime Device: type, comptime cached: bool) type {
             if (flags == 0 or flags & ~@as(u64, 15) != 0) return error.Invalid;
             if (flags & 12 != 0) return error.AccessDenied; // no crear/truncar
             const f = &s.vol.files[idx];
-            if (flags & 2 != 0 and (s.device.read_only or f.readonly or f.count != 1)) return error.AccessDenied;
+            if (flags & 2 != 0 and (s.device.read_only or f.readonly or f.clusters() != 1)) return error.AccessDenied;
             for (&t.handles, 0..) |*h,i| {
                 if (h.file == null) {
                     h.* = .{ .file = idx, .flags = @intCast(flags) };
@@ -67,14 +65,16 @@ pub fn StoreConfigured(comptime Device: type, comptime cached: bool) type {
             var pos: usize = 0;
             while (pos < length) {
                 const off = h.offset+pos;
-                const sector = try s.vol.geometry.sector(f.chain[off/512]);
-                if (!cached or s.cached_lba != sector) {
-                    s.cached_lba = null;
-                    try s.device.readSector(sector, &s.scratch);
-                    s.cached_lba = sector;
-                }
+                const run = try f.runAt(off/512);
+                const lba = try s.vol.geometry.sector(run.start);
+                const sector = if (cached)
+                    try s.device.view(lba, @min(run.len, Device.run_limit))
+                else blk: {
+                    try s.device.readSector(lba, &s.scratch);
+                    break :blk &s.scratch;
+                };
                 const n = @min(length-pos, 512-off%512);
-                @memcpy(s.read_buffer[pos..][0..n], s.scratch[off%512..][0..n]);
+                @memcpy(s.read_buffer[pos..][0..n], sector[off%512..][0..n]);
                 pos += n;
             }
             return s.read_buffer[0..length];
@@ -85,7 +85,7 @@ pub fn StoreConfigured(comptime Device: type, comptime cached: bool) type {
         pub fn checkWrite(s: *Self, t: *Table, fd: u64) !void {
             const h = try t.get(fd);
             const f = &s.vol.files[h.file.?];
-            if (s.device.read_only or h.flags & 2 == 0 or f.readonly or f.count != 1)
+            if (s.device.read_only or h.flags & 2 == 0 or f.readonly or f.clusters() != 1)
                 return error.AccessDenied;
         }
         pub fn write(s: *Self, t: *Table, fd: u64, bytes: []const u8) !usize {
@@ -94,10 +94,9 @@ pub fn StoreConfigured(comptime Device: type, comptime cached: bool) type {
             const f = &s.vol.files[h.file.?];
             if (h.offset > f.size or bytes.len > f.size-h.offset) return error.NoSpace;
             if (bytes.len == 0) return 0;
-            const lba = try s.vol.geometry.sector(f.chain[0]);
-            // RMW siempre fresco. Invalidar incluso si el write/flush falla:
-            // no devolver bytes antiguos ni publicar datos no confirmados.
-            s.cached_lba = null;
+            const lba = try s.vol.geometry.sector(f.extents[0].start);
+            // RMW siempre fresco. El dispositivo olvida lo que leyó por adelantado
+            // en cada petición, también si falla: no se devuelven bytes antiguos.
             try s.device.readSector(lba, &s.scratch);
             @memcpy(s.scratch[h.offset..][0..bytes.len], bytes);
             try s.device.writeSector(lba, &s.scratch);

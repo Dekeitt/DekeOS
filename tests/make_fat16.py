@@ -15,9 +15,14 @@ ORIGINAL = b"ORIGINAL NOTE   "
 PERSISTED = b"NANOOS PERSISTS!"
 WELCOME = (b"NanoOS FAT16 fragmented storage demo.\n" * 24)[:700]
 RO = b"READONLY"
+# Opcionales: 64 KiB seguidos (cruza de sector de FAT) y ocho tramos de tres clústeres.
+LARGE = b"".join(b"%07x\n" % i for i in range(0x2000))
+LARGE_CHAIN = list(range(200, 328))
+PIECES = LARGE[::-1][:24*SECTOR-7]
+PIECES_CHAIN = [1000-10*run+i for run in range(8) for i in range(3)]
 
 
-def make(path):
+def make(path, large=False):
     disk = bytearray(TOTAL*SECTOR)
     # BPB / EBPB FAT16 (sin tabla de particiones ni código de arranque real).
     disk[0:3] = b"\xeb\x3c\x90"
@@ -46,6 +51,14 @@ def make(path):
     disk[off:off+len(ORIGINAL)]=ORIGINAL
     off=(DATA+3)*SECTOR
     disk[off:off+len(RO)]=RO
+    if large:
+        for slot,name,data,chain in ((4,b"LARGE   TXT",LARGE,LARGE_CHAIN),(5,b"PIECES  TXT",PIECES,PIECES_CHAIN)):
+            entry(slot,name,0x20,chain[0],len(data))
+            for i,cluster in enumerate(chain):
+                for first in (1,1+FAT_SECTORS):
+                    struct.pack_into("<H",disk,first*SECTOR+2*cluster,(chain[i+1:]+[0xffff])[0])
+                part=data[i*SECTOR:(i+1)*SECTOR]
+                disk[(DATA+cluster-2)*SECTOR:(DATA+cluster-2)*SECTOR+len(part)]=part
     with Path(path).open("xb") as f:
         f.write(disk)
 

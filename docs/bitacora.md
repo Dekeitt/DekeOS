@@ -656,3 +656,15 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
   **propuestos, sin código**: archivos de 64 KiB, creación y reemplazo con todo o
   nada ante un corte. El modelo prueba unos 700 cortes en cada una de cuatro
   situaciones y detecta tres órdenes incorrectos. Supone sectores indivisibles.
+
+## Hito 31 — Archivos de 64 KiB: lectura
+
+- Tramos en lugar de cadenas y hasta 7 sectores por petición. 4 KiB contiguos:
+  8→2 peticiones, 386→99 µs. Fragmentados, igual. Cuesta una página de código.
+- 135/135 en Small y 134/134 en Debug. NanoBench: cifras exactas iguales a `main`;
+  hubo 116 avisos de tiempo con dos grupos de pruebas a la vez. Dos
+  repeticiones a solas aún daban un 8–13 % más en dibujo; con seis y alternando el
+  orden la diferencia cambia de signo y queda dentro de la dispersión: es ruido.
+- La prueba de QEMU falló primero por una constante mía puesta a ojo (12 lecturas
+  de montaje en vez de 8); la cuenta correcta está razonada en el código.
+  [Informe](33-large-files.md).

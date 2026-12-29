@@ -4,8 +4,10 @@ const std = @import("std");
 const eql = @import("names.zig").eql;
 pub const Sector = [512]u8;
 pub const max_files = 8;
-pub const max_clusters = 8;
+pub const max_clusters = 128;
 pub const max_file_bytes = max_clusters * 512;
+/// Un archivo se guarda como tramos contiguos, no como lista de clústeres.
+pub const max_extents = 8;
 
 fn le16(s: []const u8, off: usize) u16 {
     return std.mem.readInt(u16, s[off..][0..2], .little);
@@ -54,13 +56,36 @@ pub const Geometry = struct {
         return g.data_start + @as(u32, c) - 2;
     }
 };
+pub const Extent = struct {
+    start: u16,
+    len: u16,
+    /// Clúster siguiente al tramo; cabe en u16 porque los válidos son < 0xfff0.
+    fn next(e: Extent) u16 {
+        return e.start + e.len;
+    }
+    fn overlaps(a: Extent, b: Extent) bool {
+        return a.start < b.next() and b.start < a.next();
+    }
+};
 pub const File = struct {
     name: [12]u8 = undefined,
-    len: usize = 0,
-    size: usize = 0,
+    len: u8 = 0,
     readonly: bool = false,
-    count: usize = 0,
-    chain: [max_clusters]u16 = undefined,
+    count: u8 = 0,
+    size: u32 = 0,
+    extents: [max_extents]Extent = undefined,
+    pub fn clusters(f: *const File) usize {
+        return (@as(usize, f.size) + 511) / 512;
+    }
+    /// Lo que queda contiguo desde el clúster `index` del archivo.
+    pub fn runAt(f: *const File, index: usize) !Extent {
+        var left = index;
+        for (f.extents[0..f.count]) |e| {
+            if (left < e.len) return .{ .start = e.start + @as(u16, @intCast(left)), .len = e.len - @as(u16, @intCast(left)) };
+            left -= e.len;
+        }
+        return error.Corrupt;
+    }
     pub fn filename(f: *const File) []const u8 {
         return f.name[0..f.len];
     }
@@ -120,10 +145,14 @@ pub const Volume = struct {
     geometry: Geometry = undefined,
     files: [max_files]File = undefined,
     count: usize = 0,
-    fn owned(v: *const Volume, c: u16, current: *const File) bool {
-        for (current.chain[0..current.count]) |old| if (old == c) return true;
-        for (v.files[0..v.count]) |f| {
-            for (f.chain[0..f.count]) |old| if (old == c) return true;
+    /// Ningún clúster puede pertenecer dos veces a un archivo ni a dos archivos.
+    fn shared(v: *const Volume, f: *const File) bool {
+        const mine = f.extents[0..f.count];
+        for (mine, 0..) |e, i| {
+            for (mine[0..i]) |other| if (e.overlaps(other)) return true;
+            for (v.files[0..v.count]) |*file| {
+                for (file.extents[0..file.count]) |other| if (e.overlaps(other)) return true;
+            }
         }
         return false;
     }
@@ -145,20 +174,22 @@ pub const Volume = struct {
         f.size = le32(raw, 28);
         if (f.size > max_file_bytes) return error.FileTooLarge;
         var c = le16(raw, 26);
-        if (f.size == 0) {
-            if (c != 0) return error.EmptyCluster;
-        } else {
-            const required = (f.size + 511) / 512;
-            for (0..required) |i| {
-                if (!v.geometry.validCluster(c) or v.owned(c, f)) return error.InvalidChain;
-                f.chain[f.count] = c;
+        const required = f.clusters();
+        if (required == 0 and c != 0) return error.EmptyCluster;
+        // Acotado por el tamaño declarado: un ciclo no puede prolongarlo.
+        for (0..required) |i| {
+            if (!v.geometry.validCluster(c)) return error.InvalidChain;
+            if (f.count != 0 and c == f.extents[f.count - 1].next()) {
+                f.extents[f.count - 1].len += 1;
+            } else {
+                if (f.count == max_extents) return error.TooFragmented;
+                f.extents[f.count] = .{ .start = c, .len = 1 };
                 f.count += 1;
-                c = try window.entry(v.geometry, device, c);
-                if (i + 1 == required) {
-                    if (!end(c)) return error.InvalidChain;
-                } else if (!v.geometry.validCluster(c)) return error.InvalidChain;
             }
+            c = try window.entry(v.geometry, device, c);
+            if (end(c) != (i + 1 == required)) return error.InvalidChain;
         }
+        if (v.shared(f)) return error.InvalidChain;
         v.count += 1;
     }
     pub fn mount(v: *Volume, device: anytype) !void {
