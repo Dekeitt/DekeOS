@@ -20,7 +20,7 @@ Mismo ordenador, mismo QEMU 8.2.2, 25 arranques intercalados (`tools/race.py`):
 | Instrucciones hasta el escritorio | 28.744 | 248.210 | 8,6 veces menos |
 | Instrucciones por letra escrita | 2.463 | 14.988 | 6 veces menos |
 
-De los 7,6 ms, unos 4,8 los gasta QEMU aunque el sistema solo encienda la pantalla.
+La imagen de NanoOS es su ELF completo (81.996 bytes sin cabeceras ni relleno) y se arrancó con 32 MiB. De los 7,6 ms, unos 4,8 los gasta QEMU aunque el sistema solo encienda la pantalla.
 
 ## Cómo lo consigue
 
