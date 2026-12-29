@@ -20,7 +20,7 @@ SECTIONS {
          * rutinas de ensamblador, juntas y sin gastar otra página. */
         *(.text.cpu.*)
         *(.text.vector_stubs .text.user_resume .text.nano_fp_* .text.nano_fill_rows)
-        *(.text.memset .text.memcpy .text.memmove)
+        *(.text.mem_asm.*) /* no las de compiler_rt: en Debug no caben */
         KEEP(*(.text.vectors))
         *(.text .text.*)
     } :text

@@ -608,3 +608,11 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
 - Local: 133/133 pasos en Small y 132/132 en Debug, 100/100 pruebas Zig, 55+46
   Python, pasos de benchmark H17–H24 de `ci.yml` y campañas NanoBench de kernel,
   IPC, fase y retorno rápido.
+- **La primera CI del PR falló** en el arranque factorial: en Debug con
+  `-Dmem-asm=false`, las rutinas de `compiler_rt` compartían nombre de sección con
+  `mem.S` y no cabían antes de los vectores. `mem.S` usa ahora secciones propias.
+  No se vio antes porque el script local de los pasos de CI informaba siempre de
+  éxito; corregido y repetidos todos los pasos, con el código de salida real.
+- Prueba intermitente previa, también en `main` (5 de 24 con la máquina saturada):
+  la sonda de plazo de disco omite el aviso, y a veces QEMU completa la lectura
+  igualmente (`BlockUnexpectedCompletion`). Pendiente; no se ha tocado la prueba.

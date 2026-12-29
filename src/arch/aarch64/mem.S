@@ -10,7 +10,7 @@
  */
 .arch_extension fp
 .arch_extension simd
-.section .text.memset,"ax",%progbits
+.section .text.mem_asm.memset,"ax",%progbits
 .balign 16
 .global memset
 .type memset,%function
@@ -62,7 +62,7 @@ memset:                             // x0=destino, w1=byte, x2=n; devuelve x0
 7:  ret
 .size memset,.-memset
 
-.section .text.memcpy,"ax",%progbits
+.section .text.mem_asm.memcpy,"ax",%progbits
 .balign 16
 .global memcpy
 .type memcpy,%function
@@ -129,7 +129,7 @@ memcpy:                             // x0=destino, x1=origen, x2=n; devuelve x0
 10: ret
 .size memcpy,.-memcpy
 
-.section .text.memmove,"ax",%progbits
+.section .text.mem_asm.memmove,"ax",%progbits
 .balign 16
 .global memmove
 .type memmove,%function
