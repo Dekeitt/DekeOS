@@ -75,6 +75,13 @@
       "source": "https://simh.trailing-edge.com/software.html"
     },
     {
+      "name": "UNIX V7",
+      "architecture": "pdp-11",
+      "status": "experimental",
+      "notes": "SIMH, native C workload, exact PDP-11 instruction counts; full local run 2026-12-29, pending CI.",
+      "source": "https://simh.trailing-edge.com/kits/uv7swre.zip"
+    },
+    {
       "name": "MS-DOS multitasking beta 1.00",
       "architecture": "x86",
       "status": "experimental",
@@ -99,13 +106,13 @@
       "name": "FreeBSD 14.4",
       "architecture": "aarch64",
       "source": "https://download.freebsd.org/releases/VM-IMAGES/14.4-RELEASE/aarch64/Latest/",
-      "notes": "Offline UFS BASIC-CLOUDINIT QEMU profile, POSIX suite; pending guest validation.",
+      "notes": "Offline UFS BASIC-CLOUDINIT QEMU profile, POSIX suite; full local runs 2026-12-29 (time and instruction counts), pending CI.",
       "status": "experimental"
     },
     {
       "name": "Linux minimal",
       "architecture": "aarch64",
-      "notes": "Ubuntu ARM64 kernel and static initramfs; POSIX suite; pending guest validation.",
+      "notes": "Ubuntu ARM64 kernel and static initramfs; POSIX suite; full local runs 2026-12-29 (time and instruction counts), pending CI.",
       "status": "experimental"
     },
     {

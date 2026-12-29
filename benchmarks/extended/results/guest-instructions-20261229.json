@@ -1,0 +1,105 @@
+{
+  "schema": "NanoBench-guest-instructions-v1",
+  "unit": "instructions/operation",
+  "isa": {
+    "NanoOS": "aarch64",
+    "Linux": "aarch64",
+    "FreeBSD": "aarch64",
+    "UNIX V7": "pdp-11"
+  },
+  "rows": {
+    "Llamada mínima al sistema": {
+      "NanoOS": 209.008,
+      "Linux": 636.048,
+      "FreeBSD": 331.152,
+      "UNIX V7": 218.001
+    },
+    "Abrir y cerrar un archivo": {
+      "NanoOS": 1008.0,
+      "Linux": 7462.75,
+      "FreeBSD": 3606.5,
+      "UNIX V7": 8047.390625
+    },
+    "Leer 512 bytes": {
+      "NanoOS": 1120.0,
+      "Linux": 2496.0,
+      "FreeBSD": 2240.0,
+      "UNIX V7": 1661.0
+    },
+    "Escribir 512 bytes, sin forzar a disco": {
+      "NanoOS": 1136.0,
+      "Linux": 6224.0,
+      "FreeBSD": 68848.0,
+      "UNIX V7": 2463.0
+    },
+    "Mensaje de 8 bytes, ida y vuelta": {
+      "NanoOS": 2564.0,
+      "Linux": 24800.0,
+      "FreeBSD": 12720.0,
+      "UNIX V7": 4829.28125
+    },
+    "Mensaje de 64 bytes, ida y vuelta": {
+      "NanoOS": 3240.0,
+      "Linux": 23824.0,
+      "FreeBSD": 13232.0,
+      "UNIX V7": 5165.28125
+    },
+    "Crear un proceso y esperarlo": {
+      "NanoOS": null,
+      "Linux": 217680.0,
+      "FreeBSD": 304832.0,
+      "UNIX V7": 18309.0
+    },
+    "Crear un proceso, cargar un programa y esperarlo": {
+      "NanoOS": null,
+      "Linux": 782816.0,
+      "FreeBSD": 1469808.0,
+      "UNIX V7": 42935.0
+    }
+  },
+  "date": "2026-12-29",
+  "nanoos_commit": "ea45933baa946654d3bb6533d20dade4001ff03c",
+  "environment": "local, sin run de Actions; QEMU 8.2.2 virt-8.2 cortex-a53 TCG -icount shift=0; SIMH 3.8.1 pdp11 u18",
+  "guests": {
+    "Linux": {
+      "package": "linux-image-6.8.0-163-generic 6.8.0-163.163 arm64",
+      "sha256": "99bb9af04b3355d9ecaf61748057ed62b4b4c300e7881a6df80d486db6973133",
+      "initramfs": "posix.c + linux-init.c"
+    },
+    "FreeBSD": {
+      "image": "FreeBSD-14.4-RELEASE-arm64-aarch64-BASIC-CLOUDINIT-ufs.qcow2.xz",
+      "sha256": "5d889fed73cb11326fcbc4bd3357ff890cf23876a4bf017da768fc86acf86fe2"
+    },
+    "UNIX V7": {
+      "kit": "https://simh.trailing-edge.com/kits/uv7swre.zip",
+      "sha256": "849138fba585723dff7c346d4f5ab3eb3b19dfafcd073ce877cbc099349eb8b6",
+      "kernel_bytes_in_memory": 75044
+    }
+  },
+  "smallest_ram_tried_ok": {
+    "NanoOS desktop": "216 KiB",
+    "NanoOS shell workload": "2 MiB",
+    "Linux": "80 MiB",
+    "FreeBSD": "256 MiB",
+    "UNIX V7": "192 KiB"
+  },
+  "largest_ram_tried_failed": {
+    "NanoOS desktop": "208 KiB",
+    "NanoOS shell workload": "1 MiB",
+    "Linux": "72 MiB",
+    "FreeBSD": "224 MiB",
+    "UNIX V7": "128 KiB"
+  },
+  "host_boot_seconds_median": {
+    "NanoOS shell": 0.056,
+    "Linux to init": 1.865,
+    "FreeBSD second boot to login": 79.128,
+    "UNIX V7 to shell": 0.083
+  },
+  "tcg_getpid_ns": {
+    "Linux default": 34396,
+    "Linux nokaslr kpti=0, cortex-a53": 25867,
+    "Linux default, cortex-a76": 19263,
+    "Linux nokaslr kpti=0, cortex-a76": 3473
+  }
+}

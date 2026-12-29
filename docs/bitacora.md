@@ -775,3 +775,15 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
 - Main avanzó por PR #41 a `ea45933baa946654d3bb6533d20dade4001ff03c`; se integró sin perder ninguna entrada de la bitácora. El cambio de ABI de H35 obliga a recompilar ambos programas EL0.
 - Zig 0.15.2: build 7/7, check/unit 58/58 con 142/142 pruebas, shell-image 9/9 para ambos perfiles. NanoOS H35 completó seis ejecuciones históricas con 449/385/512 y las nueve métricas EL0 a 32/8/4/2 MiB. [Evidencia H35](../benchmarks/verification/2026-12-29-h35.json). Los demás SO se prueban con ejecutables independientes de H35; sus resultados anteriores permanecen separados.
 - H35 baseline local `zig build test`: 148/159 pasos; 142/142 unitarias, nueve fallos por sockets QMP no permitidos y la misma excepción de alineación en mem_smoke. El PR #41 reporta 160/160 Small y 159/159 Debug en su entorno; no se ha reproducido la suite completa aquí. Actions de este repositorio siguen sin runner. No cambia producción, ABI ni checks existentes; esta campaña se entrega como experimental, no como hito íntegramente verificado.
+
+### NanoOS frente a Linux, FreeBSD y UNIX V7 (29-12-2026)
+
+- Medidos en local en instrucciones por operación, no en tiempo.
+  [Tabla y límites](../benchmarks/extended/README.md).
+- Los tiempos de QEMU engañaban: Linux parecía tardar 34 µs por llamada, y casi todo era
+  QEMU vaciando su TLB. La primera explicación fue KPTI, pero al quitarlo apenas mejoró:
+  faltaba el PAN emulado del Cortex-A53.
+- UNIX V7 se detiene en su propio manejador de `nice` para contar. Sus rondas
+  difieren menos de un 4 %.
+- Se escribió a la vez que la validación del PR #40; los arreglos de FreeBSD y V6 que
+  quedan son los de ese PR.

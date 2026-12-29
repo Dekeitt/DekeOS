@@ -8,6 +8,7 @@
     {"system":"xv6","architecture":"riscv64","status":"experimental-ci","probe":"xv6-v1 pinned source","clock":"guest uptime ticks"},
     {"system":"FreeDOS 1.4","architecture":"x86","status":"experimental-ci","probe":"historical-v2 DOS COM","clock":"host serial markers"},
     {"system":"Research UNIX V6","architecture":"pdp-11","status":"experimental-ci","probe":"historical-v2 native C","clock":"host console markers"},
+    {"system":"UNIX V7","architecture":"pdp-11","status":"experimental-local","probe":"historical/unix7.py native C","clock":"simulator instruction count"},
     {"system":"MS-DOS multitasking beta 1.00","architecture":"x86","status":"experimental-manual","probe":"historical-v2 DOS COM, not DOS retail; beta boot stalls in QEMU locally","clock":"host serial markers"},
     {"system":"CTSS restored","architecture":"ibm-7094","status":"experimental-manual","probe":"login and directory listing only; Docker/local terminal required","clock":"host local-console command"},
     {"system":"Multics","architecture":"dps8m","status":"local-guest-required","probe":"directory listing via prepared terminal","clock":"host local-console command"},

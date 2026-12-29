@@ -4,12 +4,61 @@ Complementa [invitados históricos](../historical/README.md), no reemplaza los
 benchmarks de rendimiento ARM64, RTOS, IPC y kernel existentes. No cambia
 el código de producción ni confunde sistemas por arquitecturas distintas.
 
+## Comparación en instrucciones (29-12-2026)
+
+Ejecutada en local porque Actions no arranca trabajos. Son **instrucciones por
+operación**, no tiempo. Datos y hashes en
+[`results/guest-instructions-20261229.json`](results/guest-instructions-20261229.json).
+
+| Instrucciones por operación | NanoOS | Linux | FreeBSD | UNIX V7 |
+|---|---:|---:|---:|---:|
+| Llamada mínima al sistema | 209 | 636 | 331 | 218 |
+| Abrir y cerrar un archivo | 1.008 | 7.463 | 3.606 | 8.047 |
+| Leer 512 bytes | 1.120 | 2.496 | 2.240 | 1.661 |
+| Escribir 512 bytes, sin forzar a disco | 1.136 | 6.224 | 68.848 | 2.463 |
+| Mensaje de 8 bytes, ida y vuelta | 2.564 | 24.800 | 12.720 | 4.829 |
+| Mensaje de 64 bytes, ida y vuelta | 3.240 | 23.824 | 13.232 | 5.165 |
+| Crear un proceso y esperarlo | no existe | 217.680 | 304.832 | 18.309 |
+| Crear un proceso, cargar un programa y esperarlo | no existe | 782.816 | 1.469.808 | 42.935 |
+
+| RAM mínima probada con éxito | |
+|---|---|
+| NanoOS, escritorio completo | 216 KiB |
+| NanoOS, consola con esta carga | 2 MiB |
+| UNIX V7 | 192 KiB (con 128 falla su cargador) |
+| Linux genérico de Ubuntu, sin distribución | 80 MiB |
+| FreeBSD 14.4 GENERIC | 256 MiB (con 224 no pasa del firmware) |
+
+Cómo leerlo:
+
+- NanoOS, Linux y FreeBSD ejecutan la misma arquitectura. UNIX V7 usa instrucciones de
+  PDP-11, de 16 bits: sirve como orden de magnitud, no como carrera.
+- NanoOS hace menos en cada operación: archivos en RAM de tamaño fijo, una sola carpeta,
+  sin permisos ni usuarios. Linux escribe en RAM; FreeBSD y V7, en su caché de disco.
+- El mensaje es una tubería en los otros tres y un buzón del kernel en NanoOS. Todos
+  incluyen rellenar o comprobar datos, no exactamente en los mismos puntos.
+- Linux y FreeBSD son kernels genéricos con sus protecciones activadas. Uno recortado
+  necesitaría menos RAM.
+- **No usar los tiempos de QEMU para comparar sistemas.** QEMU vacía su TLB cada vez que
+  cambia `TTBR`, y Linux lo cambia en cada llamada: por KPTI y porque el Cortex-A53 no
+  tiene PAN. `getpid` pasa de 34,4 a 3,5 µs al quitar las dos cosas con un Cortex-A76.
+
+Para repetirlo, añadir `-icount shift=0` a la orden de QEMU de cada perfil (con
+`sleep=off` Linux se queda parado al dormir) y después:
+
+    python3 benchmarks/historical/unix7.py --disk unix_v7_rl.dsk --output v7.json
+    python3 benchmarks/extended/instructions.py --nano nano.json --nano-ipc-log ipc.log \
+      --linux linux.json --freebsd freebsd.json --unix-v7 v7.json --output tabla.json
+
+`ipc.log` es la consola del `nano-ipc.elf` preparado con `instrument_kernel.py`.
+
 ## Perfiles
 
 | Sistema | Ejecución inicial | Métricas que realmente implementa |
 |---|---|---|
 | NanoOS | QEMU ARM64, demo EL0 aislado con contador habilitado | 9: CPU/memoria, info versión, write cero, syscall inválida, open/close, lectura 16 B y escritura/lectura RAM 512 B |
 | Linux mínimo | QEMU ARM64, kernel Ubuntu + initramfs estática sin distro ni red | 27 POSIX + fairness 1/2/4/8 |
+| UNIX V7 | SIMH PDP-11, `historical/unix7.py` | 10 servicios, en instrucciones PDP-11 |
 | FreeBSD 14.4 | QEMU ARM64 1 vCPU, UFS BASIC-CLOUDINIT, seed y overlay desechables | mismo binario fuente POSIX, compilado en invitado |
 | xv6 | QEMU RISC-V, commit exacto del MIT, 1 vCPU | 11: CPU/memoria, getpid, write cero, fork/wait, IPC 8/64/4096 B, open/close y archivo 512 B |
 | UNIX V6, MS-DOS multitarea beta, FreeDOS | pruebas nativas del perfil histórico v2 | CPU, memoria y archivo de 512 B, consola/boot |
