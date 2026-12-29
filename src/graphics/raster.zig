@@ -1,6 +1,7 @@
 //! Rasterizador XRGB8888, independiente de MMIO/PMM y sin asignaciones.
 const std = @import("std");
 const builtin = @import("builtin");
+extern fn nano_fill_rows(first: [*]u32, w: usize, h: usize, stride: usize, value: u32) callconv(.c) void;
 
 pub const max_side = 2048;
 pub const max_stride = 4096;
@@ -58,60 +59,13 @@ pub const Surface = struct {
         if (x1 <= x0 or y1 <= y0) return null;
         return .{ .x = @intCast(x0), .y = @intCast(y0), .w = @intCast(x1 - x0), .h = @intCast(y1 - y0) };
     }
-    /// El kernel se compila con strict_align (arranca sin MMU), que partiría un
-    /// store vectorial de alineación 4 en cuatro: aquí se emite a mano.
-    inline fn store(p: [*]u32, comptime blocks: comptime_int, block: @Vector(4, u32)) void {
-        if (builtin.cpu.arch == .aarch64) {
-            if (blocks == 1) return asm volatile ("str %[v:q], [%[p]]"
-                :
-                : [v] "w" (block),
-                  [p] "r" (p),
-                : .{ .memory = true });
-            inline for (0..blocks / 2) |i| asm volatile ("stp %[v:q], %[v:q], [%[p], %[at]]"
-                :
-                : [v] "w" (block),
-                  [p] "r" (p),
-                  [at] "i" (i * 32),
-                : .{ .memory = true });
-        } else inline for (0..blocks) |i| {
-            p[i * 4 ..][0..4].* = block;
-        }
-    }
     /// Filas horizontales de `w` píxeles. ReleaseSmall traduce @memset de u32 a
-    /// un bucle por píxel. Los stores son de 16 bytes con alineación de píxel:
-    /// el framebuffer es memoria Normal y la MMU ya está activa. El resto de una
-    /// fila ancha se cubre con un último bloque solapado, sin salir de la fila.
+    /// un bucle por píxel, y el kernel se compila sin SIMD: fill.S usa stores de
+    /// 16 bytes y solo q0. En el host, para las pruebas, la versión directa.
     fn rows(first: [*]u32, w: usize, h: usize, stride: usize, value: u32) void {
-        const Block = @Vector(4, u32);
-        const block: Block = @splat(value);
-        var row = first;
-        var left = h;
-        if (w < 4) {
-            while (left != 0) : (left -= 1) {
-                row[0] = value;
-                if (w > 1) {
-                    row[1] = value;
-                    row[w - 1] = value;
-                }
-                row += stride;
-            }
-            return;
-        }
-        while (left != 0) : (left -= 1) {
-            var p = row;
-            var wide = w / 32;
-            while (wide != 0) : (wide -= 1) {
-                store(p, 8, block);
-                p += 32;
-            }
-            var narrow = w % 32 / 4;
-            while (narrow != 0) : (narrow -= 1) {
-                store(p, 1, block);
-                p += 4;
-            }
-            store(row + w - 4, 1, block);
-            row += stride;
-        }
+        if (builtin.cpu.arch == .aarch64 and builtin.os.tag == .freestanding)
+            return nano_fill_rows(first, w, h, stride, value);
+        for (0..h) |y| @memset(first[y * stride ..][0..w], value);
     }
     pub fn pixel(self: *Surface, p: Point, value: u32) void {
         self.fill(.{ .x = p.x, .y = p.y, .w = 1, .h = 1 }, value);

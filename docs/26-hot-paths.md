@@ -116,6 +116,8 @@ informe proceden de las medidas locales, no de CI.
 
 ## Lo que queda, por orden de interés
 
+> Los puntos 1 y 2 se implementan en el [hito 29](29-context-switch.md).
+
 1. **ASID en el cambio de espacio.** Hoy se invalida toda la TLB
    (`vmalle1is`). Es probablemente el mayor coste en hardware real, pero
    QEMU no permite medirlo: conviene hacerlo con una placa delante.

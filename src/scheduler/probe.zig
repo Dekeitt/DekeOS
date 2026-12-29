@@ -1,6 +1,7 @@
 //! Autoprueba separada: trabajadores reales sometidos a preempción CNTP.
 const cpu = @import("../arch/aarch64/cpu.zig");
 const Frame = @import("../arch/aarch64/context.zig").Frame;
+const fp = @import("../arch/aarch64/fp.zig");
 const scheduler = @import("kernel.zig");
 const physical = @import("../memory/physical.zig");
 const uart = @import("../drivers/pl011.zig");
@@ -72,15 +73,19 @@ pub fn observe(frame: *const Frame) !void {
         const pattern = seed + 256;
         const stack = scheduler.thread(id);
         const sp = stack.high - 16;
+        // q4-q31, FPCR y FPSR siguen en los registros: leerlos comprueba además
+        // que la excepción y el kernel no los han tocado.
+        var live: fp.State = undefined;
+        fp.nano_fp_save(&live);
         if (w.failure != 0 or w.count <= last[index]) return error.WorkerNoProgress;
         if (@intFromPtr(frame) != sp - @sizeOf(Frame) or
             frame.elr < @intFromPtr(&nano_worker_loop) or frame.elr >= @intFromPtr(&nano_worker_end) or
             frame.spsr & 0x3cf != 0x345 or frame.gpr[0] != @intFromPtr(w) or
             frame.gpr[1] != seed or frame.gpr[9] != seed or frame.gpr[19] != seed or
             frame.gpr[20] != @intFromPtr(w) or frame.gpr[21] != sp or frame.gpr[28] != pattern or
-            frame.gpr[26] != ~pattern or frame.fpcr != seed << 22 or frame.fpsr != seed or
+            frame.gpr[26] != ~pattern or live.fpcr != seed << 22 or live.fpsr != seed or
             frame.simd[0] != pattern or frame.simd[1] != pattern or
-            frame.simd[62] != ~pattern or frame.simd[63] != ~pattern)
+            live.simd[54] != ~pattern or live.simd[55] != ~pattern)
             return error.WorkerContextCorrupted;
         const cells: *const volatile [2]u64 = @ptrFromInt(sp);
         if (cells[0] != pattern or cells[1] != ~pattern) return error.WorkerStackCorrupted;

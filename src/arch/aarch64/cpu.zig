@@ -34,12 +34,14 @@ pub inline fn irqsMasked() bool {
 }
 
 pub extern fn nano_sync_tlb() void;
-pub extern fn nano_sync_tlb_user() void;
+pub extern fn nano_sync_tlb_asid(asid: u64) void;
+pub extern fn nano_switch_space(ttbr: u64) void;
 pub extern fn nano_sync_tlb_page(va: u64) void;
 pub extern fn nano_sync_new_mapping() void;
 pub extern fn nano_translate_user_read(va: u64) u64;
 pub extern fn nano_translate_user_write(va: u64) u64;
 pub extern fn nano_read_sp_el0() u64;
+pub extern fn nano_write_sp_el0(sp: u64) void;
 pub extern fn nano_read_current_el() u64;
 pub extern fn nano_translate_write(va: u64) u64;
 pub extern fn nano_sync_instruction_page(pa: u64) void;

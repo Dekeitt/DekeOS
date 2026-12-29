@@ -1,10 +1,11 @@
-//! Imagen de prueba para src/arch/aarch64/mem.S: compara memset, memcpy y
+//! Imagen de prueba para src/arch/aarch64/mem.S y fill.S: compara memset, memcpy y
 //! memmove con una referencia byte a byte, vigila los bytes vecinos y activa
 //! SCTLR_EL1.A. Con la MMU apagada el hardware aborta cualquier acceso
 //! desalineado y QEMU 8.2 no lo emula; con A=1 QEMU sí genera la excepción.
 extern fn memset(dest: [*]u8, value: c_int, len: usize) callconv(.c) [*]u8;
 extern fn memcpy(dest: [*]u8, src: [*]const u8, len: usize) callconv(.c) [*]u8;
 extern fn memmove(dest: [*]u8, src: [*]const u8, len: usize) callconv(.c) [*]u8;
+extern fn nano_fill_rows(first: [*]u32, w: usize, h: usize, stride: usize, value: u32) callconv(.c) void;
 extern fn nano_install_vectors() callconv(.c) u64;
 
 const guard = 64; // más que el mayor paso de las rutinas fuera de su bucle
@@ -122,19 +123,39 @@ fn checkMove() void {
     };
 }
 
+/// Todos los anchos con ambos restos, 1-3 filas y las 4 alineaciones de píxel.
+fn checkFill() void {
+    const words: *volatile [space / 4]u32 = @ptrCast(&target);
+    for (1..73) |w| for (1..4) |h| for (0..4) |offset| {
+        const stride = w + 5;
+        const end = 8 + offset + h * stride;
+        for (0..end) |i| words[i] = 0x10000 + @as(u32, @truncate(i));
+        const first = 8 + offset;
+        nano_fill_rows(@as([*]u32, @ptrCast(&target)) + first, w, h, stride, 0xffa1b2c3);
+        for (0..end) |i| {
+            const inside = i >= first and (i - first) % stride < w and (i - first) / stride < h;
+            if (words[i] != if (inside) 0xffa1b2c3 else 0x10000 + @as(u32, @truncate(i))) fail("fill", .{ w, h * 16 + offset, i });
+        }
+        checks += 1;
+    };
+}
+
+fn alignment(comptime strict: bool) void {
+    asm volatile ("mrs x9, sctlr_el1\n" ++ (if (strict) "orr" else "bic") ++ " x9, x9, #2\nmsr sctlr_el1, x9\nisb"
+        ::: .{ .x9 = true });
+}
+
 export fn kernel_main(level: u64) callconv(.c) noreturn {
     if (level != 1) fail("nivel", .{ level, 0, 0 });
     _ = nano_install_vectors();
-    asm volatile (
-        \\mrs x9, sctlr_el1
-        \\orr x9, x9, #2
-        \\msr sctlr_el1, x9
-        \\isb
-        ::: .{ .x9 = true });
+    alignment(true);
     seed(&source, space, 91);
     checkSet();
     checkCopy();
     checkMove();
+    alignment(false); // fill.S trabaja con la MMU activa y alineación de píxel
+    checkFill();
+    alignment(true);
     put("MEM: checks=");
     number(checks);
     // La prueba solo vale si la comprobación de alineación está activa de verdad.

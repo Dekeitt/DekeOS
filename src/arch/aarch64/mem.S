@@ -5,9 +5,11 @@
  *
  * Contrato: TODOS los accesos están alineados a su tamaño. El kernel usa estas
  * rutinas antes de activar la MMU, cuando la RAM se comporta como Device y un
- * acceso desalineado aborta. Por lo mismo no se usa DC ZVA. Los vectores
- * preservan q0-q31, así que usar SIMD aquí no altera el contexto de EL0.
+ * acceso desalineado aborta. Por lo mismo no se usa DC ZVA. El frame
+ * de excepción guarda q0-q3 y nada más: no usar aquí otros registros SIMD.
  */
+.arch_extension fp
+.arch_extension simd
 .section .text.memset,"ax",%progbits
 .balign 16
 .global memset

@@ -1,8 +1,12 @@
-//! Traducción etapa 1 EL1, TTBR0, VA de 39 bits, PA de 32 bits, gránulo de 4 KiB.
+//! Traducción etapa 1 EL1, TTBR0, VA de 32 bits, PA de 32 bits, gránulo de 4 KiB.
 //! Constructor offline y rama de usuario desmontable. Publicación activa en virtual.zig.
 pub const page_size: u64 = 4096;
 pub const block_size: u64 = 2 * 1024 * 1024;
-pub const va_limit: u64 = 1 << 39;
+pub const va_limit: u64 = 1 << 32;
+/// Con VA de 32 bits la raíz L1 tiene 4 entradas de 1 GiB: 32 bytes, alineados a
+/// 64. Por eso cada proceso puede tener la suya sin gastar una página.
+pub const root_entries = 4;
+pub const root_mask: u64 = 0x0000_ffff_ffff_ffc0; // BADDR de TTBR0, sin ASID
 pub const pa_limit: u64 = 1 << 32;
 pub const address_mask: u64 = 0x0000_ffff_ffff_f000;
 pub const max_tables = 96;
@@ -25,7 +29,7 @@ pub const Kind = enum {
         const ro: u64 = 1 << 7; // AP=10: EL1 solo lectura, EL0 sin acceso.
         const normal: u64 = (1 << 2) | (3 << 8); // AttrIndx=1, Inner Shareable.
         const user: u64 = 1 << 6; // AP[1]=1: acceso EL0
-        const ng: u64 = 1 << 11; // no global (ASID actual=0)
+        const ng: u64 = 1 << 11; // no global: el TLB la asocia al ASID del proceso
         return af | switch (self) {
             .code => normal | ro | uxn,
             .rodata => normal | ro | pxn | uxn,
@@ -51,7 +55,7 @@ pub const Kind = enum {
 };
 
 pub const mair: u64 = 0xff00; // índice 0=Device-nGnRnE; índice 1=Normal WB/WA.
-pub const tcr: u64 = 25 | (1 << 8) | (1 << 10) | (3 << 12) | // T0SZ=25, TG0=4KiB, WBWA, ISH
+pub const tcr: u64 = 32 | (1 << 8) | (1 << 10) | (3 << 12) | // T0SZ=32, TG0=4KiB, WBWA, ISH
     (25 << 16) | (1 << 23) | (1 << 24) | (1 << 26) | (3 << 28) | (2 << 30); // TTBR1 deshabilitado, TG1=4KiB, IPS=0
 pub const sctlr_enabled: u64 = (1 << 0) | (1 << 2) | (1 << 12) | (1 << 19); // M, C, I, WXN
 
@@ -149,8 +153,13 @@ pub const Builder = struct {
     const Leaf = struct { bits: u64, size: Size };
 
     fn leaf(self: *const Builder, storage: anytype, va: u64) ?Leaf {
-        if (self.table_count == 0 or va >= va_limit) return null;
-        const l1 = storage.table(self.root)[index(va, 30)];
+        if (self.table_count == 0) return null;
+        return leafFrom(storage, self.root, va);
+    }
+
+    fn leafFrom(storage: anytype, root: u64, va: u64) ?Leaf {
+        if (va >= va_limit) return null;
+        const l1 = storage.table(root)[index(va, 30)];
         if (l1 & 3 != 3) return null;
         const l2 = storage.table(l1 & address_mask)[index(va, 21)];
         if (l2 & 3 == 1) return .{ .bits = l2, .size = .block };
@@ -177,7 +186,12 @@ pub const Builder = struct {
     }
 
     pub fn matchesPage(self: *const Builder, storage: anytype, va: u64, pa: u64, kind: Kind) bool {
-        const entry = self.leaf(storage, va) orelse return false;
+        return self.table_count != 0 and matchesPageFrom(storage, self.root, va, pa, kind);
+    }
+
+    /// Igual, desde una raíz concreta: la del proceso cargada en TTBR0.
+    pub fn matchesPageFrom(storage: anytype, root: u64, va: u64, pa: u64, kind: Kind) bool {
+        const entry = leafFrom(storage, root, va) orelse return false;
         const expected = descriptor(pa, .page, kind) catch return false;
         return entry.size == .page and entry.bits == expected;
     }
@@ -262,7 +276,7 @@ pub const UserBranch = struct {
 
 
 const Fake = struct {
-    tables: [8]Table = undefined,
+    tables: [9]Table = undefined,
     count: usize = 0,
     limit: usize = 8,
 
@@ -422,6 +436,7 @@ comptime {
 }
 
 pub const ProcessBranch = struct {
+    asid: u8 = 0, // elige también la raíz L1; 0 es la del kernel, sin proceso
     frames: [process_max_pages + 2]u64 = undefined,
     frame_count: usize = 0,
     mappings: [process_max_pages]ImageMapping = undefined,
@@ -548,4 +563,30 @@ test "proceso: rollback de todas las reservas y conflicto de hojas" {
     try t.expectEqual(@as(usize, 0), storage.count);
     try t.expectError(error.InvalidProcessPage, ProcessBranch.create(&storage, &.{.{ .va = process_guard_va, .kind = .user_data }}));
     try t.expectEqual(@as(usize, 0), storage.count);
+}
+
+test "dos raíces comparten el kernel y separan la ventana EL0" {
+    const t = @import("std").testing;
+    try t.expectEqual(@as(u64, 32), tcr & 0x3f);
+    try t.expectEqual(@as(usize, root_entries), va_limit >> 30);
+    var storage: Fake = .{ .limit = 9 };
+    var kernel: Builder = .{};
+    try kernel.init(&storage);
+    try kernel.map(&storage, 0x40000000, 0x40000000, .page, .data);
+    var roots: [2]u64 = undefined;
+    const pages = [_]u64{ 0x40200000, 0x40300000 };
+    for (&roots, pages) |*root, pa| {
+        var space: Builder = .{};
+        try space.init(&storage);
+        try space.map(&storage, process_stack_va, pa, .page, .user_data);
+        storage.table(space.root)[1] = storage.table(kernel.root)[1];
+        root.* = space.root;
+    }
+    for (roots, 0..) |root, i| {
+        try t.expect(Builder.matchesPageFrom(&storage, root, 0x40000000, 0x40000000, .data));
+        try t.expect(Builder.matchesPageFrom(&storage, root, process_stack_va, pages[i], .user_data));
+        try t.expect(!Builder.matchesPageFrom(&storage, root, process_stack_va, pages[1 - i], .user_data));
+        try t.expect(!Builder.matchesPageFrom(&storage, root, process_stack_va + va_limit, pages[i], .user_data));
+    }
+    try t.expect(!kernel.matchesPage(&storage, process_stack_va, pages[0], .user_data));
 }

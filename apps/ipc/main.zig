@@ -1,6 +1,8 @@
 //! Mismo ELF, dos instancias con .data/pila privadas y una hoja compartida.
 const std = @import("std");
 extern fn nano_call(u64, u64, u64, u64) i64;
+extern fn nano_simd_call(u64, u64, u64, u64, seed: u64) i64;
+extern fn nano_simd_residue() u64;
 var private: u64 = 0x1234;
 const shared: *volatile u64 = @ptrFromInt(0xc01fc000);
 const stamp: u64 = 0x4e414e4f;
@@ -18,14 +20,19 @@ fn send(id: u64, bytes: []const u8) i64 {
 fn receive(bytes: []u8, block: bool) i64 {
     return nano_call(9, @intFromPtr(bytes.ptr), bytes.len, @intFromBool(block));
 }
+/// Recibir, casi siempre bloqueando, con todos los registros SIMD altos vivos.
 fn expect(bytes: []u8, message: []const u8, number: u64) void {
-    require(receive(bytes, true) == @as(i64, @intCast(message.len)), number);
+    require(nano_simd_call(9, @intFromPtr(bytes.ptr), bytes.len, 1, private << 32 | number) == @as(i64, @intCast(message.len)), number);
     require(std.mem.eql(u8, bytes[0..message.len], message), number);
 }
 fn waitTicks() void {
     const start = nano_call(0, 1, 0, 0);
     // Únicamente para provocar preempción real desde EL0, no para el IPC.
-    while (nano_call(0, 1, 0, 0) - start < 2) {}
+    while (true) {
+        const now = nano_simd_call(0, 1, 0, 0, private << 32 | 7);
+        require(now >= start, 94);
+        if (now - start >= 2) return;
+    }
 }
 fn output(bytes: []const u8) void {
     var pos: usize = 0;
@@ -37,6 +44,7 @@ fn output(bytes: []const u8) void {
     }
 }
 export fn _start(id: u64, mode: u64) callconv(.c) noreturn {
+    require(nano_simd_residue() == 0, 95);
     const cell: *volatile u64 = &private;
     require(cell.* == 0x1234, 91);
     cell.* = id * 111;

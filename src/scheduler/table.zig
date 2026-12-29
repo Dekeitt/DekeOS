@@ -1,7 +1,7 @@
 //! Política round-robin determinista, sin arquitectura ni asignaciones.
 const std = @import("std");
 pub const capacity = 3; // hilo de arranque + dos trabajadores
-pub const frame_bytes = 816;
+pub const frame_bytes = 352;
 pub const State = enum(u8) { empty, ready, running };
 pub const Thread = struct {
     low: usize = 0,
@@ -116,7 +116,7 @@ test "rechazo de pilas solapadas o frames inválidos y sin mutar selección" {
     var table = try Table.init(0x1000, 0x3000);
     try std.testing.expectError(error.OverlappingStack, table.add(0x2000, 0x4000, 0x3cd0));
     try std.testing.expectError(error.InvalidStack, table.add(0x4000, 0x6000, 0x5cd8));
-    try std.testing.expectError(error.InvalidStack, table.add(0x4000, 0x6000, 0x5ce0));
+    try std.testing.expectError(error.InvalidStack, table.add(0x4000, 0x6000, 0x5eb0));
     _ = try table.add(0x4000, 0x6000, 0x5cd0);
     try std.testing.expectError(error.InvalidCurrentFrame, table.next(0x1000));
     try std.testing.expectError(error.InvalidCurrentFrame, table.next(0x2001));

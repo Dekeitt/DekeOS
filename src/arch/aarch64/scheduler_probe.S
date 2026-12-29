@@ -2,6 +2,8 @@
  * Sin llamadas, yield, WFI (salvo fallo) ni acceso a heap. Cada hilo
  * instala patrones propios de GPR, FPCR, FPSR, Q0/Q31 y una palabra en pila.
  */
+.arch_extension fp
+.arch_extension simd
 .section .text.scheduler_probe, "ax", %progbits
 .balign 4
 .global nano_worker_probe

@@ -3,7 +3,7 @@ const std = @import("std");
 const abi = @import("abi.zig");
 
 pub const page_size: u64 = 4096;
-pub const va_limit: u64 = 1 << 39;
+pub const va_limit: u64 = 1 << 32;
 pub const pa_limit: u64 = 1 << 32;
 pub const Access = enum { rx, ro, rw, none };
 pub const Page = struct {
@@ -11,11 +11,13 @@ pub const Page = struct {
     pa: u64,
     access: Access,
 };
+/// Tramo dentro de una página. Referencia la ventana en vez de copiarla: un Plan
+/// cabe en 40 bytes y devolverlo no cuesta un memcpy en cada syscall.
 pub const Chunk = struct {
-    page: Page,
-    index: usize, // posición de page en la ventana
-    offset: usize,
-    len: usize,
+    page: *const Page,
+    index: u8, // posición de page en la ventana
+    offset: u16,
+    len: u16,
 };
 pub const Plan = struct {
     chunks: [2]Chunk = undefined, // max_write < page_size: a lo sumo dos hojas
@@ -33,8 +35,15 @@ pub fn plan(pages: []const Page, address: u64, length: usize) !Plan {
 }
 
 pub fn planAccess(pages: []const Page, address: u64, length: usize, direction: Direction) !Plan {
-    var result: Plan = .{};
-    if (length == 0) return result;
+    var result: Plan = undefined;
+    try planInto(&result, pages, address, length, direction);
+    return result;
+}
+
+/// Escribe en el Plan del llamador: devolverlo por valor lo copiaría.
+pub fn planInto(result: *Plan, pages: []const Page, address: u64, length: usize, direction: Direction) !void {
+    result.count = 0;
+    if (length == 0) return;
     if (length > abi.max_write or address == 0 or address >= va_limit) return error.InvalidRange;
     const end = @addWithOverflow(address, @as(u64, @intCast(length)));
     if (end[1] != 0 or end[0] > va_limit) return error.InvalidRange;
@@ -49,18 +58,17 @@ pub fn planAccess(pages: []const Page, address: u64, length: usize, direction: D
             }
         }
         const index = selected orelse return error.NotUserPage;
-        const page = pages[index];
+        const page = &pages[index];
         if (page.access == .none or page.pa == 0 or page.pa >= pa_limit or page.pa % page_size != 0)
             return error.NotUserPage;
         if (direction == .to_user and page.access != .rw) return error.NotWritable;
         const offset = cursor - base;
-        const count = @min(end[0] - cursor, page_size - offset);
+        const count: u64 = @min(end[0] - cursor, page_size - offset);
         if (result.count >= result.chunks.len) return error.InvalidRange;
-        result.chunks[result.count] = .{ .page = page, .index = index, .offset = @intCast(offset), .len = @intCast(count) };
+        result.chunks[result.count] = .{ .page = page, .index = @intCast(index), .offset = @intCast(offset), .len = @intCast(count) };
         result.count += 1;
         cursor += count;
     }
-    return result;
 }
 
 const example_pages = [_]Page{

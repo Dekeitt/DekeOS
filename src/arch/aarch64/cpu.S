@@ -160,11 +160,21 @@ FUNCTION nano_sync_tlb
     isb
     ret
 
-/* Entradas EL0 (nG, ASID 0) de cualquier nivel; las globales del kernel siguen. */
-FUNCTION nano_sync_tlb_user
+/* x0=ASID. Solo sus entradas nG; las globales del kernel siguen. */
+FUNCTION nano_sync_tlb_asid
+    lsl x0, x0, #48
     dsb ishst
-    tlbi aside1is, xzr
+    tlbi aside1is, x0
     dsb ish
+    isb
+    ret
+
+/* x0=TTBR0 completo, ASID y raíz en una sola escritura: no hay instante con el
+ * ASID de un proceso y las tablas de otro. Las hojas del kernel son globales e
+ * iguales en todas las raíces, así que no hace falta invalidar nada. */
+FUNCTION nano_switch_space
+    dsb ishst                   // tablas escritas antes, visibles al recorrido
+    msr ttbr0_el1, x0
     isb
     ret
 
@@ -195,6 +205,9 @@ FUNCTION nano_translate_user_write
     mrs x0, par_el1
     ret
 
+FUNCTION nano_write_sp_el0
+    msr sp_el0, x0
+    ret
 FUNCTION nano_read_sp_el0
     mrs x0, sp_el0
     ret

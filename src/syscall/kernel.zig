@@ -72,7 +72,7 @@ pub const Window = struct {
 
     /// span.plan ya comprobó rango, propiedad y permiso de lo que pide EL0.
     /// Esto confirma que tablas, TLB y PMM coinciden con la ventana.
-    fn validatePage(self: *Window, chunk: *const span.Chunk, writable: bool) !void {
+    pub fn validatePage(self: *Window, chunk: *const span.Chunk, writable: bool) !void {
         if (audit.every_time) return self.auditPage(chunk.page, writable);
         if (self.epoch != virtual.epoch) {
             self.audited = .{ 0, 0 };
@@ -85,7 +85,13 @@ pub const Window = struct {
         done.* |= mask;
     }
 
-    fn auditPage(self: *const Window, page: span.Page, writable: bool) !void {
+    /// Página auditada, con su espacio activo, para los mapeos actuales.
+    pub fn isAudited(self: *const Window, index: usize, writable: bool) bool {
+        return self.epoch == virtual.epoch and
+            self.audited[@intFromBool(writable)] & @as(u32, 1) << @as(u5, @intCast(index)) != 0;
+    }
+
+    fn auditPage(self: *const Window, page: *const span.Page, writable: bool) !void {
         const kind: paging.Kind = switch (page.access) {
             .rx => .user_code,
             .ro => .user_rodata,
@@ -112,7 +118,8 @@ pub const Window = struct {
 
     pub fn copyFromUser(self: *Window, address: u64, destination: []u8) !void {
         if (!cpu.irqsMasked()) return error.IrqMustBeMasked;
-        const plan = try span.plan(self.pages[0..self.count], address, destination.len);
+        var plan: span.Plan = undefined;
+        try span.planInto(&plan, self.pages[0..self.count], address, destination.len, .from_user);
         // Primero validar TODAS las hojas efectivas. Ninguna lectura parcial
         // y ninguna referencia a VA arbitraria; usar solo PA identidad.
         for (plan.chunks[0..plan.count]) |*chunk| try self.validatePage(chunk, false);
@@ -128,7 +135,8 @@ pub const Window = struct {
 
     pub fn validateToUser(self: *Window, address: u64, requested: usize) !void {
         if (!cpu.irqsMasked()) return error.IrqMustBeMasked;
-        const plan = try span.planAccess(self.pages[0..self.count], address, requested, .to_user);
+        var plan: span.Plan = undefined;
+        try span.planInto(&plan, self.pages[0..self.count], address, requested, .to_user);
         for (plan.chunks[0..plan.count]) |*chunk| try self.validatePage(chunk, true);
     }
 
@@ -144,7 +152,8 @@ pub const Window = struct {
     pub fn copyToUser(self: *Window, address: u64, source: []const u8, requested: usize) !void {
         if (!cpu.irqsMasked()) return error.IrqMustBeMasked;
         if (source.len > requested) return error.InvalidCopyLength;
-        const plan = try span.planAccess(self.pages[0..self.count], address, requested, .to_user);
+        var plan: span.Plan = undefined;
+        try span.planInto(&plan, self.pages[0..self.count], address, requested, .to_user);
         // Verificar la petición completa antes de escribir un solo byte,
         // incluso si EOF limita la longitud efectiva de la transferencia.
         for (plan.chunks[0..plan.count]) |*chunk| try self.validatePage(chunk, true);

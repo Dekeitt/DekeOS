@@ -151,3 +151,5 @@ La frecuencia observada del contador fue 62.500.000 Hz, por lo que CNTP_TVAL se 
 - [Arm: Generic Timer](https://documentation-service.arm.com/static/66c4754f32f35b31ceb317ff).
 - [QEMU 8.2.2: mapa y conexión GIC/temporizadores de virt.c](https://github.com/qemu/qemu/blob/v8.2.2/hw/arm/virt.c).
 - [AAPCS64](https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst).
+
+> Evolución posterior: [Hito 29](29-context-switch.md) reduce el frame a 352 B. El kernel no usa SIMD salvo q0–q3; q4–q31, FPCR y FPSR se conservan en los registros y se cambian al entrar otro contexto.

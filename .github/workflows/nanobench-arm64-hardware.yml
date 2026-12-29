@@ -59,6 +59,13 @@ jobs:
         shell: bash
         run: |
           python3 benchmarks/kernel_campaign.py --kvm --probe "$NB_KERNEL/zig-out/bin/nano-probe.elf" --ipc-bench "$NB_KERNEL/zig-out/bin/nano-ipc.elf" --normal zig-out/bin/nano.elf --ipc zig-out/bin/nano-ipc.elf --logs "$RUNNER_TEMP/nb-kvm-logs" --output "$RUNNER_TEMP/nb-kvm-kernel.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Guest cycle profile and TLB/cache counters
+        env:
+          NANOBENCH_HARDWARE_ID: ${{ vars.NANOBENCH_HARDWARE_ID }}
+        shell: bash
+        run: |
+          zig build persistent-image -Dsymbols=true --prefix "$RUNNER_TEMP/nb-symbols"
+          python3 benchmarks/kvm_profile.py "$RUNNER_TEMP/nb-symbols/bin/nano-persistent.elf" --output "$RUNNER_TEMP/nb-kvm-profile.json" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Check frozen hardware policies
         run: |
           python3 benchmarks/regression_policy.py check --report "$RUNNER_TEMP/nb-kvm-compute.json"
@@ -71,5 +78,6 @@ jobs:
           path: |
             ${{ runner.temp }}/nb-kvm-compute.json
             ${{ runner.temp }}/nb-kvm-kernel.json
+            ${{ runner.temp }}/nb-kvm-profile.json
             ${{ runner.temp }}/nb-kvm-logs/
           retention-days: 90

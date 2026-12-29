@@ -3,8 +3,12 @@
  * Cada entrada salva x0/x1, anota su número y salta al tramo común; así no
  * hace falta un stub aparte. La CPU ya selecciona SP_EL1 al tomar cualquier
  * excepción en EL1, también desde SP_EL0: no se escribe SPSel.
- * Frame de 816 bytes: ver Frame en exceptions.zig y sus asserts de compilación.
+ * Frame de 352 bytes: ver Frame en context.zig y sus asserts de compilación.
+ * De SIMD solo q0-q3, lo único que usa el kernel; q4-q31, FPCR y FPSR siguen
+ * intactos en los registros y los cambia fp.zig al entrar otro contexto.
  */
+.arch_extension fp
+.arch_extension simd
 .section .text.vectors, "ax", %progbits
 .balign 2048
 .global nano_exception_vectors
@@ -12,7 +16,7 @@
 nano_exception_vectors:
 .macro VECTOR_ENTRY number
     .balign 128
-    sub sp, sp, #816
+    sub sp, sp, #352
     stp x0, x1, [sp, #0]
     mov x0, #\number
     str x0, [sp, #248]
@@ -64,27 +68,9 @@ nano_exception_common:
     mrs x0, esr_el1
     mrs x1, far_el1
     stp x0, x1, [sp, #272]
-    mrs x0, fpcr
-    mrs x1, fpsr
-    stp x0, x1, [sp, #288]
 
-    // La interrupción es asíncrona: preservar todo SIMD, no solo callee-saved.
-    stp q0, q1, [sp, #304]
-    stp q2, q3, [sp, #336]
-    stp q4, q5, [sp, #368]
-    stp q6, q7, [sp, #400]
-    stp q8, q9, [sp, #432]
-    stp q10, q11, [sp, #464]
-    stp q12, q13, [sp, #496]
-    stp q14, q15, [sp, #528]
-    stp q16, q17, [sp, #560]
-    stp q18, q19, [sp, #592]
-    stp q20, q21, [sp, #624]
-    stp q22, q23, [sp, #656]
-    stp q24, q25, [sp, #688]
-    stp q26, q27, [sp, #720]
-    stp q28, q29, [sp, #752]
-    stp q30, q31, [sp, #784]
+    stp q0, q1, [sp, #288]
+    stp q2, q3, [sp, #320]
 
     mov x0, sp
     bl nano_handle_exception
@@ -93,26 +79,8 @@ nano_exception_common:
 
 .global nano_restore_exception_frame
 nano_restore_exception_frame:
-    ldp q0, q1, [sp, #304]
-    ldp q2, q3, [sp, #336]
-    ldp q4, q5, [sp, #368]
-    ldp q6, q7, [sp, #400]
-    ldp q8, q9, [sp, #432]
-    ldp q10, q11, [sp, #464]
-    ldp q12, q13, [sp, #496]
-    ldp q14, q15, [sp, #528]
-    ldp q16, q17, [sp, #560]
-    ldp q18, q19, [sp, #592]
-    ldp q20, q21, [sp, #624]
-    ldp q22, q23, [sp, #656]
-    ldp q24, q25, [sp, #688]
-    ldp q26, q27, [sp, #720]
-    ldp q28, q29, [sp, #752]
-    ldp q30, q31, [sp, #784]
-
-    ldp x0, x1, [sp, #288]
-    msr fpcr, x0
-    msr fpsr, x1
+    ldp q0, q1, [sp, #288]
+    ldp q2, q3, [sp, #320]
     ldp x0, x1, [sp, #256]
     msr elr_el1, x0
     msr spsr_el1, x1
@@ -133,5 +101,5 @@ nano_restore_exception_frame:
     ldp x28, x29, [sp, #224]
     ldr x30, [sp, #240]
     ldp x0, x1, [sp, #0]
-    add sp, sp, #816
+    add sp, sp, #352
     eret

@@ -9,8 +9,10 @@ pub fn build(b: *std.Build) void {
     };
     // Hasta activar la MMU la RAM es Device y un acceso desalineado aborta en
     // hardware: el compilador no debe emitirlos. EL0 siempre tiene la MMU activa.
+    // Sin SIMD en el kernel, una excepción no tiene que guardar 32 registros q.
     var kernel_query = user_query;
     kernel_query.cpu_features_add = std.Target.aarch64.featureSet(&.{.strict_align});
+    kernel_query.cpu_features_sub = std.Target.aarch64.featureSet(&.{ .fp_armv8, .neon, .crypto, .aes, .sha2 });
     const target = b.resolveTargetQuery(kernel_query);
     const user_target = b.resolveTargetQuery(user_query);
     const optimize = b.option(std.builtin.OptimizeMode, "optimize", "Modo de compilación (por defecto ReleaseSmall)") orelse .ReleaseSmall;
@@ -64,6 +66,7 @@ pub fn build(b: *std.Build) void {
     }
     const ipc_kernel = makeKernel(b, target, optimize, reclaim_boot, boot_benchmark, boot_scrub_words, boot_map_bitmap, false, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false);
     const ipc_app = makeProgram(b, user_target, "ipc", "apps/ipc/main.zig", "apps/shell/linker.ld");
+    ipc_app.root_module.addAssemblyFile(b.path("apps/ipc/simd.S"));
     const ipc_embed = b.addSystemCommand(&.{ "python3", "tests/embed_elf.py" });
     ipc_embed.addArtifactArg(ipc_app);
     const ipc_assembly = ipc_embed.addOutputFileArg("ipc_image.S");
@@ -225,7 +228,7 @@ pub fn build(b: *std.Build) void {
         .pic = false,
         .unwind_tables = .none,
     });
-    for ([_][]const u8{ "boot.S", "cpu.S", "vectors.S", "mem.S" }) |source|
+    for ([_][]const u8{ "boot.S", "cpu.S", "vectors.S", "mem.S", "fill.S" }) |source|
         mem_module.addAssemblyFile(b.path(b.fmt("src/arch/aarch64/{s}", .{source})));
     const mem_probe = b.addExecutable(.{ .name = "nano-mem-probe.elf", .root_module = mem_module, .linkage = .static });
     mem_probe.entry = .{ .symbol_name = "_start" };
@@ -281,6 +284,7 @@ pub fn build(b: *std.Build) void {
         const ipc_smoke = b.addSystemCommand(&.{ "python3", "tests/ipc_smoke.py" });
         ipc_smoke.addArtifactArg(ipc_kernel);
         ipc_smoke.addArg(memory);
+        if (optimize == .Debug) ipc_smoke.addArg("--debug");
         ipc_smoke.step.dependOn(&ipc_check.step);
         test_step.dependOn(&ipc_smoke.step);
         const interactive = b.addSystemCommand(&.{ "python3", "tests/shell_smoke.py" });
@@ -338,6 +342,8 @@ fn makeKernel(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
     module.addAssemblyFile(b.path("src/arch/aarch64/cpu.S"));
     if (storage or apps_disk or storage_benchmark or input_benchmark or boot_benchmark) module.addAssemblyFile(b.path("src/arch/aarch64/bench_counter.S"));
     module.addAssemblyFile(b.path("src/arch/aarch64/vectors.S"));
+    module.addAssemblyFile(b.path("src/arch/aarch64/fp.S"));
+    if (graphics or desktop) module.addAssemblyFile(b.path("src/arch/aarch64/fill.S"));
     if (probes) {
         module.addAssemblyFile(b.path("src/arch/aarch64/scheduler_probe.S"));
     }

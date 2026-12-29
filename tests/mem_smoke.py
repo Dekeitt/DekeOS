@@ -3,8 +3,8 @@ import re
 import subprocess
 import sys
 
-# 218 tamaños x (16 memset + 256 memcpy + 16*23 memmove)
-CHECKS = 218 * (16 + 256 + 16 * 23)
+# 218 tamaños x (16 memset + 256 memcpy + 16*23 memmove) + rellenos
+CHECKS = 218 * (16 + 256 + 16 * 23) + 72 * 3 * 4
 
 
 def validate(text):
@@ -38,7 +38,7 @@ def main():
         process.kill()
         process.wait()
     validate(text)
-    print(f"mem.S: {CHECKS} comparaciones con alineación estricta: OK")
+    print(f"mem.S y fill.S: {CHECKS} comparaciones con alineación estricta: OK")
 
 
 if __name__ == "__main__":

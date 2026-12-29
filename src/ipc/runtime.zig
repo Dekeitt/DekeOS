@@ -9,6 +9,8 @@ const physical = @import("../memory/physical.zig");
 const paging = @import("../memory/paging.zig");
 const cpu = @import("../arch/aarch64/cpu.zig");
 const Frame = @import("../arch/aarch64/context.zig").Frame;
+const fp = @import("../arch/aarch64/fp.zig");
+const direct = @import("direct.zig");
 const sys = @import("../syscall/kernel.zig");
 const abi = @import("../syscall/abi.zig");
 const uart = @import("../drivers/pl011.zig");
@@ -27,6 +29,7 @@ const State = enum { unused, ready, running, blocked, stopped, retired };
 const Slot = struct {
     p: proc.Process,
     frame: Frame align(16), // memcpy por bloques al ceder la CPU
+    fp: fp.State,
     audited: u64,
     sp: u64,
     state: State,
@@ -45,6 +48,8 @@ var shared: ?u64 = null;
 var switches: usize = 0;
 var blocks: usize = 0;
 var preemptions: usize = 0;
+var delivered: usize = 0; // mensajes sin buzón
+var relayed: usize = 0; // cambios sin coordinador
 var revocations: usize = 0;
 
 fn current() *volatile usize {
@@ -66,17 +71,37 @@ fn code(err: mailbox.Error) i64 {
 fn setValue(frame: *Frame, value: i64) void {
     frame.gpr[0] = @bitCast(value);
 }
-fn yieldToKernel(slot: *Slot, frame: *Frame, state: State) void {
+fn save(slot: *Slot, frame: *const Frame, state: State) void {
     slot.frame = frame.*;
     slot.sp = cpu.nano_read_sp_el0();
     slot.state = state;
+}
+fn yieldToKernel(slot: *Slot, frame: *Frame, state: State) void {
+    save(slot, frame, state);
+    leave(frame);
+}
+fn leave(frame: *Frame) void {
     frame.elr = @intFromPtr(&nano_user_return);
     frame.spsr = 0x3c5;
 }
 fn wake(id: usize) void {
     if (slots[id].state == .blocked) slots[id].state = .ready;
 }
+/// Peer vivo y bloqueado en receive: su cola está vacía, así que copiar directo
+/// a su destino conserva el orden FIFO, y su capacidad ya se validó (1..64).
+fn sendDirect(id: usize, frame: *const Frame) bool {
+    const peer = &slots[1 - id];
+    const len = frame.gpr[2];
+    if (frame.gpr[0] != 2 - id or peer.state != .blocked or len == 0 or len > peer.frame.gpr[1] or
+        !direct.deliver(&slots[id].p.window, frame.gpr[1], peer, peer.frame.gpr[0], @intCast(len))) return false;
+    peer.frame.gpr[0] = len;
+    peer.pending = false;
+    peer.state = .ready;
+    delivered += 1;
+    return true;
+}
 fn send(id: usize, frame: *Frame) i64 {
+    if (sendDirect(id, frame)) return @intCast(frame.gpr[2]);
     const dest = frame.gpr[0];
     const len = frame.gpr[2];
     boxes.canSend(id, dest, len) catch |err| return code(err);
@@ -132,7 +157,13 @@ pub fn onSync(frame: *Frame) !void {
                 } else {
                     slot.pending = true;
                     blocks += 1;
-                    yieldToKernel(slot, frame, .blocked);
+                    save(slot, frame, .blocked);
+                    try proc.checkStack();
+                    if (direct.handoff(slot, &slots[1 - id], frame)) {
+                        switches += 1;
+                        relayed += 1;
+                        current().* = 1 - id;
+                    } else leave(frame);
                 }
                 return;
             },
@@ -198,6 +229,7 @@ fn reap(id: usize) !void {
     virtual.discardProcess(&slot.p.branch);
     try proc.checkRetired(slot.p.branch.mappings[0..count], slot.p.branch.frames[0..frames], free);
     slot.state = .retired;
+    fp.reset(&slot.fp);
     uart.write("IPC: reap id=");
     uart.writeDecimal(id + 1);
     uart.write(" frames=");
@@ -232,10 +264,12 @@ fn auditSlot(id: usize) !void {
     }
 }
 
-fn resumeSlot(id: usize) !void {
+/// Devuelve el proceso que salió de EL0: con un relevo directo no es `id`.
+fn resumeSlot(id: usize) !usize {
     const slot = &slots[id];
+    var last = id;
     try virtual.activateProcess(&slot.p.branch);
-    defer virtual.deactivateProcess(&slot.p.branch) catch unreachable;
+    defer virtual.deactivateProcess(&slots[last].p.branch) catch unreachable;
     if (audit.every_time or slot.audited != virtual.epoch) {
         try auditSlot(id);
         slot.audited = virtual.epoch;
@@ -248,12 +282,15 @@ fn resumeSlot(id: usize) !void {
     const saved_sp = cpu.nano_read_sp_el0();
     slot.state = .running;
     current().* = id;
+    fp.activate(&slot.fp);
     const result = nano_resume_user(&slot.frame, slot.sp);
+    last = current().*;
     current().* = nobody;
-    if (result != 1 or slot.state == .running or cpu.nano_read_current_el() != 1 or
+    if (result != 1 or slots[last].state == .running or cpu.nano_read_current_el() != 1 or
         !cpu.irqsMasked() or cpu.nano_read_sp_el0() != saved_sp) return error.IpcBadReturn;
     switches += 1;
     try proc.checkStack();
+    return last;
 }
 
 fn prepare(image: []const u8, mode: u64) !void {
@@ -266,6 +303,7 @@ fn prepare(image: []const u8, mode: u64) !void {
         try proc.prepare(&slot.p, image, null);
         prepared += 1;
         slot.frame = std.mem.zeroes(Frame);
+        fp.reset(&slot.fp);
         slot.frame.gpr[0] = id + 1;
         slot.frame.gpr[1] = mode;
         slot.frame.elr = slot.p.entry;
@@ -299,6 +337,8 @@ fn session(image: []const u8, mode: u64) !void {
     switches = 0;
     blocks = 0;
     preemptions = 0;
+    delivered = 0;
+    relayed = 0;
     revocations = 0;
     try prepare(image, mode);
     const frames = slots[0].p.branch.frame_count + slots[1].p.branch.frame_count + 1;
@@ -318,8 +358,8 @@ fn session(image: []const u8, mode: u64) !void {
     while (slots[0].state != .retired or slots[1].state != .retired) {
         if (slots[next].state != .ready) next = 1 - next;
         if (slots[next].state != .ready or switches >= 256) return error.IpcDeadlock;
-        try resumeSlot(next);
-        if (slots[next].state == .stopped) try reap(next);
+        const last = try resumeSlot(next);
+        if (slots[last].state == .stopped) try reap(last);
         next = 1 - next;
     }
     if (shared != null or physical.allocator.free_pages != initial or blocks == 0 or preemptions < 2 or revocations != 1 or
@@ -341,6 +381,10 @@ fn session(image: []const u8, mode: u64) !void {
     uart.writeDecimal(preemptions);
     uart.write(" revoked=");
     uart.writeDecimal(revocations);
+    uart.write("\nIPC: direct=");
+    uart.writeDecimal(delivered);
+    uart.write(" relayed=");
+    uart.writeDecimal(relayed);
     uart.write("\n");
 }
 

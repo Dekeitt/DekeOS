@@ -13,6 +13,7 @@ const elf = @import("../user/elf.zig");
 const protocol = @import("../user/protocol.zig");
 const sys = @import("../syscall/kernel.zig");
 const Frame = @import("../arch/aarch64/context.zig").Frame;
+const fp = @import("../arch/aarch64/fp.zig");
 const cpu = @import("../arch/aarch64/cpu.zig");
 const virtual = @import("../memory/virtual.zig");
 const physical = @import("../memory/physical.zig");
@@ -29,6 +30,7 @@ const pages = bytes / 4096;
 const Action = enum { running, present, wait, exit, fault };
 var p: proc.Process = undefined;
 var saved: Frame align(16) = undefined;
+var saved_fp: fp.State = .{};
 var sp: u64 = 0;
 var active: bool = false;
 var action: Action = .fault;
@@ -369,6 +371,8 @@ fn runDesktop(backing: ?*suite.FatStore) !void {
     uart.writeDecimal(physical.allocator.free_pages);
     uart.write("\n");
     saved = std.mem.zeroes(Frame);
+    fp.reset(&saved_fp);
+    defer fp.reset(&saved_fp);
     saved.elr = p.entry;
     saved.spsr = protocol.user_spsr;
     sp = elf.stack_top;
@@ -378,6 +382,7 @@ fn runDesktop(backing: ?*suite.FatStore) !void {
         const old_sp = cpu.nano_read_sp_el0();
         action = .running;
         flag().* = true;
+        fp.activate(&saved_fp);
         const result = nano_resume_user(&saved, sp);
         flag().* = false;
         if (result != 1 or !cpu.irqsMasked() or cpu.nano_read_sp_el0() != old_sp or action == .running)

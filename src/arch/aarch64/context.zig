@@ -7,17 +7,13 @@ pub const Frame = extern struct {
     spsr: u64,
     esr: u64,
     far: u64,
-    fpcr: u64,
-    fpsr: u64,
-    simd: [64]u64, // 32 registros de 128 bits, como pares de palabras.
+    simd: [8]u64, // q0-q3, como pares de palabras; el resto, en fp.State
 };
 
 comptime {
-    if (@sizeOf(Frame) != 816 or @offsetOf(Frame, "slot") != 248 or
+    if (@sizeOf(Frame) != 352 or @offsetOf(Frame, "slot") != 248 or
         @offsetOf(Frame, "elr") != 256 or @offsetOf(Frame, "spsr") != 264 or
         @offsetOf(Frame, "esr") != 272 or @offsetOf(Frame, "far") != 280 or
-        @offsetOf(Frame, "fpcr") != 288 or @offsetOf(Frame, "fpsr") != 296 or
-        @offsetOf(Frame, "simd") != 304)
+        @offsetOf(Frame, "simd") != 288)
         @compileError("Frame no coincide con vectors.S");
 }
-

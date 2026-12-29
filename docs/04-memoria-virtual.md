@@ -115,3 +115,5 @@ El oráculo comprueba TTBR0, TCR, MAIR, bits M/C/I/WXN, cuenta de marcos, cobert
 - [ADR-004: traducción AArch64 y permisos](adr/0004-mmu-y-proteccion.md).
 
 > Evolución posterior: [Hito 07](07-modo-usuario.md) añade una rama temporal EL0 en un slot L1 antes inválido, con construcción desconectada, barreras y TLBI antes de retirar/liberar. No convierte el constructor offline de este hito en un VMM general.
+
+> Evolución posterior: [Hito 29](29-context-switch.md) reduce la VA a 32 bits y da a cada proceso raíz L1 y ASID propios.
