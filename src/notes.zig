@@ -57,7 +57,7 @@ pub fn reset() void {
 fn damageRows(from: usize, to: usize, column: usize) void {
     const o = main.origin(.notes);
     const y = o.y + first + @as(i32, @intCast(from * line));
-    main.damage(.{ .x0 = o.x + left - 1 + @as(i32, @intCast(column * 6)), .y0 = y - 1, .x1 = o.x + left + columns * 6 + 1, .y1 = o.y + first + @as(i32, @intCast(to * line)) - 1 });
+    main.damage(draw.rect(o.x + left - 1 + @as(i32, @intCast(column * 6)), y - 1, o.x + left + columns * 6 + 1, o.y + first + @as(i32, @intCast(to * line)) - 1));
 }
 
 /// Lleva el cursor a `to` y repinta lo justo. En una edición sin saltos, las letras de
@@ -143,11 +143,11 @@ pub fn paint(x: i32, y: i32) void {
     var at = y + first;
     for (0..rows) |n| {
         const start = row orelse break;
-        if (at >= draw.clip.y1) break;
+        if (at >= -@as(i32, draw.clip[3])) break;
         draw.text(x + left, at, disk.text[start..rowEnd(start)], 0xe8eef5, .panel);
         if (n == caret_row) {
             const cx = x + left - 1 + @as(i32, @intCast((disk.session.cursor - start) * 6));
-            draw.fill(cx, at - 1, cx + 1, at + 8, .accent);
+            draw.fill(draw.rect(cx, at - 1, cx + 1, at + 8), .accent);
         }
         row = nextRow(start);
         at += line;

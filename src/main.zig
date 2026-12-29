@@ -22,6 +22,11 @@ const sizes = [3]struct { w: i32, h: i32, title: []const u8 }{
     .{ .w = 122, .h = 104, .title = "Calculadora" },
     .{ .w = 122, .h = 98, .title = "Archivo" },
 };
+/// −(x + w) = ~x + (1 − w): la negación que pide Rect sale con un «no» y una suma.
+const extents: [3]draw.Rect = .{ extent(0), extent(1), extent(2) };
+fn extent(i: usize) draw.Rect {
+    return .{ 0, 0, 1 - sizes[i].w, 1 - sizes[i].h };
+}
 const bar = 14;
 const default_windows = [3]disk.Point{ .{ .x = 10, .y = 23 }, .{ .x = 187, .y = 23 }, .{ .x = 187, .y = 133 } };
 
@@ -39,8 +44,14 @@ var state: enum(u8) { saved, pending, failed } = undefined;
 /// Zonas por repintar. Se juntan solo si se tocan: unir dos zonas lejanas obligaría a
 /// pintar todo lo que hay entre ellas.
 pub fn damage(r: draw.Rect) void {
-    for (damaged[0..damaged_count]) |*d| if (d.touches(r)) return d.join(r);
-    if (damaged_count == damaged.len) return damaged[0].join(r);
+    for (damaged[0..damaged_count]) |*d| if (draw.touches(d.*, r)) {
+        d.* = @min(d.*, r);
+        return;
+    };
+    if (damaged_count == damaged.len) {
+        damaged[0] = @min(damaged[0], r);
+        return;
+    }
     damaged[damaged_count] = r;
     damaged_count += 1;
 }
@@ -50,7 +61,8 @@ pub fn origin(app: App) struct { x: i32, y: i32 } {
 }
 fn frame(i: usize) draw.Rect {
     const p = (&disk.session.windows)[i];
-    return .{ .x0 = p.x, .y0 = p.y, .x1 = p.x + sizes[i].w, .y1 = p.y + sizes[i].h };
+    const at: draw.Rect = @bitCast([2]disk.Point{ p, p });
+    return (at ^ draw.Rect{ 0, 0, -1, -1 }) +% (&extents)[i];
 }
 /// Ha cambiado algo de la sesión: se guardará en cuanto haya medio segundo de calma.
 pub fn touched() void {
@@ -65,7 +77,7 @@ pub fn changed() void {
 fn show(s: @TypeOf(state)) void {
     if (state == s) return;
     state = s;
-    damage(.{ .x0 = 242, .y0 = 0, .x1 = draw.width, .y1 = bar });
+    damage(draw.rect(242, 0, draw.width, bar));
 }
 fn save() bool {
     hw.timer_fired = false;
@@ -91,8 +103,7 @@ pub fn openNote(n: u8) void {
     const ok = disk.load();
     notes.reset();
     damage(frame(0));
-    touched();
-    if (!ok) show(.failed);
+    if (ok) touched() else show(.failed);
 }
 
 fn focus(app: u8) void {
@@ -144,10 +155,10 @@ fn press(down: bool) void {
         i -= 1;
         const app = (&disk.session.order)[i];
         const f = frame(app);
-        if (!f.covers(.{ .x0 = mouse[0], .y0 = mouse[1], .x1 = mouse[0] + 1, .y1 = mouse[1] + 1 })) continue;
+        if (!draw.covers(f, draw.rect(mouse[0], mouse[1], mouse[0] + 1, mouse[1] + 1))) continue;
         focus(app);
-        const x = mouse[0] - f.x0;
-        const y = mouse[1] - f.y0;
+        const x = mouse[0] - f[0];
+        const y = mouse[1] - f[1];
         if (y < 13) {
             drag = .{ .x = @intCast(x), .y = @intCast(y) };
         } else switch (@as(App, @enumFromInt(app))) {
@@ -212,26 +223,20 @@ fn paint() void {
     draw.kick();
 }
 fn region(r: draw.Rect) void {
-    draw.clip = .{
-        .x0 = @max(r.x0, 0),
-        .y0 = @max(r.y0, 0),
-        .x1 = @min(r.x1, draw.width),
-        .y1 = @min(r.y1, draw.height),
-    };
-    if (draw.clip.x0 >= draw.clip.x1 or draw.clip.y0 >= draw.clip.y1) return;
+    draw.clip = @max(r, draw.Rect{ 0, 0, -draw.width, -draw.height });
     // Lo que tapa del todo una ventana no se pinta.
     var from: usize = 3;
     while (from > 0) {
         from -= 1;
-        if (frame((&disk.session.order)[from]).covers(draw.clip)) break;
+        if (draw.covers(frame((&disk.session.order)[from]), draw.clip)) break;
     } else {
-        draw.fill(0, bar, draw.width, draw.height, .desk);
-        draw.fill(0, 0, draw.width, bar, .panel);
+        draw.fill(draw.rect(0, bar, draw.width, draw.height), .desk);
+        draw.fill(draw.rect(0, 0, draw.width, bar), .panel);
         draw.text(8, 4, "dekeOS", 0x2fb39a, .panel);
         const label = switch (state) {
             .saved => "guardado",
             .pending => "...",
-            .failed => "SIN DISCO",
+            .failed => if (disk.present) "ERROR" else "SIN DISCO",
         };
         draw.text(draw.width - 8 - @as(i32, @intCast(label.len * 6)), 4, label, 0x9fb0c6, .panel);
     }
@@ -240,16 +245,18 @@ fn region(r: draw.Rect) void {
 }
 fn window(app: u8) void {
     const f = frame(app);
-    if (!f.touches(draw.clip)) return;
+    if (!draw.touches(f, draw.clip)) return;
     const active = app == (&disk.session.order)[2];
     const color: draw.Solid = if (active) .accent else .dim;
-    draw.fill(f.x0, f.y0, f.x1, f.y0 + 13, color);
-    draw.text(f.x0 + 5, f.y0 + 3, sizes[app].title, if (active) 0x10161f else 0xe8eef5, color);
-    draw.fill(f.x0, f.y0 + 13, f.x1, f.y1, .panel);
+    const x: i32 = f[0];
+    const y: i32 = f[1];
+    draw.fill(f, .panel);
+    draw.fill(.{ f[0], f[1], f[2], -13 - f[1] }, color);
+    draw.text(x + 5, y + 3, sizes[app].title, if (active) 0x10161f else 0xe8eef5, color);
     switch (@as(App, @enumFromInt(app))) {
-        .notes => notes.paint(f.x0, f.y0),
-        .calc => calc.paint(f.x0, f.y0),
-        .list => list.paint(f.x0, f.y0),
+        .notes => notes.paint(x, y),
+        .calc => calc.paint(x, y),
+        .list => list.paint(x, y),
     }
 }
 
@@ -259,7 +266,9 @@ fn restore() void {
     const s = disk.session;
     disk.restore();
     var seen: u32 = 0;
-    for (s.order) |app| seen |= @as(u32, 1) << @intCast(app & 31);
+    for (s.order) |app| if (app < 3) {
+        seen |= @as(u32, 1) << @intCast(app);
+    };
     if (seen != 7) {
         s.windows = default_windows;
         s.order = .{ 2, 1, 0 };
@@ -289,6 +298,7 @@ export fn main() noreturn {
         },
         else => {},
     };
+    while (gpu == 0) hw.wait(); // sin pantalla no hay nada que hacer
     restore();
     draw.init(gpu, disk.text[0..4096]);
     draw.sync();
@@ -298,7 +308,7 @@ export fn main() noreturn {
     notes.reset();
     state = if (ok) .saved else .failed;
     mouse = .{ draw.width / 2, draw.height / 2 };
-    damage(.{ .x0 = 0, .y0 = 0, .x1 = draw.width, .y1 = draw.height });
+    damage(draw.rect(0, 0, draw.width, draw.height));
     settle();
     paint();
     hw.reg(0x400000).* = 'D';

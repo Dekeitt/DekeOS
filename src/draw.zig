@@ -26,10 +26,10 @@ const Command = extern struct {
     flags: u32,
     fence: u64,
     context: u64,
-    a: u32,
-    b: u32,
-    c: u32,
-    d: u32,
+    a: i32,
+    b: i32,
+    c: i32,
+    d: i32,
     e: u64,
     f: u64,
 };
@@ -52,24 +52,19 @@ const Pixels = extern struct {
 };
 var pixels: Pixels align(16) linksection(".pixels") = undefined;
 
-pub const Rect = struct {
-    x0: i32,
-    y0: i32,
-    x1: i32,
-    y1: i32,
-    pub fn join(a: *Rect, b: Rect) void {
-        a.x0 = @min(a.x0, b.x0);
-        a.y0 = @min(a.y0, b.y0);
-        a.x1 = @max(a.x1, b.x1);
-        a.y1 = @max(a.y1, b.y1);
-    }
-    pub fn touches(a: Rect, b: Rect) bool {
-        return a.x0 <= b.x1 and b.x0 <= a.x1 and a.y0 <= b.y1 and b.y0 <= a.y1;
-    }
-    pub fn covers(a: Rect, b: Rect) bool {
-        return a.x0 <= b.x0 and a.y0 <= b.y0 and a.x1 >= b.x1 and a.y1 >= b.y1;
-    }
-};
+/// Rectángulo en un registro: x0, y0, −x1, −y1. Con las dos últimas negadas, unir es un
+/// mínimo por componentes, recortar un máximo y contener una sola comparación.
+pub const Rect = @Vector(4, i16);
+pub inline fn rect(x0: i32, y0: i32, x1: i32, y1: i32) Rect {
+    return .{ @truncate(x0), @truncate(y0), @truncate(-x1), @truncate(-y1) };
+}
+pub inline fn covers(a: Rect, b: Rect) bool {
+    return @reduce(.And, a <= b);
+}
+/// Comparten algún píxel o se tocan por un lado.
+pub inline fn touches(a: Rect, b: Rect) bool {
+    return @reduce(.Max, a +% @shuffle(i16, b, undefined, [4]i32{ 2, 3, 0, 1 })) <= 0;
+}
 pub var clip: Rect = undefined;
 
 pub fn kick() void {
@@ -82,7 +77,7 @@ pub fn sync() void {
     kick();
     while (queue.done() != next) hw.wait();
 }
-fn send(kind: u32, a: u32, b: u32, c: u32, d: u32, e: u64, f: u64) void {
+fn send(kind: u32, a: i32, b: i32, c: i32, d: i32, e: u64, f: u64) void {
     if (next -% queue.done() == slots) sync();
     const o = &commands[next % slots];
     o.kind = kind;
@@ -129,7 +124,7 @@ pub fn init(base: usize, scratch: *align(16) [4096]u8) void {
 }
 
 /// La lista va a continuación de la orden, en el mismo tramo de memoria.
-fn attach(scratch: *align(16) [4096]u8, resource: u32, n: usize) void {
+fn attach(scratch: *align(16) [4096]u8, resource: i32, n: usize) void {
     const o: *Command = @ptrCast(scratch);
     o.kind = 0x106;
     o.flags = 0;
@@ -170,8 +165,8 @@ pub fn initPointer(scratch: *align(16) [4096]u8) void {
 }
 pub fn movePointer(x: i32, y: i32) void {
     pointer_command.a = 0;
-    pointer_command.b = @intCast(x);
-    pointer_command.c = @intCast(y);
+    pointer_command.b = x;
+    pointer_command.c = y;
     // Con dos avisos sin leer, la GPU ya va a encontrar la posición nueva.
     const idx = pointer.avail.idx;
     if (idx -% pointer.done() == 2) return;
@@ -182,29 +177,28 @@ pub fn movePointer(x: i32, y: i32) void {
     pointer.kick(dev, 1);
 }
 
-pub fn fill(x0: i32, y0: i32, x1: i32, y1: i32, color: Solid) void {
-    const l = @max(x0, clip.x0);
-    const r = @min(x1, clip.x1);
-    var y = @max(y0, clip.y0);
-    const bottom = @min(y1, clip.y1);
-    if (l >= r) return;
-    while (y < bottom) : (y += solid_rows) {
-        const offset = band_bytes + @as(u64, @intFromEnum(color)) * solid_rows * stride;
-        send(0x105, @bitCast(l), @bitCast(y), @bitCast(r - l), @bitCast(@min(bottom - y, solid_rows)), offset, 1);
+pub fn fill(area: Rect, color: Solid) void {
+    const r = @max(area, clip);
+    const w = -@as(i32, r[0]) - r[2];
+    if (w <= 0) return;
+    const offset = band_bytes + @as(u64, @intFromEnum(color)) * solid_rows * stride;
+    var y: i32 = r[1];
+    while (true) : (y += solid_rows) {
+        const h = -r[3] - y;
+        if (h <= 0) return;
+        send(0x105, r[0], y, w, @min(h, solid_rows), offset, 1);
     }
 }
 
-/// ¿Toca el recorte una línea de texto en `y`?
-pub inline fn visible(y: i32) bool {
-    return y < clip.y1 and y + band_rows > clip.y0;
-}
 /// Dibuja solo las letras que caen en el recorte, de dos en dos: 12 píxeles son tres
 /// registros vectoriales justos. Las envía con una orden.
 pub fn text(x: i32, y: i32, s: []const u8, ink: u32, paper: Solid) void {
-    if (!visible(y)) return;
-    const from: usize = @intCast(@divTrunc(@max(clip.x0 - x, 0), 6));
-    const to = @min(s.len, @as(usize, @intCast(@divTrunc(@max(clip.x1 - x + 5, 0), 6))));
-    if (from >= to) return;
+    // El recorte, visto desde la esquina del texto.
+    const inside = @max(clip -% rect(x, y, x, y), Rect{ 0, 0, -30000, -band_rows });
+    const h = -@as(i32, inside[3]) - inside[1];
+    const from = @as(u32, @intCast(inside[0])) / 6;
+    const to = @min(s.len, @as(u32, @intCast(@max(5 - @as(i32, inside[2]), 0))) / 6);
+    if (h <= 0 or from >= to) return;
     const size: u32 = @intCast((to - from) * 6);
     if (band_x + size > usable) {
         sync();
@@ -217,8 +211,8 @@ pub fn text(x: i32, y: i32, s: []const u8, ink: u32, paper: Solid) void {
     while (i < to) : (i += 2) {
         // Con un número impar, la segunda es lo que haya detrás: queda fuera del envío.
         const g = glyph(s.ptr[i]);
-        const h = glyph(s.ptr[i + 1]);
-        const pair: @Vector(16, u8) = @bitCast([2]u64{ g | h << 48, h >> 16 });
+        const g2 = glyph(s.ptr[i + 1]);
+        const pair: @Vector(16, u8) = @bitCast([2]u64{ g | g2 << 48, g2 >> 16 });
         const wide: [4]V = @bitCast(@as(@Vector(16, u32), pair));
         const c0 = wide[0];
         const c1 = wide[1];
@@ -235,14 +229,12 @@ pub fn text(x: i32, y: i32, s: []const u8, ink: u32, paper: Solid) void {
         out += 12;
     }
     // Recortar es enviar menos: la GPU admite cualquier rectángulo de la banda.
-    const start = x + @as(i32, @intCast(from * 6));
-    const l = @max(start, clip.x0);
-    const r = @min(start + @as(i32, @bitCast(size)), clip.x1);
-    const top = @max(y, clip.y0);
-    const bottom = @min(y + band_rows, clip.y1);
-    const offset = (band_x + @as(u32, @intCast(l - start)) + @as(u32, @intCast(top - y)) * width) * 4;
+    const l: i32 = inside[0];
+    const r = @min(@as(i32, @intCast(to * 6)), -@as(i32, inside[2]));
+    const skip: u32 = @intCast(l - @as(i32, @intCast(from * 6)) + @as(i32, inside[1]) * width);
+    const offset = (band_x + skip) * 4;
     band_x += size;
-    send(0x105, @bitCast(l), @bitCast(top), @bitCast(r - l), @bitCast(bottom - top), offset, 1);
+    send(0x105, x + l, y + inside[1], r - l, h, offset, 1);
 }
 const V = @Vector(4, u32);
 const zero: V = @splat(0);
@@ -259,5 +251,5 @@ pub fn begin() void {
 }
 /// Enseña el recorte. No espera: la CPU sigue mientras la GPU trabaja.
 pub fn flush() void {
-    send(0x104, @bitCast(clip.x0), @bitCast(clip.y0), @bitCast(clip.x1 - clip.x0), @bitCast(clip.y1 - clip.y0), 1, 0);
+    send(0x104, clip[0], clip[1], -@as(i32, clip[0]) - clip[2], -@as(i32, clip[1]) - clip[3], 1, 0);
 }

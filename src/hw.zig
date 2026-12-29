@@ -29,6 +29,7 @@ pub fn initInterrupts() void {
 pub var timer_fired: bool = false;
 /// Un solo aviso dentro de `ticks` del contador; rearmarlo sustituye al anterior.
 pub fn arm(ticks: u32) void {
+    timer_fired = false;
     asm volatile (
         \\msr cntv_tval_el0, %[t]
         \\msr cntv_ctl_el0, %[on]
@@ -61,13 +62,8 @@ pub fn Queue(comptime n: u16) type {
         const Self = @This();
         pub const mask = n - 1;
 
-        pub fn setup(self: *Self, dev: usize, index: u32) void {
-            reg(dev + 0x30).* = index;
-            reg(dev + 0x38).* = n;
-            reg(dev + 0x80).* = @truncate(physical(&self.desc));
-            reg(dev + 0x90).* = @truncate(physical(&self.avail));
-            reg(dev + 0xa0).* = @truncate(physical(&self.used));
-            reg(dev + 0x44).* = 1;
+        pub inline fn setup(self: *Self, dev: usize, index: u32) void {
+            configure(dev, index, n, @truncate(physical(self)));
         }
         pub inline fn done(self: *Self) u16 {
             const seen = @as(*volatile u16, &self.used.idx).*;
@@ -84,6 +80,16 @@ pub fn Queue(comptime n: u16) type {
             reg(dev + 0x50).* = index;
         }
     };
+}
+
+noinline fn configure(dev: usize, index: u32, n: u32, at: u32) void {
+    const avail = at + n * 16;
+    reg(dev + 0x30).* = index;
+    reg(dev + 0x38).* = n;
+    reg(dev + 0x80).* = at;
+    reg(dev + 0x90).* = avail;
+    reg(dev + 0xa0).* = avail + 4 + n * 2;
+    reg(dev + 0x44).* = 1;
 }
 
 pub const Id = enum(u32) { block = 2, gpu = 16, input = 18, _ };

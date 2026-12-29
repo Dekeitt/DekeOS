@@ -1,0 +1,479 @@
+"""Pruebas de dekeOS en QEMU. El disco, leído desde fuera, es el árbitro del contenido;
+la pantalla tras un arranque limpio, el árbitro de cada repintado parcial."""
+from pathlib import Path
+import random
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "tests"), str(ROOT / "tools")]
+import disk
+from gdb import Gdb
+from machine import Machine, ROM, WIDTH, HEIGHT
+
+DESK, PANEL, ACCENT = b"\x10\x16\x1f", b"\x1d\x27\x35", b"\x2f\xb3\x9a"
+KEYS = {"left": "left", "right": "right", "up": "up", "down": "down", "home": "home", "end": "end",
+        "back": "backspace", "del": "delete"}
+SCREENS = ROOT / "zig-out/screens"
+
+
+def pixel(screen, x, y):
+    return screen[(y * WIDTH + x) * 3:][:3]
+
+
+def area(screen, x0, y0, x1, y1):
+    return b"".join(screen[(y * WIDTH + x0) * 3:(y * WIDTH + x1) * 3] for y in range(y0, y1))
+
+
+def fields(image):
+    """La sesión vigente, campo a campo."""
+    s = disk.sessions(image)[-1][2]
+    windows = struct.unpack_from("<6h", s, 200)
+    note, cursor, top, total, entry, operator, fresh, failed = struct.unpack_from("<BHHqqBBB", s, 215)
+    return {"serial": struct.unpack_from("<I", s, 4)[0], "windows": [windows[i:i + 2] for i in (0, 2, 4)],
+            "order": tuple(s[212:215]), "note": note, "cursor": cursor, "top": top, "total": total,
+            "entry": entry, "failed": failed}
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.work = Path(work.name)
+        self.image = self.work / "d.img"
+        self.image.write_bytes(disk.new())
+
+    def boot(self, image=True, wait=True, **options):
+        m = Machine(self.image if image is True else image, **options)
+        self.addCleanup(lambda: m.process.poll() is None and m.stop())
+        if wait:
+            m.wait_serial(b"D")
+            m.settled()
+        return m
+
+    def disk(self):
+        return bytearray(self.image.read_bytes())
+
+    def saved(self, m, timeout=5):
+        """Pide guardar y espera a que la sesión vigente cambie en el disco."""
+        before = fields(self.disk())["serial"]
+        m.key("f2")
+        deadline = time.monotonic() + timeout
+        while fields(self.disk())["serial"] == before:
+            self.assertLess(time.monotonic(), deadline, "no se ha guardado")
+            time.sleep(0.005)
+        return self.disk()
+
+    def same_after_reset(self, m):
+        """Lo que hay en pantalla es lo que pinta un arranque desde cero."""
+        now = m.settled()
+        m.qmp("system_reset")
+        m.wait_serial(b"D" * (m.serial.count(b"D") + 1))
+        again = m.settled()
+        if now != again:
+            rows = [y for y in range(HEIGHT) if now[y * WIDTH * 3:(y + 1) * WIDTH * 3] != again[y * WIDTH * 3:(y + 1) * WIDTH * 3]]
+            self.fail(f"repintado incompleto en las filas {rows}")
+
+
+class Boot(Case):
+    def test_desktop(self):
+        m = self.boot()
+        s = m.settled()
+        self.assertEqual(pixel(s, 2, 100), DESK)
+        self.assertEqual(pixel(s, 2, 2), PANEL)
+        self.assertEqual(pixel(s, 170, 25), ACCENT)
+        self.assertEqual(m.serial, b"D")
+        SCREENS.mkdir(parents=True, exist_ok=True)
+        from machine import png
+        (SCREENS / "escritorio.png").write_bytes(png(s, 2))
+
+    def test_memory(self):
+        """24 KiB bastan y 16 no (QEMU redondea a múltiplos de 8)."""
+        self.assertLessEqual(ROM.stat().st_size, 12 * 1024)
+        small = self.boot(memory="16K", wait=False)
+        with self.assertRaises(AssertionError):
+            small.wait_serial(b"D", 1)
+        large = self.boot(memory="1G", image=None)
+        self.assertEqual(large.serial, b"D")
+
+    def test_no_disk(self):
+        m = self.boot(image=None)
+        blank = m.settled()
+        m.type("hola")
+        typed = m.settled()
+        self.assertNotEqual(area(blank, 10, 36, 174, 60), area(typed, 10, 36, 174, 60))
+        m.key("f2")
+        # Sin dónde guardar, cambiar de nota perdería el texto: no se cambia.
+        m.click(200, 180)
+        s = m.settled()
+        self.assertEqual(area(typed, 10, 40, 174, 60), area(s, 10, 40, 174, 60))
+        self.assertEqual(m.serial, b"D")
+
+    def test_foreign_disk_untouched(self):
+        noise = random.Random(1).randbytes(disk.BYTES)
+        for content in (bytes(disk.BYTES), noise):
+            self.image.write_bytes(content)
+            m = self.boot()
+            m.type("hola")
+            m.key("f2")
+            m.settled(0.8)
+            m.stop()
+            self.assertEqual(self.image.read_bytes(), content)
+
+    def test_mouse_or_keyboard_only(self):
+        """Una sola entrada no es motivo para no arrancar."""
+        from machine import command
+        args = command()
+        i = args.index("virtio-tablet-device")
+        p = subprocess.Popen(args[:i - 1] + args[i + 1:], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+        try:
+            self.assertEqual(p.stdout.read(1), b"D")
+        finally:
+            p.kill()
+            p.wait()
+            p.stdout.close()
+
+
+class Editor(Case):
+    COLUMNS = 26
+
+    def start(self, t, at):
+        i = t.rfind("\n", 0, at) + 1
+        return at - (at - i) % self.COLUMNS
+
+    def last(self, t, start):
+        end = t.find("\n", start)
+        end = min(len(t) if end < 0 else end, start + self.COLUMNS)
+        return end - 1 if end == start + self.COLUMNS else end
+
+    def following(self, t, start):
+        end = t.find("\n", start)
+        end = min(len(t) if end < 0 else end, start + self.COLUMNS)
+        if end == start + self.COLUMNS:
+            return end
+        return end + 1 if end < len(t) else None
+
+    def apply(self, t, at, action):
+        s = self.start(t, at)
+        if len(action) == 1:
+            return (t, at) if len(t) == disk.CAPACITY else (t[:at] + action + t[at:], at + 1)
+        if action == "back":
+            return (t[:at - 1] + t[at:], at - 1) if at else (t, at)
+        if action == "del":
+            return t[:at] + t[at + 1:], at
+        if action == "up":
+            if s:
+                p = self.start(t, s - 1)
+                return t, min(p + at - s, self.last(t, p))
+            return t, 0
+        if action == "down":
+            n = self.following(t, s)
+            return t, len(t) if n is None else min(n + at - s, self.last(t, n))
+        return t, {"left": max(at - 1, 0), "right": min(at + 1, len(t)), "home": s, "end": self.last(t, s)}[action]
+
+    def fuzz(self, seed, text):
+        r = random.Random(seed)
+        self.image.write_bytes(disk.new(text.encode()))
+        m = self.boot()
+        at = 0
+        for _ in range(6):
+            for _ in range(50):
+                action = r.choice(["back", "del", "up", "down", "left", "right", "home", "end", "\n"]) if r.random() < 0.45 \
+                    else r.choice("abc XYZ.,;+*?1290-=/")
+                text, at = self.apply(text, at, action)
+                m.type(action) if len(action) == 1 else m.key(KEYS[action])
+                if r.random() < 0.3:
+                    m.settled(0)  # deja que pinte a mitad: así hay muchos repintados distintos
+            m.type("x")
+            text, at = self.apply(text, at, "x")
+            m.settled()
+            image = self.saved(m)
+            self.assertEqual(disk.read(image, 0).decode(), text)
+            self.assertEqual(fields(image)["cursor"], at)
+            self.same_after_reset(m)
+
+    def test_fuzz_short(self):
+        self.fuzz(1, "")
+
+    def test_fuzz_wrapped(self):
+        self.fuzz(2, "palabra " * 90)
+
+    def test_fuzz_lines(self):
+        self.fuzz(3, "".join("n" * (i % 53) + "\n" for i in range(60)))
+
+    def test_full(self):
+        """Una nota llena no admite más ni pisa lo que hay detrás."""
+        text = ("0123456789abcdef" * 256)[:disk.CAPACITY - 2]
+        self.image.write_bytes(disk.new(text.encode()))
+        m = self.boot()
+        m.type("xyzw")
+        self.assertEqual(disk.read(self.saved(m), 0).decode(), "xy" + text)
+        self.same_after_reset(m)
+
+    def test_burst(self):
+        """400 teclas seguidas sin esperar respuesta."""
+        self.image.write_bytes(disk.new(b""))
+        m = self.boot()
+        text = "".join(random.Random(4).choice("abcdefghij klmno\n") for _ in range(400))
+        m.type(text)
+        m.settled(0.2)
+        m.type("z")
+        self.assertEqual(disk.read(self.saved(m), 0).decode(), text + "z")
+
+    def test_click(self):
+        m = self.boot()
+        m.click(10 + 4 + 6 * 3, 23 + 17 + 9 * 2 + 3)  # tercera fila, cuarta columna
+        m.type("*")
+        self.assertEqual(disk.read(self.saved(m), 0), disk.WELCOME.replace(b"Escribe", b"Esc*ribe"))
+
+
+class Desktop(Case):
+    def test_calculator(self):
+        m = self.boot()
+        m.click(200, 28)
+        r = random.Random(5)
+        limit = 1 << 63
+        for _ in range(25):
+            a, b, op = r.randrange(10 ** r.randint(1, 18)), r.randrange(10 ** r.randint(1, 18)), r.choice("+-*/")
+            m.type(f"c{a}{op}{b}=")
+            m.settled(0.03)
+            f = fields(self.saved(m))
+            value = a // b if op == "/" and b else {"+": a + b, "-": a - b, "*": a * b, "/": limit}[op]
+            self.assertEqual(f["failed"], int(not -limit <= value < limit), (a, op, b))
+            if not f["failed"]:
+                self.assertEqual(f["entry"], value, (a, op, b))
+        m.type("c12/0=")
+        self.assertEqual(fields(self.saved(m))["failed"], 1)
+        self.same_after_reset(m)
+        for x, y in ((0, 0), (1, 1), (3, 3), (2, 2), (2, 3)):  # 7 5 + 3 =
+            m.click(187 + 6 + 28 * x + 10, 23 + 34 + 17 * y + 6)
+        self.assertEqual(fields(self.saved(m))["entry"], 78)
+        self.same_after_reset(m)
+
+    def test_notes(self):
+        m = self.boot()
+        for n in range(1, 8):
+            m.click(200, 133 + 16 + 10 * n + 4)
+            m.key("tab")
+            m.key("tab")
+            m.type(f"nota {n + 1}")
+            m.settled(0.03)
+            while fields(self.disk())["order"][2] != 0:
+                m.key("tab")
+                m.settled(0.03)
+                self.saved(m)
+            m.type("!")
+        self.saved(m)
+        m.settled()
+        image = self.disk()
+        self.assertEqual(disk.read(image, 0), disk.WELCOME)
+        self.assertEqual(fields(image)["note"], 7)
+        self.assertIn(b"!", disk.read(image, 7))
+        self.same_after_reset(m)
+        m.click(200, 133 + 16 + 4)
+        m.settled(0.7)
+        self.assertEqual(fields(self.disk())["note"], 0)
+        self.same_after_reset(m)
+
+    def test_windows_a(self):
+        self.windows(6)
+
+    def test_windows_b(self):
+        self.windows(9)
+
+    def windows(self, seed):
+        """Arrastrar, solapar y sacar por los bordes: el repintado parcial es exacto."""
+        m = self.boot()
+        r = random.Random(seed)
+        m.key("tab")
+        self.saved(m)  # desde aquí el disco dice dónde está cada ventana
+        for _ in range(7):
+            f = fields(self.disk())
+            app = f["order"][2] if r.random() < 0.3 else r.randrange(3)
+            while fields(self.disk())["order"][2] != app:
+                m.key("tab")
+                m.settled(0.03)
+                self.saved(m)
+            x, y = fields(self.disk())["windows"][app]
+            x, y = max(x, 0) + 5, y + 4
+            m.move(x, y)
+            m.button(True)
+            tx, ty = r.randrange(WIDTH), r.randrange(HEIGHT)
+            for i in range(1, 9):
+                m.move(x + (tx - x) * i // 8, y + (ty - y) * i // 8)
+                if i % 3 == 0:
+                    m.settled(0)
+            m.button(False)
+            m.settled(0.7)
+            f = fields(self.disk())
+            wx, wy = f["windows"][app]
+            self.assertTrue(-160 < wx <= WIDTH - 24 and 14 <= wy <= HEIGHT - 12, f)
+            self.same_after_reset(m)
+            m.key("tab")
+            m.settled(0.7)
+        self.assertEqual(set(m.serial), {ord("D")})
+        from machine import png
+        (SCREENS / "ventanas.png").write_bytes(png(m.settled(), 2))
+
+    def test_relative_mouse(self):
+        m = self.boot(pointer="mouse")
+        for _ in range(2):
+            m.qmp("input-send-event", events=[{"type": "rel", "data": {"axis": "x", "value": 40}},
+                                              {"type": "rel", "data": {"axis": "y", "value": -46}}])
+            time.sleep(0.02)
+        m.button(True)
+        m.button(False)
+        self.assertEqual(fields(self.saved(m))["order"][2], 1)
+
+    def test_pointer_is_hardware(self):
+        log = self.work / "log"
+        m = self.boot(extra=["-trace", "virtio_gpu_*", "-D", str(log)])
+        before = log.read_text().count("\n")
+        for i in range(10):
+            m.move(30 * i, 20 * i)
+            m.settled(0.01)
+        lines = log.read_text().splitlines()[before:]
+        self.assertTrue(any("cursor" in l for l in lines))
+        self.assertFalse([l for l in lines if "cmd" in l], "mover el ratón no debe repintar")
+
+
+class Durability(Case):
+    def test_autosave(self):
+        m = self.boot()
+        m.type("auto")
+        m.settled(0.8)
+        m.stop()
+        self.assertTrue(disk.read(self.disk(), 0).startswith(b"auto"))
+
+    def test_order_of_writes(self):
+        """Guardar no toca ni un sector de los que usa la sesión anterior."""
+        m = self.boot()
+        for i in range(6):
+            before = self.disk()
+            m.type("abc")
+            m.settled()
+            after = self.saved(m)
+            changed = {s for s in range(len(after) // 512) if before[s * 512:s * 512 + 512] != after[s * 512:s * 512 + 512]}
+            session = {disk.sessions(after)[-1][1]}
+            partial = bytearray(before)
+            for s in changed - session:  # corte justo antes de escribir la sesión
+                partial[s * 512:s * 512 + 512] = after[s * 512:s * 512 + 512]
+            torn = bytearray(after)
+            s = session.copy().pop()
+            torn[s * 512 + 100:s * 512 + 512] = before[s * 512 + 100:s * 512 + 512]  # sesión a medias
+            for image in (partial, torn):
+                self.assertEqual(disk.read(image, 0), disk.read(before, 0))
+
+    def test_power_cuts(self):
+        r = random.Random(7)
+        text = ""
+        for i in range(12):
+            before = disk.read(self.disk(), 0)
+            m = self.boot()
+            for _ in range(r.randint(1, 8)):
+                m.type(r.choice("abcdef"))
+                m.key("f2")
+            time.sleep(r.random() * 0.02)
+            m.stop()
+            after = disk.read(self.disk(), 0)  # falla si la nota no coincide con su suma
+            self.assertGreaterEqual(len(after), len(before))
+            self.assertTrue(after.endswith(disk.WELCOME))
+
+    def test_damaged_copy(self):
+        """Con la copia vigente rota se usa la anterior."""
+        m = self.boot()
+        m.type("uno")
+        first = self.saved(m)
+        m.type("dos")
+        self.saved(m)
+        m.stop()
+        image = self.disk()
+        image[disk.sessions(image)[-1][1] * 512 + 50] ^= 1
+        self.assertEqual(disk.read(image, 0), disk.read(first, 0))
+        self.image.write_bytes(image)
+        m = self.boot()
+        m.type("+")
+        self.assertEqual(disk.read(self.saved(m), 0), b"uno+" + disk.WELCOME)
+
+    def test_damaged_note(self):
+        """Una nota dañada se avisa y no se sobrescribe por abrirla."""
+        image = self.disk()
+        slot = disk.NOTE.unpack_from(disk.sessions(image)[-1][2], 8)[2]
+        image[disk.place(0, slot) + 5] ^= 1
+        self.image.write_bytes(image)
+        m = self.boot()
+        good = Machine(None)
+        self.addCleanup(good.stop)
+        good.wait_serial(b"D")
+        s = m.settled(0.8)
+        self.assertNotEqual(area(s, 260, 0, 320, 14), area(good.settled(), 260, 0, 320, 14))
+        m.stop()
+        self.assertEqual(self.disk(), image)
+
+    def test_hostile_session(self):
+        """Suma correcta y contenido absurdo: arranca igual."""
+        r = random.Random(8)
+        for _ in range(12):
+            image = self.disk()
+            serial, copy, s = disk.sessions(image)[-1]
+            s = bytearray(r.randbytes(512))
+            if r.random() < 0.5:
+                s[:] = b"\xff" * 512
+            image[copy * 512:copy * 512 + 512] = disk.seal(bytes(s), serial + 2)
+            self.image.write_bytes(image)
+            m = self.boot()
+            m.type("a\n")
+            m.key("tab")
+            m.type("1+1=")
+            m.key("tab")
+            m.key("down")
+            m.settled()
+            self.assertEqual(m.serial, b"D")
+            m.stop()
+            self.image.write_bytes(disk.new())
+
+    def test_write_error(self):
+        """Si el disco falla al escribir se avisa y el texto sigue ahí para reintentar."""
+        rules = self.work / "rules"
+        rules.write_text('[inject-error]\nevent = "write_aio"\nerrno = "5"\nonce = "on"\n')
+        original = self.disk()
+        m = self.boot(image=f"blkdebug:{rules}:{self.image},werror=report")
+        m.type("a")
+        waiting = m.settled()
+        m.key("f2")
+        failed = m.settled(0.1)
+        self.assertNotEqual(area(waiting, 260, 0, 320, 14), area(failed, 260, 0, 320, 14))
+        self.assertEqual(disk.read(self.disk(), 0), disk.read(original, 0))
+        self.assertTrue(disk.read(self.saved(m), 0).startswith(b"a"))
+
+    def test_read_only(self):
+        original = self.disk()
+        m = self.boot(image=f"{self.image},readonly=on")
+        m.type("a")
+        m.key("f2")
+        m.settled()
+        self.assertEqual(m.serial, b"D")
+        self.assertEqual(self.disk(), original)
+
+    def test_fault_restarts(self):
+        """Un salto a ninguna parte: vuelve a arrancar desde ROM con la sesión."""
+        path = str(self.work / "gdb")
+        m = self.boot(extra=["-chardev", f"socket,path={path},server=on,wait=off,id=g", "-gdb", "chardev:g"])
+        m.type("antes")
+        self.saved(m)
+        before = m.settled()
+        Gdb(path).jump(0x900000)
+        m.key("shift")  # si dormía, una interrupción la despierta ya en la dirección mala
+        m.wait_serial(b"DD")
+        self.assertEqual(m.serial, b"DRD")
+        self.assertEqual(m.settled(), before)
+        m.type("!")
+        self.assertTrue(disk.read(self.saved(m), 0).startswith(b"antes!"))
+
+
+if __name__ == "__main__":
+    unittest.main()

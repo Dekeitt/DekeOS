@@ -30,7 +30,7 @@ pub fn press(c: u8) void {
         else => {},
     }
     const o = main.origin(.calc);
-    main.damage(.{ .x0 = o.x, .y0 = o.y + 14, .x1 = o.x + 122, .y1 = o.y + top - 2 });
+    main.damage(draw.rect(o.x, o.y + 14, o.x + 122, o.y + top - 2));
     main.touched();
 }
 fn clear() void {
@@ -65,7 +65,7 @@ pub fn click(x: i32, y: i32) void {
 
 pub fn paint(x: i32, y: i32) void {
     const s = disk.session;
-    if (draw.visible(y + 20)) {
+    if (draw.touches(draw.clip, draw.rect(x, y + 20, x + 122, y + 27))) {
         var digits: [20]u8 = undefined;
         var at: usize = digits.len;
         if (s.failed != 0) {
@@ -88,7 +88,7 @@ pub fn paint(x: i32, y: i32) void {
     for (keys, 0..) |c, i| {
         const bx = x + 6 + @as(i32, @intCast(i % 4 * cell));
         const by = y + top + @as(i32, @intCast(i / 4 * tall));
-        draw.fill(bx, by, bx + cell - 3, by + tall - 3, .dim);
+        draw.fill(draw.rect(bx, by, bx + cell - 3, by + tall - 3), .dim);
         draw.text(bx + 10, by + 4, (&c)[0..1], 0xe8eef5, .dim);
     }
 }
