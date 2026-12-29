@@ -21,7 +21,7 @@ Fallos encontrados por el camino:
 - Un segundo movimiento del ratón antes de que la GPU leyera el primero podía dejar el puntero sin forma. Visto al revisar el código, no en una prueba.
 - Con el anfitrión cargado, 400 teclas seguidas perdían 4: la cola tenía 16 huecos. Ahora tiene 32, que son 8 teclas de golpe.
 
-La primera ejecución de la CI falló (26 de 27): la prueba de la calculadora mandaba 20 teclas de golpe a una cola en la que caben 8, y en una máquina más lenta se perdían. Las pruebas miran ahora en la memoria de la máquina si el sistema ya ha leído la entrada antes de mandar más. Con eso pasan también con 14 máquinas a la vez en 4 núcleos.
+Las dos primeras ejecuciones de la CI fallaron (26 de 27), siempre porque las pruebas esperaban un tiempo fijo y aquella máquina es más lenta: 20 teclas de golpe en una cola en la que caben 8, y una captura hecha antes de repintar «guardado». Al sobrecargar esta máquina para reproducirlo salió un tercer caso: una tecla enviada microsegundos después de un clic puede adelantarlo e ir a la ventana anterior, porque teclado y ratón tienen colas distintas. Las pruebas ya no esperan a ojo: miran en la memoria de la máquina si el sistema ha leído la entrada.
 
 Medidas: en el [README](../README.md). Se repiten con `tools/race.py` y `tools/count.py`. Los tiempos son de un emulador y no predicen los de una placa.
 
@@ -29,4 +29,5 @@ Pendiente:
 
 - Ninguna prueba en hardware físico ni con KVM.
 - Las colas suponen que el dispositivo completa en orden (ADR 0001).
+- Entre un clic y una tecla separados por microsegundos no se garantiza el orden.
 - Más de 8 teclas mientras el sistema está ocupado se pierden: es lo que cabe en la cola.

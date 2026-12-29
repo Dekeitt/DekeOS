@@ -16,6 +16,8 @@ from gdb import Gdb
 from machine import Machine, ROM, WIDTH, HEIGHT
 
 DESK, PANEL, ACCENT = b"\x10\x16\x1f", b"\x1d\x27\x35", b"\x2f\xb3\x9a"
+INK = b"\x9f\xb0\xc6"
+LABEL = (242, 0, WIDTH, 14)
 KEYS = {"left": "left", "right": "right", "up": "up", "down": "down", "home": "home", "end": "end",
         "back": "backspace", "del": "delete"}
 SCREENS = ROOT / "zig-out/screens"
@@ -40,6 +42,8 @@ def fields(image):
 
 
 class Case(unittest.TestCase):
+    label = None
+
     def setUp(self):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
@@ -58,21 +62,42 @@ class Case(unittest.TestCase):
     def disk(self):
         return bytearray(self.image.read_bytes())
 
-    def saved(self, m, timeout=5):
-        """Pide guardar y espera a que la sesión vigente cambie en el disco."""
-        before = fields(self.disk())["serial"]
-        m.key("f2")
+    def reference_label(self):
+        """El letrero «guardado», tal como sale al arrancar con un disco nuevo."""
+        if Case.label is None:
+            with tempfile.TemporaryDirectory() as work:
+                image = Path(work) / "d.img"
+                image.write_bytes(disk.new())
+                with Machine(image) as m:
+                    m.wait_serial(b"D")
+                    deadline = time.monotonic() + 5
+                    while INK not in (seen := area(m.screen(), *LABEL)):
+                        self.assertLess(time.monotonic(), deadline, "sin letrero")
+                    Case.label = seen
+        return Case.label
+
+    def wait_label(self, m, wanted, timeout=5):
         deadline = time.monotonic() + timeout
-        while fields(self.disk())["serial"] == before:
-            self.assertLess(time.monotonic(), deadline, "no se ha guardado")
+        while area(m.screen(), *LABEL) != wanted:
+            self.assertLess(time.monotonic(), deadline, "el letrero no dice «guardado»")
             time.sleep(0.005)
+
+    def saved(self, m):
+        """Pide guardar y devuelve el disco cuando ha terminado."""
+        m.key("f2")
+        m.handled()
         return self.disk()
 
     def same_after_reset(self, m):
-        """Lo que hay en pantalla es lo que pinta un arranque desde cero."""
+        """Lo que hay en pantalla es lo que pinta un arranque desde cero.
+
+        El letrero va en el último repintado de un guardado: cuando dice «guardado», lo
+        demás ya está pintado. Si no llega a decirlo, es un fallo del sistema."""
+        self.wait_label(m, self.reference_label())
         now = m.settled()
         m.qmp("system_reset")
         m.wait_serial(b"D" * (m.serial.count(b"D") + 1))
+        self.wait_label(m, self.reference_label())
         again = m.settled()
         if now != again:
             rows = [y for y in range(HEIGHT) if now[y * WIDTH * 3:(y + 1) * WIDTH * 3] != again[y * WIDTH * 3:(y + 1) * WIDTH * 3]]
@@ -120,6 +145,7 @@ class Boot(Case):
             m = self.boot()
             m.type("hola")
             m.key("f2")
+            m.handled()
             m.settled(0.8)
             m.stop()
             self.assertEqual(self.image.read_bytes(), content)
@@ -275,8 +301,7 @@ class Desktop(Case):
         self.assertIn(b"!", disk.read(image, 7))
         self.same_after_reset(m)
         m.click(200, 133 + 16 + 4)
-        m.settled(0.7)
-        self.assertEqual(fields(self.disk())["note"], 0)
+        self.assertEqual(fields(self.saved(m))["note"], 0)
         self.same_after_reset(m)
 
     def test_windows_a(self):
@@ -308,13 +333,12 @@ class Desktop(Case):
                 if i % 3 == 0:
                     m.settled(0)
             m.button(False)
-            m.settled(0.7)
-            f = fields(self.disk())
+            f = fields(self.saved(m))
             wx, wy = f["windows"][app]
             self.assertTrue(-160 < wx <= WIDTH - 24 and 14 <= wy <= HEIGHT - 12, f)
             self.same_after_reset(m)
             m.key("tab")
-            m.settled(0.7)
+            self.saved(m)
         self.assertEqual(set(m.serial), {ord("D")})
         from machine import png
         (SCREENS / "ventanas.png").write_bytes(png(m.settled(), 2))
@@ -345,7 +369,9 @@ class Durability(Case):
     def test_autosave(self):
         m = self.boot()
         m.type("auto")
-        m.settled(0.8)
+        deadline = time.monotonic() + 10
+        while not disk.read(self.disk(), 0).startswith(b"auto") and time.monotonic() < deadline:
+            time.sleep(0.02)
         m.stop()
         self.assertTrue(disk.read(self.disk(), 0).startswith(b"auto"))
 
@@ -470,6 +496,7 @@ class Durability(Case):
         m.type("a")
         waiting = m.settled()
         m.key("f2")
+        m.handled()
         failed = m.settled(0.1)
         self.assertNotEqual(area(waiting, 260, 0, 320, 14), area(failed, 260, 0, 320, 14))
         self.assertEqual(disk.read(self.disk(), 0), disk.read(original, 0))
@@ -484,7 +511,7 @@ class Durability(Case):
         m = self.boot(image=f"{self.image},readonly=on")
         m.type("a")
         m.key("f2")
-        m.settled()
+        m.handled()
         self.assertEqual(m.serial, b"D")
         self.assertEqual(self.disk(), original)
 

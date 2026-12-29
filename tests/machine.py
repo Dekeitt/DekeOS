@@ -43,6 +43,7 @@ class Machine:
         self.serial = b""
         self.own = arguments is None
         self.rings = None
+        self.from_keyboard = None
         self.in_flight = 0
         self.socket = socket.socket(socket.AF_UNIX)
         for _ in range(500):
@@ -100,6 +101,8 @@ class Machine:
 
     def settled(self, quiet=0.06):
         """Pantalla cuando deja de cambiar."""
+        if self.own:
+            self.drain()
         last = self.screen()
         stable = time.monotonic()
         while time.monotonic() - stable < quiet:
@@ -114,9 +117,14 @@ class Machine:
         return int(reply.split(":")[1], 16)
 
     def send(self, *events):
-        """Envía sucesos sin pasar de los que caben en la cola: QEMU tira los que sobran."""
-        if self.own and self.in_flight + len(events) + 1 > 32:
+        """Envía sucesos sin pasar de los que caben en la cola: QEMU tira los que sobran.
+
+        Teclado y ratón van por colas distintas, sin orden entre ellas: al cambiar de uno a
+        otro se espera, o una tecla podría adelantar al clic que elige su ventana."""
+        keyboard = events[0]["type"] == "key"
+        if self.own and (self.in_flight + len(events) + 1 > 32 or keyboard != self.from_keyboard):
             self.drain()
+        self.from_keyboard = keyboard
         self.in_flight += len(events) + 1  # QEMU añade el de fin de grupo
         self.qmp("input-send-event", events=list(events))
 
@@ -131,6 +139,13 @@ class Machine:
                 if time.monotonic() > deadline:
                     raise AssertionError("el sistema no lee la entrada")
         self.in_flight = 0
+
+    def handled(self):
+        """Espera a que esté atendido, no solo leído, todo lo enviado: el sistema va en
+        orden, así que leer una tecla más implica haber terminado con las anteriores."""
+        self.drain()
+        self.key("shift")
+        self.drain()
 
     def key(self, name, down=None):
         for state in ([True, False] if down is None else [down]):
