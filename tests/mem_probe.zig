@@ -1,7 +1,9 @@
 //! Imagen de prueba para src/arch/aarch64/mem.S y fill.S: compara memset, memcpy y
-//! memmove con una referencia byte a byte, vigila los bytes vecinos y activa
-//! SCTLR_EL1.A. Con la MMU apagada el hardware aborta cualquier acceso
-//! desalineado y QEMU 8.2 no lo emula; con A=1 QEMU sí genera la excepción.
+//! memmove con una referencia byte a byte y vigila los bytes vecinos.
+//! Cada rutina se prueba en sus condiciones de uso. mem.S, con la MMU apagada: la RAM
+//! es Device y el hardware aborta cualquier acceso desalineado. QEMU 8.2 no lo emula,
+//! así que boot.S activa SCTLR_EL1.A; QEMU 10 ya lo hace sin él. fill.S, que solo
+//! alinea a píxel, con la MMU activa y memoria Normal.
 extern fn memset(dest: [*]u8, value: c_int, len: usize) callconv(.c) [*]u8;
 extern fn memcpy(dest: [*]u8, src: [*]const u8, len: usize) callconv(.c) [*]u8;
 extern fn memmove(dest: [*]u8, src: [*]const u8, len: usize) callconv(.c) [*]u8;
@@ -140,25 +142,68 @@ fn checkFill() void {
     };
 }
 
-fn alignment(comptime strict: bool) void {
-    asm volatile ("mrs x9, sctlr_el1\n" ++ (if (strict) "orr" else "bic") ++ " x9, x9, #2\nmsr sctlr_el1, x9\nisb"
-        ::: .{ .x9 = true });
+fn sctlr() u64 {
+    return asm volatile ("mrs %[out], sctlr_el1"
+        : [out] "=r" (-> u64),
+    );
+}
+
+const sctlr_m = 1 << 0;
+const sctlr_a = 1 << 1;
+
+/// Identidad de 4 GiB con bloques de 1 GiB: dispositivos y RAM Normal. Sin WXN, porque
+/// aquí código y datos comparten bloque.
+var root: [4]u64 align(64) = undefined;
+
+/// Único sitio que retira A, y a la vez que activa la MMU: ninguna rutina puede hacer
+/// accesos desalineados antes.
+fn enableMmu() void {
+    const block = 1 | 1 << 10; // válido y con acceso marcado
+    const user_never = 1 << 54;
+    root = .{
+        block | user_never | 1 << 53, // Device, no ejecutable
+        0x40000000 | block | user_never | 1 << 2 | 3 << 8, // Normal compartida
+        0,
+        0,
+    };
+    asm volatile (
+        \\dsb sy
+        \\msr mair_el1, %[mair]
+        \\msr tcr_el1, %[tcr]
+        \\msr ttbr0_el1, %[root]
+        \\isb
+        \\tlbi vmalle1
+        \\dsb sy
+        \\isb
+        \\msr sctlr_el1, %[sctlr]
+        \\isb
+        :
+        : [mair] "r" (@as(u64, 0xff00)),
+          [tcr] "r" (@as(u64, 32 | 1 << 8 | 1 << 10 | 3 << 12 | 1 << 23)), // 4 GiB, sin TTBR1
+          [root] "r" (@intFromPtr(&root)),
+          [sctlr] "r" ((sctlr() | sctlr_m | 1 << 2) & ~@as(u64, sctlr_a)),
+        : .{ .memory = true });
 }
 
 export fn kernel_main(level: u64) callconv(.c) noreturn {
     if (level != 1) fail("nivel", .{ level, 0, 0 });
     _ = nano_install_vectors();
-    alignment(true);
+    if (sctlr() & (sctlr_m | sctlr_a) != sctlr_a) fail("boot.S sin alineacion estricta", .{ sctlr(), 0, 0 });
     seed(&source, space, 91);
     checkSet();
     checkCopy();
     checkMove();
-    alignment(false); // fill.S trabaja con la MMU activa y alineación de píxel
+    // La memoria caché está apagada hasta aquí: no hay líneas antiguas que invalidar.
+    enableMmu();
+    if (sctlr() & (sctlr_m | sctlr_a) != sctlr_m) fail("MMU", .{ sctlr(), 0, 0 });
     checkFill();
-    alignment(true);
     put("MEM: checks=");
     number(checks);
-    // La prueba solo vale si la comprobación de alineación está activa de verdad.
+    // La prueba solo vale si la comprobación de alineación funciona de verdad.
+    asm volatile ("msr sctlr_el1, %[value]\nisb"
+        :
+        : [value] "r" (sctlr() | sctlr_a),
+        : .{ .memory = true });
     put("\nNANO_MEM_OK\nMEM: alignment trap ");
     _ = asm volatile ("ldr %[out], [%[address]]"
         : [out] "=r" (-> u64),

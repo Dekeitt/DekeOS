@@ -787,3 +787,15 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
   difieren menos de un 4 %.
 - Se escribió a la vez que la validación del PR #40; los arreglos de FreeBSD y V6 que
   quedan son los de ese PR.
+
+## Fallo de alineación en `mem_smoke` con QEMU 10 (29-12-2026)
+
+- **Causa:** estaba en la prueba, no en el kernel. `tests/mem_probe.zig` llamaba a
+  `nano_fill_rows` con la MMU apagada. Esa rutina solo alinea a píxel, y sin MMU la RAM es
+  Device: su `str d0` abortaba (`ESR=0x96000061`). QEMU 8.2 no lo emula; el hardware sí.
+- **Arreglo:** la prueba activa la MMU antes de comprobar los rellenos, y solo entonces
+  retira la alineación estricta. También exige que `boot.S` la haya activado.
+- Mover el relleno antes de la MMU, o quitar el bit de `boot.S`, falla ya con QEMU 8.2.
+- El kernel solo usa esa rutina para dibujar, con la MMU activa. La suite completa pasa en
+  QEMU 10.0.17 (159/159 en Small y Debug) y en 8.2.2 (160/160 y 159/159).
+- Sin probar en una placa real.
