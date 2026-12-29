@@ -36,22 +36,14 @@ jobs:
       - name: Comprobar también el modo Debug
         run: zig build test -Doptimize=Debug --summary all
 
-      - name: Arranque factorial 2x2 y auditoría de stores AArch64 (QEMU TCG)
+      - name: Arranque A/B por página y bitmap (QEMU TCG)
         run: |
           for mode in ReleaseSmall Debug; do
-            for scrub in false true; do
-              for bitmap in false true; do
-                path="$RUNNER_TEMP/nano-bootstart-$mode-$scrub-$bitmap"
-                zig build persistent-image -Doptimize="$mode" -Dmem-asm=false -Dboot-benchmark=true -Dboot-scrub-words="$scrub" -Dboot-map-bitmap="$bitmap" --prefix "$path"
-                if [ "$bitmap" = false ]; then
-                  echo "BOOT START DISASM $mode scrub=$scrub"
-                  aarch64-linux-gnu-objdump -d "$path/bin/nano-persistent.elf" > "$path/disassembly.txt"
-                  sed -n '/<[^>]*boot_scrub.clearPage[^>]*>:/,/^$/p; /<memset>:/,/^$/p' "$path/disassembly.txt"
-                fi
-              done
+            for bitmap in false true; do
+              zig build persistent-image -Doptimize="$mode" -Dmem-asm=false -Dboot-benchmark=true -Dboot-map-bitmap="$bitmap" --prefix "$RUNNER_TEMP/nano-bootstart-$mode-$bitmap"
             done
             if [ "$mode" = ReleaseSmall ]; then memory="8 32 64"; else memory="32 64"; fi
-            python3 tests/boot_start_performance.py --memset-page "$RUNNER_TEMP/nano-bootstart-$mode-false-false/bin/nano-persistent.elf" --word-page "$RUNNER_TEMP/nano-bootstart-$mode-true-false/bin/nano-persistent.elf" --word-bitmap "$RUNNER_TEMP/nano-bootstart-$mode-true-true/bin/nano-persistent.elf" --memset-bitmap "$RUNNER_TEMP/nano-bootstart-$mode-false-true/bin/nano-persistent.elf" --label "$mode" --memory $memory
+            python3 tests/boot_start_performance.py --page "$RUNNER_TEMP/nano-bootstart-$mode-false/bin/nano-persistent.elf" --bitmap "$RUNNER_TEMP/nano-bootstart-$mode-true/bin/nano-persistent.elf" --label "$mode" --memory $memory
           done
 
       - name: Benchmark reproducible A/B (QEMU TCG)

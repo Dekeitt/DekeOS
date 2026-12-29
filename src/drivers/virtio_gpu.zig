@@ -67,6 +67,8 @@ pub const Gpu = struct {
     commands: u64 = 0,
     width: u32 = 0,
     height: u32 = 0,
+    /// Filas completas que caben en la memoria del invitado.
+    rows: u32 = 0,
     ready: bool = false,
     const resource = 1;
 
@@ -251,14 +253,16 @@ pub const Gpu = struct {
         }
     }
 
-    pub fn create(self: *Gpu, width: u32, height: u32, backing: u64, length: u32) !void {
+    /// `backing` puede tener menos filas que el recurso: transfer() dice cuáles hay.
+    pub fn create(self: *Gpu, width: u32, height: u32, backing: u64, rows: u32) !void {
         if (width == 0 or height == 0 or width > raster.max_side or height > raster.max_side or
-            @as(u64, width) * height * 4 != length or backing % 4096 != 0)
+            rows == 0 or rows > height or backing % 4096 != 0)
             return error.GpuGeometry;
         self.width = width;
         self.height = height;
+        self.rows = rows;
         try self.submit(Create{ .h = self.header(0x101), .resource = resource, .format = 2, .width = width, .height = height }, 0x1100, 24);
-        try self.submit(Attach{ .h = self.header(0x106), .resource = resource, .entries = 1, .addr = backing, .length = length }, 0x1100, 24);
+        try self.submit(Attach{ .h = self.header(0x106), .resource = resource, .entries = 1, .addr = backing, .length = width * rows * 4 }, 0x1100, 24);
         try self.submit(Scanout{ .h = self.header(0x103), .r = .{ .x = 0, .y = 0, .width = width, .height = height }, .resource = resource }, 0x1100, 24);
     }
     fn checkedRect(self: *const Gpu, r: raster.Region) !Rect {
@@ -266,9 +270,12 @@ pub const Gpu = struct {
             r.w > self.width - r.x or r.h > self.height - r.y) return error.GpuDirtyBounds;
         return .{ .x = r.x, .y = r.y, .width = r.w, .height = r.h };
     }
-    pub fn transfer(self: *Gpu, r: raster.Region) !void {
+    /// Copia `r` al dispositivo; la memoria del invitado empieza en la fila `top`.
+    pub fn transfer(self: *Gpu, r: raster.Region, top: u32) !void {
         const rectangle = try self.checkedRect(r);
-        const offset = (@as(u64, r.y) * self.width + r.x) * 4;
+        // Ni la especificación ni QEMU avisan si se lee fuera de la memoria adjunta.
+        if (r.y < top or r.y - top + r.h > self.rows) return error.GpuBackingBounds;
+        const offset = (@as(u64, r.y - top) * self.width + r.x) * 4;
         try self.submit(Transfer{ .h = self.header(0x105), .r = rectangle, .offset = offset, .resource = resource }, 0x1100, 24);
     }
     pub fn flush(self: *Gpu, r: raster.Region) !void {
@@ -276,7 +283,7 @@ pub const Gpu = struct {
         try self.submit(Flush{ .h = self.header(0x104), .r = rectangle, .resource = resource }, 0x1100, 24);
     }
     pub fn present(self: *Gpu, r: raster.Region) !void {
-        try self.transfer(r);
+        try self.transfer(r, 0);
         try self.flush(r);
     }
     pub fn close(self: *Gpu) !void {

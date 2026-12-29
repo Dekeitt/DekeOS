@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 from check_elf import check
-from gpu_performance import session
+from gpu_performance import strips, session
 from make_fat16 import make
 from performance import capture
 from persistent_smoke import command, NO_KICK
@@ -41,13 +41,13 @@ def run(kernel,memory,backend):
     observed.update(parse(observed.pop("serial"),backend,observed["frequency"]))
     expected=[]
     for frame in observed["samples"]:
-        expected += [261]*len(frame["regions"])+[260]
+        expected += [261]*strips(frame["regions"])+[260]
     assert [r["kind"] for r in observed["commands"][4:-3]]==expected
     return observed
 
 
 def compare(a,b):
-    assert a["captures"]==b["captures"] and a["dynamic_pages"]==b["dynamic_pages"]==104
+    assert a["captures"]==b["captures"] and a["dynamic_pages"]==b["dynamic_pages"]==37
     def frame_signature(d):
         return [{k:r[k] for k in ("seq","workload","batches","draws","fill_pixels","commands","bytes","flush_pixels","regions")} for r in d["samples"]]
     assert frame_signature(a)==frame_signature(b)
@@ -62,7 +62,7 @@ def timeout_probe(kernel,memory):
         elapsed,limit=map(int,re.search(DEADLINE,data).groups())
         assert elapsed>=limit==3*hz
         retained,empty=map(int,re.search(rb"GPU TIMEOUT retained=(\d+) retry=denied fence=4 empty=(\d+)",data).groups())
-        assert retained==76 and empty>=1
+        assert retained==9 and empty>=1
         initial,restored=map(int,re.search(rb"GPU TIMEOUT reset=ok initial=(\d+) restored=(\d+)",data).groups())
         assert initial==restored and b"PERSIST: mounted" not in data and b"APPS: contexts=" not in data
         assert image.read_bytes()==before

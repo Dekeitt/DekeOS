@@ -2,6 +2,7 @@
 //! La dirección y el reloj son constantes del perfil de plataforma, no de ARM.
 
 const cpu = @import("../arch/aarch64/cpu.zig");
+const options = @import("boot_options");
 const base: usize = 0x0900_0000;
 /// SPI 1 de QEMU virt.
 pub const intid: u32 = 33;
@@ -16,6 +17,19 @@ const lcr_h = 0x2c;
 const cr = 0x30;
 const imsc = 0x38;
 const icr = 0x44;
+
+/// ¿Se muestra el diagnóstico del kernel (write, writeHex, writeDecimal)? Los
+/// escritorios callan salvo con `-append log`. En las demás imágenes la serie es
+/// la interfaz y no cambia nada. Lo que escriben los programas sale siempre.
+pub const can_be_quiet = options.desktop;
+var verbose: bool = false;
+pub fn setVerbose(on: bool) void {
+    verbose = on;
+}
+/// Algo ha fallado: desde aquí se ve todo.
+pub fn alert() void {
+    verbose = true;
+}
 
 fn reg(offset: usize) *volatile u32 {
     return @ptrFromInt(base + offset);
@@ -45,8 +59,9 @@ fn room() usize {
     return @intFromBool(flags & (1 << 5) == 0);
 }
 
-/// Normaliza LF a CRLF para terminales serie.
+/// Diagnóstico. Normaliza LF a CRLF para terminales serie.
 pub fn write(bytes: []const u8) void {
+    if (can_be_quiet and !verbose) return;
     var free: usize = 0;
     for (bytes) |byte| {
         var next = byte;
@@ -63,6 +78,7 @@ pub fn write(bytes: []const u8) void {
 
 /// Representación hexadecimal fija para registros de 64 bits.
 pub fn writeHex(value: u64) void {
+    if (can_be_quiet and !verbose) return;
     // Sin copiar un literal: serían cargas de 8 bytes a una dirección cualquiera
     // y esto se llama con la MMU apagada, donde lo desalineado aborta.
     var text: [18]u8 align(16) = undefined;
@@ -80,6 +96,7 @@ pub fn writeHex(value: u64) void {
 
 /// Decimal sin std.fmt, heap ni dependencias de SO.
 pub fn writeDecimal(value: u64) void {
+    if (can_be_quiet and !verbose) return;
     var digits: [20]u8 = undefined;
     var n = value;
     var i: usize = digits.len;

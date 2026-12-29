@@ -11,6 +11,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 from apps_smoke import expected
@@ -43,7 +44,7 @@ def command(kernel, memory, image, readonly=False, qmp=None, display="none", iop
             "-device","virtio-blk-device,drive=persist","-monitor","none","-serial","stdio","-no-reboot",
             "-kernel",str(kernel)]
     if log:
-        args += ["-append","frame-log"]
+        args += ["-append","log"]
     if display is not None:
         args += ["-display", display]
     if qmp is not None:
@@ -216,13 +217,13 @@ def session(kernel,memory,image,mode,iops=0,measure=False):
             data_sectors={"write":1,"lines":1,"full":8}.get(mode)
             assert (int(end[3]),int(end[4]))==((data_sectors+5,2) if data_sectors else (0,0))
             if mode!="corrupt":
-                gpu=until(rb"APPS: dma_pages=78 initial=(\d+)")
+                gpu=until(rb"APPS: dma_pages=11 initial=(\d+)")
                 private=until(rb"APPS: contexts=4 private_pages=(\d+) mailbox=(\d+) free=(\d+)")
                 restored=until(rb"APPS: restored=(\d+)")
                 summary=until(rb"APPS: private_restored=(\d+) messages=(\d+) blocked=(\d+) switches=(\d+) preemptions=(\d+) denied=(\d+) bad_ptr=(\d+) faults=(\d+) files=(\d+)")
                 assert int(gpu[1])+1==int(start[1]) and int(restored[1])==int(gpu[1])
                 assert int(private[1])==25
-                assert int(private[3])+int(private[1])+78==int(gpu[1])
+                assert int(private[3])+int(private[1])+11==int(gpu[1])
                 assert int(summary[1])==int(private[3])+int(private[1])
                 # En IRQ el trabajo puede terminar antes del próximo tick; no
                 # exigir una preempción accidental. El reloj se prueba al salir.
@@ -262,7 +263,7 @@ def session(kernel,memory,image,mode,iops=0,measure=False):
 
 
 def quiet(kernel,memory,image):
-    """Arranque sin -append: primera pantalla correcta y ninguna línea por fotograma."""
+    """Arranque sin `-append log`: primera pantalla correcta y solo el saludo por la serie."""
     _,wanted=next(iter(phases("readonly")))
     with tempfile.TemporaryDirectory(prefix="nano-quiet-qmp-") as work:
         qmp,frame=Path(work)/"qmp.sock",Path(work)/"frame.ppm"
@@ -294,7 +295,21 @@ def quiet(kernel,memory,image):
             finally:
                 proc.kill()
             serial.seek(0);output=serial.read()
-        assert b"APPS: contexts=4" in output and b"APPS: frame=" not in output,output
+        assert output==b"NanoOS 0.1 | AArch64 / Zig\r\n",output
+
+
+def quiet_error(kernel,memory,image):
+    """Sin `-append log` un fallo se sigue viendo."""
+    with subprocess.Popen(command(kernel,memory,image,log=False),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT) as proc:
+        watchdog=threading.Timer(20,proc.kill)
+        watchdog.start()
+        try:
+            for line in proc.stdout:
+                if line==b"PERSIST: mount rejected=FatMirror\r\n": return
+            raise RuntimeError("fallo silencioso")
+        finally:
+            watchdog.cancel()
+            proc.kill()
 
 
 def smoke(kernel,memory):
@@ -322,6 +337,7 @@ def smoke(kernel,memory):
         struct.pack_into("<H",broken,(1+FAT_SECTORS)*512+4,0xffff)
         corrupt.write_bytes(broken)
         session(kernel,memory,corrupt,"corrupt")
+        quiet_error(kernel,memory,corrupt)
         assert corrupt.read_bytes()==broken
         print(f"PERSIST OK: {memory} MiB, SHA256={hashlib.sha256(desired).hexdigest()}")
 

@@ -99,7 +99,7 @@ class TestValidator(unittest.TestCase):
         reused = (VALID.replace(b"reclaim=0 pages=0", b"reclaim=1 pages=255")
                   .replace(b"reserved=270 free=7922", b"reserved=15 free=8177")
                   .replace(b"probe_pages=7922 restored=7922", b"probe_pages=8177 restored=8177")
-                  .replace(b"NANO_PMM_READY\n", b"NANO_PMM_READY\nBOOTMEM: scrub verified\n")
+                  .replace(b"NANO_PMM_READY\n", b"NANO_PMM_READY\nBOOTMEM: poison verified\n")
                   .replace(b"root=0x000000004010f000 tables=8 pages=260 blocks=15 scratch=1 free=7913",
                            b"root=0x0000000040002000 tables=8 pages=515 blocks=15 scratch=1 free=8168"))
         memory = validate_boot_memory(reused, 32, True, expected_reclaim=1)
@@ -112,7 +112,7 @@ class TestValidator(unittest.TestCase):
         for bad in (reused.replace(b"40002000 tables=", b"40000000 tables="),
                     reused.replace(b"pages=255", b"pages=256"),
                     reused.replace(b"reserved_regions=0", b"reserved_regions=1"),
-                    reused.replace(b"BOOTMEM: scrub verified\n", b""),
+                    reused.replace(b"BOOTMEM: poison verified\n", b""),
                     reused.replace(b"BOOTMEM: mappings verified\n", b"")):
             with self.assertRaises(ValueError):
                 validate_boot_memory(bad, 32, True)
@@ -166,7 +166,7 @@ class TestValidator(unittest.TestCase):
     def test_normal(self):
         normal = b"\n".join(line for line in VALID.splitlines() if not line.startswith((
             b"EXC: ", b"NANO_EXCEPTION_OK", b"MEM: probe", b"NANO_MEM_OK", b"PMM: probe_pages=", b"NANO_PMM_OK",
-            b"BOOTMEM: mappings verified", b"BOOTMEM: scrub verified", b"MMU: alias=", b"MMU: rodata=", b"NANO_MMU_OK", b"HEAP: packed=", b"NANO_HEAP_OK", b"SCHED: stack_a=", b"SCHED: switches=", b"NANO_SCHED_OK", b"USER: ", b"USER stdout:", b"SYSCALL: ", b"NANO_USER_READY", b"NANO_USER_OK", b"NANO_SYSCALL_OK", b"PROC: ", b"ELF stdout:", b"ELF cross:", b"NANO_PROCESS_OK", b"VFS:", b"VFS user:", b"NANO_VFS_OK", b"TIMER: IRQ count=", b"NANO_TIMER_OK",
+            b"BOOTMEM: mappings verified", b"BOOTMEM: poison verified", b"MMU: alias=", b"MMU: rodata=", b"NANO_MMU_OK", b"HEAP: packed=", b"NANO_HEAP_OK", b"SCHED: stack_a=", b"SCHED: switches=", b"NANO_SCHED_OK", b"USER: ", b"USER stdout:", b"SYSCALL: ", b"NANO_USER_READY", b"NANO_USER_OK", b"NANO_SYSCALL_OK", b"PROC: ", b"ELF stdout:", b"ELF cross:", b"NANO_PROCESS_OK", b"VFS:", b"VFS user:", b"NANO_VFS_OK", b"TIMER: IRQ count=", b"NANO_TIMER_OK",
         ))) + b"\nNANO_IDLE_READY\n"
         normal = normal.replace(b"tables=8 pages=260 blocks=15 scratch=1 free=7913",
                                 b"tables=6 pages=259 blocks=15 scratch=0 free=7916")

@@ -74,6 +74,7 @@ fn diagnostic(frame: *const Frame) void {
 
 fn fatal(frame: *const Frame, reason: []const u8) noreturn {
     cpu.nano_mask_all();
+    uart.alert();
     uart.write("FATAL EXCEPTION: ");
     uart.write(reason);
     uart.write("\n");

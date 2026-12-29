@@ -34,18 +34,15 @@ pub fn build(b: *std.Build) void {
     const input_benchmark = b.option(bool, "input-benchmark", "Instrumentar entrada y presentación para A/B") orelse false;
     const storage_benchmark = b.option(bool, "storage-benchmark", "Instrumentar solo el perfil FAT16 para el benchmark A/B") orelse false;
     const reclaim_boot = b.option(bool, "reclaim-boot", "Reutilizar el hueco DTB del arranque directo QEMU") orelse true;
-    const boot_benchmark = b.option(bool, "boot-benchmark", "Medir saneado y construcción de tablas iniciales") orelse false;
+    const boot_benchmark = b.option(bool, "boot-benchmark", "Medir la construcción de tablas iniciales") orelse false;
     // El memset de compiler_rt en Small escribe byte a byte; mem.S, bloques de 64 B.
     const mem_asm = b.option(bool, "mem-asm", "memset/memcpy por bloques en ensamblador; false usa compiler_rt (referencia A/B)") orelse true;
-    // Solo compensa sin mem.S: medido en H24 contra el memset de compiler_rt.
-    const boot_scrub_words = b.option(bool, "boot-scrub-words", "Sanear DTB con stores alineados de 64 bits") orelse (optimize == .ReleaseSmall and !mem_asm);
     const boot_map_bitmap = b.option(bool, "boot-map-bitmap", "Comprobar continuidad y reservas por palabras del bitmap") orelse true;
     const preempt_probe = b.option(bool, "preempt-probe", "La calculadora espera un tick al arrancar para forzar una preempción (autoprueba)") orelse (!input_irq or idle_benchmark);
     const symbols = b.option(bool, "symbols", "Conservar símbolos del kernel para perfilar o desensamblar") orelse false;
     const base = Base{ .target = target, .optimize = optimize, .boot = .{
         .reclaim_boot = reclaim_boot,
         .boot_benchmark = boot_benchmark,
-        .boot_scrub_words = boot_scrub_words,
         .boot_map_bitmap = boot_map_bitmap,
     } };
     const kernel = makeKernel(b, base, "nano.elf", .{});
@@ -221,7 +218,7 @@ pub fn build(b: *std.Build) void {
     b.step("check", "Validar el ELF AArch64 sin ejecutar QEMU").dependOn(&check.step);
 
     const unit = b.step("unit", "Pruebas nativas del DTB, PMM, MMU, heap, scheduler, protocolo EL0, syscalls, ELF y VFS");
-    for ([_][]const u8{ "src/memory/fdt.zig", "src/memory/pmm.zig", "src/memory/boot_scrub.zig", "src/memory/paging.zig", "src/memory/heap.zig", "src/error_name.zig", "src/scheduler/table.zig", "src/user/protocol.zig", "src/test_vfs.zig", "src/fs/names.zig", "src/user/elf.zig", "apps/shell/line.zig", "src/ipc/mailbox.zig", "src/graphics/raster.zig", "src/graphics/damage.zig", "src/drivers/clock_math.zig", "src/graphics/desktop_abi.zig", "apps/desktop/model.zig", "src/ipc/star.zig", "apps/gui/protocol.zig", "apps/gui/editor_model.zig", "apps/gui/calc_model.zig", "src/fs/test_fat.zig", "src/fs/test_fat_large.zig", "src/fs/test_fat_replace.zig" }) |source| {
+    for ([_][]const u8{ "src/memory/fdt.zig", "src/memory/pmm.zig", "src/memory/zero_page.zig", "src/memory/paging.zig", "src/memory/heap.zig", "src/error_name.zig", "src/scheduler/table.zig", "src/user/protocol.zig", "src/test_vfs.zig", "src/fs/names.zig", "src/user/elf.zig", "apps/shell/line.zig", "src/ipc/mailbox.zig", "src/graphics/raster.zig", "src/graphics/damage.zig", "src/drivers/clock_math.zig", "src/graphics/desktop_abi.zig", "src/graphics/frame.zig", "apps/desktop/model.zig", "src/ipc/star.zig", "apps/gui/protocol.zig", "apps/gui/editor_model.zig", "apps/gui/calc_model.zig", "src/fs/test_fat.zig", "src/fs/test_fat_large.zig", "src/fs/test_fat_replace.zig" }) |source| {
         const tests = b.addTest(.{ .root_module = b.createModule(.{
             .root_source_file = b.path(source),
             .target = b.graph.host,
@@ -327,7 +324,6 @@ pub fn build(b: *std.Build) void {
 const Boot = struct {
     reclaim_boot: bool,
     boot_benchmark: bool,
-    boot_scrub_words: bool,
     boot_map_bitmap: bool,
 };
 /// Lo que distingue a una imagen; cada una nombra solo lo que activa. Los campos

@@ -169,7 +169,7 @@ def session(kernel,memory,backend):
             restored=until(rb"PERSIST: restored=(\d+) reads=(\d+) writes=6 flushes=2")[0]
             assert initial[1]==restored[1]
             private=until(rb"APPS: contexts=4 private_pages=(\d+) mailbox=\d+ free=(\d+)")[0]
-            assert int(private[1])==25 and int(initial[1])-int(private[2])==104
+            assert int(private[1])==25 and int(initial[1])-int(private[2])==37
             desired=saved_note(original,NEW_NOTE)
             assert image.read_bytes()==desired
             deadline=None
@@ -178,7 +178,7 @@ def session(kernel,memory,backend):
                 assert elapsed>=quantum==hz//10
                 deadline={"elapsed_ms":elapsed*1000/hz,"quantum_ms":quantum*1000/hz}
             return {"samples":samples,"frequency":hz,"host_tick_hz":os.sysconf("SC_CLK_TCK"),"captures":captures,
-                    "frames":n,"free_restored":int(restored[1]),"dynamic_pages":104,"preemptions":int(p[1]),
+                    "frames":n,"free_restored":int(restored[1]),"dynamic_pages":37,"preemptions":int(p[1]),
                     "summary":summary,"deadline":deadline}
         except Exception:
             print(serial.decode(errors="replace"),flush=True);raise

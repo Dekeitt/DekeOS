@@ -168,7 +168,7 @@ def smoke(image,memory):
              "-smp","1","-m",f"{memory}M","-nic","none","-global","virtio-mmio.force-legacy=false",
              "-device","virtio-gpu-device","-device","virtio-keyboard-device","-device","virtio-mouse-device",
              "-display","none","-monitor","none","-qmp",f"unix:{qmp},server=on,wait=off",
-             "-serial","stdio","-no-reboot","-append","frame-log","-kernel",image]
+             "-serial","stdio","-no-reboot","-append","log","-kernel",image]
         proc=subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,bufsize=0)
         output=bytearray()
         def until(pattern):
@@ -249,12 +249,12 @@ def smoke(image,memory):
                             print("APPS_PNG_BASE64: "+base64.b64encode(png(data)).decode("ascii"))
                     send(key("esc",True))
                     until(rb"NANO_APPS_TIMER_OK")
-            start=until(rb"APPS: dma_pages=78 initial=(\d+)")
+            start=until(rb"APPS: dma_pages=11 initial=(\d+)")
             private=until(rb"APPS: contexts=4 private_pages=(\d+) mailbox=(\d+) free=(\d+)")
             summary=until(rb"APPS: private_restored=(\d+) messages=(\d+) blocked=(\d+) switches=(\d+) preemptions=(\d+) denied=(\d+) bad_ptr=(\d+) faults=(\d+) files=(\d+)")
             restored=until(rb"APPS: restored=(\d+)\r?\n")
             assert int(start[1])==int(restored[1])
-            assert int(start[1])==int(private[1])+78+int(private[3])
+            assert int(start[1])==int(private[1])+11+int(private[3])
             assert int(summary[1])==int(private[3])+int(private[1])
             assert (int(summary[2]),int(summary[6]),int(summary[7]),int(summary[8]),int(summary[9]))==(26,14,6,1,2),summary.groups()
             assert int(summary[3])>=4 and int(summary[5])>=1
@@ -263,7 +263,7 @@ def smoke(image,memory):
             assert esr>>26&0x3f==0x24 and esr&0x3f==15 and esr&0x40==0
             for ident in (1,2,4):
                 assert re.search(rb"APPS: reap id="+str(ident).encode()+rb" frames=\d+ closed=0 dropped=0 exit=0",output)
-            print(f"APPS OK: {memory} MiB, 20 capturas exactas, 26 mensajes, 1 fallo aislado, {int(private[1])+78} páginas recuperadas")
+            print(f"APPS OK: {memory} MiB, 20 capturas exactas, 26 mensajes, 1 fallo aislado, {int(private[1])+11} páginas recuperadas")
         finally:
             proc.terminate()
             try:

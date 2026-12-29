@@ -55,22 +55,31 @@ pub const Order = struct {
     chars: []const u8,
     /// Solo tras valid(): la región cabe en 320x240, el tamaño de la superficie.
     pub fn paint(order: Order, surface: *raster.Surface) void {
+        order.paintPart(surface, order.region(), 0);
+    }
+    /// Solo `part`, no vacía y contenida en region(), en una superficie cuya
+    /// primera fila es la `top` de la pantalla.
+    pub fn paintPart(order: Order, surface: *raster.Surface, part: raster.Region, top: u32) void {
         const c = order.command;
-        const r = raster.Region{ .x = c.x, .y = c.y, .w = c.w, .h = c.h };
+        const r = raster.Region{ .x = part.x, .y = part.y - top, .w = part.w, .h = part.h };
         if (order.chars.len == 0) return surface.fillInside(r, c.color);
-        surface.textInside(r, .{ .x = c.text.x, .y = c.text.y }, c.text.scale, order.chars, c.color);
+        surface.textInside(r, .{ .x = c.text.x + (part.x - c.x), .y = c.text.y + (part.y - c.y) }, c.text.scale, order.chars, c.color);
+    }
+    pub fn region(order: Order) raster.Region {
+        const c = order.command;
+        return .{ .x = c.x, .y = c.y, .w = c.w, .h = c.h };
     }
     /// Píxeles que escribe paint(): el área de un rectángulo, los puntos de un texto.
     pub fn pixels(order: Order) u32 {
         const c = order.command;
         if (order.chars.len == 0) return @as(u32, c.w) * c.h;
-        return raster.Surface.textPixels(.{ .x = c.x, .y = c.y, .w = c.w, .h = c.h }, .{ .x = c.text.x, .y = c.text.y }, c.text.scale, order.chars);
+        return raster.Surface.textPixels(order.region(), .{ .x = c.text.x, .y = c.text.y }, c.text.scale, order.chars);
     }
 };
 /// Recorre un lote que ya pasó valid().
 pub const Orders = struct {
     batch: []const Command,
-    pub fn next(self: *Orders) ?Order {
+    pub inline fn next(self: *Orders) ?Order {
         if (self.batch.len == 0) return null;
         const c = self.batch[0];
         const tail = self.batch[1..];

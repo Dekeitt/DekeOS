@@ -25,8 +25,10 @@ extern const nano_desktop_image_end: u8;
 extern fn nano_resume_user(*const Frame, u64) u64;
 extern fn nano_user_return() void;
 
-const bytes = abi.width * abi.height * 4;
-const pages = bytes / 4096;
+// El escritorio de aplicaciones pinta por franjas; el de un solo proceso conserva
+// la pantalla entera en RAM.
+const pages = if (options.apps) suite.pending.pages else abi.width * abi.height * 4 / 4096;
+const rows = if (options.apps) suite.pending.strip_rows else abi.height;
 const Action = enum { running, present, wait, exit, fault };
 var p: proc.Process = undefined;
 var saved: Frame align(16) = undefined;
@@ -113,7 +115,6 @@ fn present(gpu: *gpu_driver.Gpu, number: *u64) !u64 {
     try gpu.present(dirty);
     surface.clearDirty();
     number.* += 1;
-    if (!physical.frame_log) return number.*;
     uart.write("DESK: frame=");
     uart.writeDecimal(number.*);
     uart.write(" rect=");
@@ -157,18 +158,18 @@ fn gpuTimeoutProbe() !void {
         if (gpu.reset()) |_| { scrub(fb,pages); scrub(queue,1); safe = true; } else |_| {}
     };
     try gpu.configure();
-    try gpu.create(abi.width,abi.height,fb,bytes);
+    try gpu.create(abi.width,abi.height,fb,rows);
     const route = @import("../drivers/virtio_irq.zig").gpu;
     const empty_before = route.emptyCount();
     const rect = raster.Region{.x=0,.y=0,.w=1,.h=1};
-    if (gpu.transfer(rect)) |_| return error.GpuUnexpectedCompletion else |err| {
+    if (gpu.transfer(rect,0)) |_| return error.GpuUnexpectedCompletion else |err| {
         if (err != error.GpuTimeout) return err;
     }
     if (gpu.ready or gpu.commands != 4 or route.emptyCount() <= empty_before or
         physical.allocator.state(queue) != .allocated or physical.allocator.free_pages+pages+1 != initial)
         return error.GpuTimeoutAccounting;
     for (0..pages) |i| if (physical.allocator.state(fb+i*4096) != .allocated) return error.GpuTimeoutFrame;
-    if (gpu.transfer(rect)) |_| return error.GpuReusedDma else |err| {
+    if (gpu.transfer(rect,0)) |_| return error.GpuReusedDma else |err| {
         if (err != error.GpuNotReady) return err;
     }
     uart.write("GPU TIMEOUT retained="); uart.writeDecimal(pages+1);
@@ -211,6 +212,7 @@ fn runPersistent() !void {
         try runDesktop(&store);
     } else |err| {
         rejected_mount = true;
+        uart.alert();
         uart.write("PERSIST: mount rejected=");
         uart.write(error_name.of(err));
         uart.write("\n");
@@ -311,8 +313,10 @@ fn runDesktop(backing: ?*suite.FatStore) !void {
     for ([_]u64{ queue, kq, mq, base, devices.keyboard, devices.mouse }) |pa| try proc.denied(pa);
     for ([_]u64{ queue, kq, mq }) |pa| try checkFrame(pa);
     scrub(fb, pages);
-    const pixels: [*]u32 = @ptrFromInt(fb);
-    surface = try raster.Surface.init(pixels[0..abi.width * abi.height], abi.width, abi.height, abi.width);
+    if (!options.apps) {
+        const pixels: [*]u32 = @ptrFromInt(fb);
+        surface = try raster.Surface.init(pixels[0..abi.width * abi.height], abi.width, abi.height, abi.width);
+    }
     var gpu = gpu_driver.Gpu{ .base = base, .dma = queue };
     var keyboard = input.Input{ .base = devices.keyboard, .dma = kq };
     var mouse = input.Input{ .base = devices.mouse, .dma = mq };
@@ -326,7 +330,7 @@ fn runDesktop(backing: ?*suite.FatStore) !void {
         } else |_| {}
     };
     try gpu.configure();
-    try gpu.create(abi.width, abi.height, fb, bytes);
+    try gpu.create(abi.width, abi.height, fb, rows);
     ksafe = false;
     defer if (kowned and !ksafe) {
         if (keyboard.reset()) |_| {
@@ -347,10 +351,13 @@ fn runDesktop(backing: ?*suite.FatStore) !void {
     if (options.apps) {
         if (options.apps_disk) try events.start(&keyboard, &mouse);
         defer if (options.apps_disk) events.stop();
-        uart.write("APPS: dma_pages=78 initial=");
+        uart.write("APPS: dma_pages=");
+        uart.writeDecimal(pages + 3);
+        uart.write(" initial=");
         uart.writeDecimal(initial);
         uart.write("\n");
-        try suite.run(&surface, &gpu, &keyboard, &mouse, &.{ fb, fb + (pages - 1) * 4096, queue, kq, mq, base, devices.keyboard, devices.mouse }, backing);
+        var frame = suite.pending.Frame{ .memory = @ptrFromInt(fb) };
+        try suite.run(&frame, &gpu, &keyboard, &mouse, &.{ fb, fb + (pages - 1) * 4096, queue, kq, mq, base, devices.keyboard, devices.mouse }, backing);
         if (options.apps_disk) events.report();
     } else {
     const image: [*]const u8 = @ptrCast(&nano_desktop_image);

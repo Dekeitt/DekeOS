@@ -1,4 +1,7 @@
-"""H24 factorial 2x2: saneado y búsqueda de reservas, sin cambiar carga ni RAM."""
+"""Búsqueda de reservas por página o por bitmap, sin cambiar carga ni RAM.
+
+H24 comparaba además dos formas de borrar el hueco del DTB; H32 quitó ese borrado.
+"""
 import argparse
 import json
 import subprocess
@@ -6,24 +9,19 @@ import subprocess
 from boot_memory_performance import elf, run
 
 
-VARIANTS = {
-    "memset-page": ("memset", "page"),
-    "word-page": ("word", "page"),
-    "word-bitmap": ("word", "bitmap"),
-    "memset-bitmap": ("memset", "bitmap"),
-}
+VARIANTS = ("page", "bitmap")
 
 
 def compare(rows):
-    reference = rows["memset-page"]
+    reference = rows["page"]
     for variant, row in rows.items():
-        assert (row["scrub_backend"], row["range_backend"]) == VARIANTS[variant]
+        assert row["range_backend"] == variant
         assert row["recovered"] == 255 and row["root"] == 0x40001000
         assert row["tables"] == reference["tables"] == 7
         assert row["blocks"] == reference["blocks"] and row["pages"] == reference["pages"]
         assert row["range_checks"] == row["blocks"] * (8 if row["range_backend"] == "bitmap" else 512)
         assert row["restored_pages"] - reference["restored_pages"] == reference["kernel_pages"] - row["kernel_pages"]
-        assert row["active_pages"] == row["restored_pages"] - 104
+        assert row["active_pages"] == row["restored_pages"] - 37
         assert row["captures"] == reference["captures"] == 9
         assert row["disk_sha256"] == reference["disk_sha256"]
         assert (row["reads"], row["writes"], row["flushes"]) == (10, 6, 2)
@@ -39,7 +37,7 @@ def main():
     parser.add_argument("--repeats", type=int, default=2)
     args = parser.parse_args()
     assert args.repeats > 0
-    variants = [(v, getattr(args, v.replace("-", "_"))) for v in VARIANTS]
+    variants = [(v, getattr(args, v)) for v in VARIANTS]
     variants = [(v, k, elf(k)) for v, k in variants]
     print("BOOT START ENV", args.label, subprocess.check_output(
         ["qemu-system-aarch64", "--version"], text=True).splitlines()[0], flush=True)

@@ -5,6 +5,7 @@ const cpu = @import("arch/aarch64/cpu.zig");
 const exceptions = @import("arch/aarch64/exceptions.zig");
 const gic = @import("drivers/gicv2.zig");
 const physical = @import("memory/physical.zig");
+const region = @import("memory/region.zig");
 const virtual = @import("memory/virtual.zig");
 const heap = @import("memory/kernel_heap.zig");
 const bytes_probe = @import("memory/bytes_probe.zig");
@@ -23,6 +24,7 @@ var bss_probe: u64 = 0;
 
 export fn kernel_main(exception_level: u64) callconv(.c) noreturn {
     uart.init();
+    uart.setVerbose(true);
     uart.write("NanoOS 0.1 | AArch64 / Zig\n");
 
     // No ejecutar instrucciones propias de EL1 antes de comprobar el estado.
@@ -31,28 +33,31 @@ export fn kernel_main(exception_level: u64) callconv(.c) noreturn {
     if (probe.* != 0) bootError("BSS not zero");
     probe.* = 0x4e41_4e4f;
 
-    uart.write("CPU: EL1; BSS: OK\n");
-    uart.write("NANO_BOOT_OK\n");
-
-    const vbar = exceptions.install();
-    if (vbar == 0 or vbar & 0x7ff != 0) bootError("VBAR alignment");
-    uart.write("VECTORS: VBAR=");
-    uart.writeHex(vbar);
-    uart.write("\n");
-
     // Un único punto de fallo: un solo conjunto de errores que nombrar.
     start() catch |err| bootError(error_name.of(err));
     while (true) cpu.nano_wait_irq();
 }
 
 fn start() !void {
+    const vbar = exceptions.install();
+    if (vbar == 0 or vbar & 0x7ff != 0) return error.VbarAlignment;
+    // Lo primero, saber si hay que contar el resto del arranque.
+    var map: region.MemoryMap = undefined;
+    try physical.read(&map);
+    uart.setVerbose(map.log);
+    uart.write("CPU: EL1; BSS: OK\n");
+    uart.write("NANO_BOOT_OK\n");
+    uart.write("VECTORS: VBAR=");
+    uart.writeHex(vbar);
+    uart.write("\n");
+
     if (options.probes) {
         if (!exceptions.probe()) bootError("BRK/context/ERET probe");
         uart.write("NANO_EXCEPTION_OK\n");
         try bytes_probe.run();
     }
 
-    try physical.init();
+    try physical.init(&map);
     if (options.probes) try physical.probe();
     try virtual.init(options.probes);
     try heap.init();
@@ -109,6 +114,7 @@ fn start() !void {
 
 fn bootError(message: []const u8) noreturn {
     cpu.nano_mask_all();
+    uart.alert();
     uart.write("BOOT ERROR: ");
     uart.write(message);
     uart.write("\n");

@@ -42,6 +42,8 @@ Escritorio original (hito 14, verificado): `zig build desktop` arranca el compos
 
 Aplicaciones gráficas (hito 15, verificado): `zig build apps` arranca cuatro ELF aislados: compositor, editor de texto, calculadora y explorador del RAM disk. IPC estrella de tres canales privados, permisos por rol, preempción y reaper selectivo. `zig build apps-image` instala el perfil. ReleaseSmall 111.216 B ELF / 138.204 B PT_LOAD, 103 marcos dinámicos (412 KiB) recuperados; 80 capturas QMP exactas; seis perfiles anteriores sin cambio en ReleaseSmall. [Hito 15](docs/15-aplicaciones.md).
 
+Escritorio ligero (hito 32): pinta por franjas y usa 288 KiB de RAM en total, frente a 556. Los escritorios arrancan en silencio; con `-append log` muestran el diagnóstico. [Hito 32](docs/34-light-kernel.md).
+
 Archivos de 64 KiB (hito 31): `zig build persistent` incluye un editor de varias líneas (4.000 caracteres) y los guardados sobreviven a un corte con la versión anterior o la nueva, enteras. [Hito 31](docs/33-large-files.md).
 
 ![Captura real QEMU: editor, cálculo y fichero](docs/capturas/hito-15-qemu.png)

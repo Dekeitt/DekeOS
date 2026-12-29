@@ -25,7 +25,7 @@ const input = @import("../drivers/virtio_input.zig");
 const events = @import("input_events.zig");
 const abi = @import("desktop_abi.zig");
 const raster = @import("raster.zig");
-const damage = @import("damage.zig");
+pub const pending = @import("frame.zig");
 
 extern fn nano_resume_user(*const Frame, u64) u64;
 extern fn nano_user_return() void;
@@ -59,7 +59,7 @@ var fs_calls: u64 = 0;
 var fs_denied: u64 = 0;
 var fs_fault: u64 = 0;
 var fs_range: u64 = 0;
-var surface: *raster.Surface = undefined;
+var target: *pending.Frame = undefined;
 // Centinela en vez de opcional: se lee dos veces en cada excepción.
 const nobody = std.math.maxInt(usize);
 var active: usize = nobody;
@@ -186,30 +186,20 @@ fn receive(id: usize, frame: *const Frame) ?i64 {
     slots[id].p.window.validateToUser(address, @intCast(cap)) catch return pointerError();
     return null;
 }
-var gpu_damage: damage.Damage = .{};
-const GraphicsStats = struct { batches:u64=0, draws:u64=0, pixels:u64=0, raster_ticks:u64=0 };
+const GraphicsStats = struct { batches:u64=0, draws:u64=0, pixels:u64=0, raster_ticks:u64=0, transfer_ticks:u64=0 };
 var graphics_stats: GraphicsStats = .{};
+/// Anota el lote; los píxeles se pintan al presentar.
 fn draw(id: usize, frame: *const Frame) i64 {
     if (id != 0) return forbidden();
     const count = frame.gpr[1];
     if (count == 0 or count > abi.max_batch or frame.gpr[2] != 0) return -22;
-    var commands: [abi.max_batch]abi.Command align(16) = undefined;
-    const batch = commands[0..@intCast(count)];
+    const batch = target.reserve(@intCast(count)) orelse return -28;
     slots[id].p.window.copyFromUser(frame.gpr[0], std.mem.sliceAsBytes(batch)) catch return pointerError();
-    if (!abi.valid(batch)) return -22;
-    const start = if (options.gpu_benchmark) cpu.nano_timer_counter() else 0;
-    var orders = abi.Orders{ .batch = batch };
-    while (orders.next()) |order| {
-        const c = order.command;
-        order.paint(surface);
-        if (options.gpu_optimized) gpu_damage.add(.{ .x=c.x,.y=c.y,.w=c.w,.h=c.h },true);
-    }
+    if (!target.commit(batch.len)) return -22;
     if (options.gpu_benchmark) {
-        graphics_stats.raster_ticks += cpu.nano_timer_counter() -% start;
         graphics_stats.batches += 1;
-        // Fuera del intervalo medido.
-        var painted = abi.Orders{ .batch = batch };
-        while (painted.next()) |order| {
+        var orders = abi.Orders{ .batch = batch };
+        while (orders.next()) |order| {
             graphics_stats.pixels += order.pixels();
             graphics_stats.draws += 1;
         }
@@ -386,6 +376,7 @@ fn reap(id: usize) !void {
     slot.state = .retired;
     fp.reset(&slot.fp);
     reaped += 1;
+    if (slot.exit == null) uart.alert();
     uart.write("APPS: reap id=");
     uart.writeDecimal(id + 1);
     uart.write(" frames=");
@@ -469,39 +460,34 @@ fn resumeSlot(id: usize, hardware: []const u64) !usize {
     try proc.checkStack();
     return last;
 }
-fn asRegion(r: damage.Rect) raster.Region {
-    return .{ .x=@intCast(r.x),.y=@intCast(r.y),.w=@intCast(r.w),.h=@intCast(r.h) };
-}
 fn logRegion(r:raster.Region) void {
     uart.writeDecimal(r.x);uart.write(",");uart.writeDecimal(r.y);uart.write(",");
     uart.writeDecimal(r.w);uart.write(",");uart.writeDecimal(r.h);
 }
 fn present(gpu: *gpu_driver.Gpu) !u64 {
-    const r = surface.dirty orelse return 0;
-    var transfers: [2]raster.Region = undefined;
-    var count: usize = 1;
-    transfers[0] = r;
-    if(options.gpu_optimized) {
-        const bound=gpu_damage.bounds() orelse return error.GpuDamageMissing;
-        if (!std.meta.eql(r,asRegion(bound))) return error.GpuDamageBounds;
-        count=gpu_damage.count;
-        for (gpu_damage.regions(),0..) |item,i| transfers[i]=asRegion(item);
-    }
+    const r = target.bounds() orelse return 0;
     var bytes:u64=0;
     const cmd_before = gpu.commands;
-    const transfer_start = if(options.gpu_benchmark) cpu.nano_timer_counter() else 0;
-    for(transfers[0..count]) |item| {
-        try gpu.transfer(item);
-        bytes += @as(u64,item.w)*item.h*4;
+    for (target.regions[0..target.region_count]) |region| {
+        bytes += @as(u64,region.w)*region.h*4;
+        var strips = pending.Strips{ .rest = region };
+        while (strips.next()) |strip| {
+            const start = if(options.gpu_benchmark) cpu.nano_timer_counter() else 0;
+            target.paint(strip);
+            const painted = if(options.gpu_benchmark) cpu.nano_timer_counter() else 0;
+            // Al volver, la GPU ya ha copiado la franja y se puede reutilizar.
+            try gpu.transfer(strip, strip.y);
+            if (options.gpu_benchmark) {
+                graphics_stats.raster_ticks += painted -% start;
+                graphics_stats.transfer_ticks += cpu.nano_timer_counter() -% painted;
+            }
+        }
     }
-    const transfer_ticks = if(options.gpu_benchmark) cpu.nano_timer_counter() -% transfer_start else 0;
     const flush_start = if(options.gpu_benchmark) cpu.nano_timer_counter() else 0;
-    // Transferir primero ambas regiones, publicar después una sola vez.
+    // Transferir primero todas las franjas, publicar después una sola vez.
     try gpu.flush(r);
     const flush_ticks = if(options.gpu_benchmark) cpu.nano_timer_counter() -% flush_start else 0;
     if (options.input_benchmark) events.presented();
-    surface.clearDirty();
-    if(options.gpu_optimized) gpu_damage.clear();
     frame_num += 1;
     if(options.gpu_benchmark) {
         uart.write("GPU FRAME seq=");uart.writeDecimal(frame_num);
@@ -509,26 +495,26 @@ fn present(gpu: *gpu_driver.Gpu) !u64 {
         uart.write(" draws=");uart.writeDecimal(graphics_stats.draws);
         uart.write(" fill_pixels=");uart.writeDecimal(graphics_stats.pixels);
         uart.write(" raster_ticks=");uart.writeDecimal(graphics_stats.raster_ticks);
-        uart.write(" transfer_ticks=");uart.writeDecimal(transfer_ticks);
+        uart.write(" transfer_ticks=");uart.writeDecimal(graphics_stats.transfer_ticks);
         uart.write(" flush_ticks=");uart.writeDecimal(flush_ticks);
         uart.write(" commands=");uart.writeDecimal(gpu.commands-cmd_before);
         uart.write(" bytes=");uart.writeDecimal(bytes);
         uart.write(" flush_pixels=");uart.writeDecimal(@as(u64,r.w)*r.h);
         uart.write(" regions=");
-        for(transfers[0..count],0..) |item,i| { if(i!=0) uart.write(";");logRegion(item); }
+        for(target.regions[0..target.region_count],0..) |item,i| { if(i!=0) uart.write(";");logRegion(item); }
         uart.write("\n");
         graphics_stats=.{};
     }
-    if (!physical.frame_log) return frame_num;
+    target.clear();
     uart.write("APPS: frame=");uart.writeDecimal(frame_num);
     uart.write(" rect=");logRegion(r);
     uart.write(" bytes=");uart.writeDecimal(bytes);
     uart.write("\n");
     return frame_num;
 }
-pub fn run(target: *raster.Surface, gpu: *gpu_driver.Gpu, keyboard: *input.Input, mouse: *input.Input, hardware: []const u64, backing: ?*FatStore) !void {
-    if (!cpu.irqsMasked() or target.width != abi.width or target.height != abi.height) return error.AppsInitialState;
-    surface = target;
+pub fn run(frame: *pending.Frame, gpu: *gpu_driver.Gpu, keyboard: *input.Input, mouse: *input.Input, hardware: []const u64, backing: ?*FatStore) !void {
+    if (!cpu.irqsMasked() or gpu.width != abi.width or gpu.height != abi.height) return error.AppsInitialState;
+    target = frame;
     if(options.gpu_benchmark) uart.write(if(options.gpu_optimized) "GPU: optimized=1\n" else "GPU: optimized=0\n");
     const initial = physical.allocator.free_pages;
     const frames = try prepare(backing);

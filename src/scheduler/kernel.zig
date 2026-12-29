@@ -73,6 +73,7 @@ pub fn create(entry: Entry, arg0: usize, arg1: usize) !usize {
 // Aún no hay exit ni reaper autónomo. Retornar de entry es error explícito.
 fn threadReturned() callconv(.c) noreturn {
     cpu.nano_mask_all();
+    uart.alert();
     uart.write("BOOT ERROR: kernel thread returned\n");
     while (true) cpu.nano_wait_event();
 }

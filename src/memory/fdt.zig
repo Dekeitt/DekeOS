@@ -77,10 +77,14 @@ const Reader = struct {
     }
 
     fn name(self: *Reader) ![]const u8 {
-        const result = try cString(self.bytes, self.pos);
-        _ = try self.take(result.len + 1);
-        try self.pad();
-        return result;
+        // Tras un token la posición es múltiplo de 4: buscar el NUL por palabras.
+        const start = self.pos;
+        while (true) {
+            if (self.bytes.len - self.pos < 4) return error.InvalidString;
+            const text = @byteSwap(try self.word()); // el primer byte, abajo
+            const zeros = (text -% 0x01010101) & ~text & 0x80808080;
+            if (zeros != 0) return self.bytes[start .. self.pos - 4 + @ctz(zeros) / 8];
+        }
     }
 
     fn cells(self: *Reader, count: u32) !u64 {
@@ -115,6 +119,23 @@ fn keyOf(strings: []const u8, offset: usize) Key {
     }
     return .other;
 }
+
+/// Cada propiedad del DTB repite el offset de su nombre: recordar los últimos.
+const Keys = struct {
+    strings: []const u8,
+    offsets: [16]usize = [_]usize{std.math.maxInt(usize)} ** 16,
+    keys: [16]Key = undefined,
+
+    /// `offset` ya comprobado contra `strings`.
+    fn get(self: *Keys, offset: usize) Key {
+        const slot = offset / 2 % self.keys.len;
+        if (self.offsets[slot] != offset) {
+            self.keys[slot] = keyOf(self.strings, offset);
+            self.offsets[slot] = offset;
+        }
+        return self.keys[slot];
+    }
+};
 
 /// Prefijo del bloque de cadenas que acaba en el último NUL: todo offset dentro
 /// de él tiene terminador y todo offset fuera carece de él. Comprobarlo una vez
@@ -230,6 +251,7 @@ fn scan(input: []const u8, map: *MemoryMap, comptime with_routes: bool, routes: 
     }
 
     const strings = terminated(blob[strings_offset..][0..strings_size]);
+    var keys = Keys{ .strings = strings };
     var root_parent: u32 = 0;
     var gic_parent: u32 = 0;
     var data = Reader{ .bytes = blob[structure_offset..][0..structure_size] };
@@ -306,7 +328,7 @@ fn scan(input: []const u8, map: *MemoryMap, comptime with_routes: bool, routes: 
                 switch (depth) {
                     1 => {
                         if (root_children_started) return error.PropertyAfterChild;
-                        switch (keyOf(strings, nameoff)) {
+                        switch (keys.get(nameoff)) {
                             .address_cells => root_addr_cells = try cellCount(value),
                             .size_cells => root_size_cells = try cellCount(value),
                             .interrupt_parent => if (with_routes and len == 4) {
@@ -316,13 +338,13 @@ fn scan(input: []const u8, map: *MemoryMap, comptime with_routes: bool, routes: 
                         }
                     },
                     2 => {
-                        const key = keyOf(strings, nameoff);
+                        const key = keys.get(nameoff);
                         // Única opción admitida, valor exacto; cualquier otro se ignora.
-                        if (key == .bootargs and child.chosen) map.frame_log = eql(value, "frame-log\x00");
+                        if (key == .bootargs and child.chosen) map.log = eql(value, "log\x00");
                         try child.prop(with_routes, key, value);
                     },
                     3 => if (child.reserved_parent and child.active)
-                        try reserved_child.prop(false, keyOf(strings, nameoff), value),
+                        try reserved_child.prop(false, keys.get(nameoff), value),
                     else => {},
                 }
             },
@@ -469,24 +491,25 @@ test "chosen: initrd no soportado por el perfil de arranque directo" {
     try chosen.prop(false, keyOf("bootargs\x00", 0), "console=ttyAMA0\x00");
 }
 
-test "bootargs: solo frame-log exacto y solo en chosen" {
+test "bootargs: solo log exacto y solo en chosen" {
     const fixture = @import("fdt_fixture.zig");
     const insert = 304;
     const property = "bootargs\x00";
     const Case = struct { node: *const [8]u8, value: *const [12]u8, len: u8, log: bool };
     for ([_]Case{
-        .{ .node = "chosen\x00\x00", .value = "frame-log\x00\x00\x00", .len = 10, .log = true },
-        .{ .node = "chosen\x00\x00", .value = "frame-logs\x00\x00", .len = 11, .log = false },
-        .{ .node = "chosen\x00\x00", .value = "frame-log\x00\x00\x00", .len = 9, .log = false },
+        .{ .node = "chosen\x00\x00", .value = "log\x00" ++ "\x00" ** 8, .len = 4, .log = true },
+        .{ .node = "chosen\x00\x00", .value = "logs\x00" ++ "\x00" ** 7, .len = 5, .log = false },
+        .{ .node = "chosen\x00\x00", .value = "log\x00" ++ "\x00" ** 8, .len = 3, .log = false },
         .{ .node = "chosen\x00\x00", .value = "\x00" ** 12, .len = 0, .log = false },
-        .{ .node = "choser\x00\x00", .value = "frame-log\x00\x00\x00", .len = 10, .log = false },
+        .{ .node = "choser\x00\x00", .value = "log\x00" ++ "\x00" ** 8, .len = 4, .log = false },
     }) |case| {
-        const node = [_]u8{ 0, 0, 0, 1 } ++ case.node.* ++ [_]u8{ 0, 0, 0, 3, 0, 0, 0, case.len, 0, 0, 0, 57 } ++ case.value.* ++ [_]u8{ 0, 0, 0, 2 };
-        // Valor vacío: el hueco sobrante son tokens NOP tras cerrar el nodo.
-        const full = if (case.len == 0) node[0..24].* ++ [_]u8{ 0, 0, 0, 2 } ++ [_]u8{ 0, 0, 0, 4 } ** 3 else node;
+        var node = [_]u8{ 0, 0, 0, 1 } ++ case.node.* ++ [_]u8{ 0, 0, 0, 3, 0, 0, 0, case.len, 0, 0, 0, 57 } ++ case.value.* ++ [_]u8{ 0, 0, 0, 2 };
+        // El hueco que deja un valor corto son tokens NOP.
+        var spare: usize = 24 + std.mem.alignForward(usize, case.len, 4);
+        while (spare < 36) : (spare += 4) node[spare..][0..4].* = .{ 0, 0, 0, 4 };
         var blob: [fixture.valid.len + node.len + property.len]u8 align(4) = undefined;
         @memcpy(blob[0..insert], fixture.valid[0..insert]);
-        @memcpy(blob[insert..][0..node.len], &full);
+        @memcpy(blob[insert..][0..node.len], &node);
         @memcpy(blob[insert + node.len ..][0..fixture.valid.len - insert], fixture.valid[insert..]);
         @memcpy(blob[fixture.valid.len + node.len ..], property);
         std.mem.writeInt(u32, blob[4..8], blob.len, .big);
@@ -495,7 +518,7 @@ test "bootargs: solo frame-log exacto y solo en chosen" {
         std.mem.writeInt(u32, blob[36..40], 240 + node.len, .big);
         var map: MemoryMap = undefined;
         try parse(&blob, &map);
-        try std.testing.expectEqual(case.log, map.frame_log);
+        try std.testing.expectEqual(case.log, map.log);
     }
 }
 
@@ -553,4 +576,32 @@ test "rutas virtio en el mismo recorrido: padre GIC exigido, duplicados y MMIO a
     const fixture = @import("fdt_fixture.zig");
     var map: MemoryMap = undefined;
     try t.expectError(error.VirtioDtbParent, parseRoutes(&fixture.valid, &map, &routes));
+}
+
+test "nombre de nodo por palabras: toda longitud, bytes altos y sin terminador" {
+    const t = std.testing;
+    for (0..13) |len| {
+        var bytes: [16]u8 align(4) = undefined;
+        @memset(&bytes, 0); // el relleno también es NUL
+        for (bytes[0..len], 0..) |*c, i| c.* = ([_]u8{ 1, 0x80, 0xff, 'a' })[i % 4];
+        var reader = Reader{ .bytes = &bytes };
+        try t.expectEqualSlices(u8, bytes[0..len], try reader.name());
+        try t.expectEqual(len / 4 * 4 + 4, reader.pos);
+        // Lo que sigue al NUL no cuenta.
+        if (len % 4 != 3) bytes[len + 1] = 0x01;
+        reader.pos = 0;
+        try t.expectEqual(len, (try reader.name()).len);
+    }
+    var open: [8]u8 align(4) = [_]u8{'x'} ** 8;
+    var reader = Reader{ .bytes = &open };
+    try t.expectError(error.InvalidString, reader.name());
+}
+test "nombres recordados: colisiones de ranura y repetidos" {
+    const strings = terminated("reg\x00status\x00" ++ "x" ** 53 ++ "\x00ranges\x00phandle\x00reg\x00");
+    var keys = Keys{ .strings = strings };
+    var prng = std.Random.DefaultPrng.init(4);
+    for (0..2000) |_| {
+        const offset = prng.random().uintLessThan(usize, strings.len);
+        try std.testing.expectEqual(keyOf(strings, offset), keys.get(offset));
+    }
 }
