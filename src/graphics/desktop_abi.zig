@@ -60,6 +60,12 @@ pub const Order = struct {
         if (order.chars.len == 0) return surface.fillInside(r, c.color);
         surface.textInside(r, .{ .x = c.text.x, .y = c.text.y }, c.text.scale, order.chars, c.color);
     }
+    /// Píxeles que escribe paint(): el área de un rectángulo, los puntos de un texto.
+    pub fn pixels(order: Order) u32 {
+        const c = order.command;
+        if (order.chars.len == 0) return @as(u32, c.w) * c.h;
+        return raster.Surface.textPixels(.{ .x = c.x, .y = c.y, .w = c.w, .h = c.h }, .{ .x = c.text.x, .y = c.text.y }, c.text.scale, order.chars);
+    }
 };
 /// Recorre un lote que ya pasó valid().
 pub const Orders = struct {

@@ -630,3 +630,8 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
 - Local: 133/133 pasos en Small, 132/132 en Debug, 103/103 pruebas Zig, 55+46
   Python y pasos de benchmark H17–H24 de `ci.yml`, con código de salida real.
   TCG, no hardware. [Informe](30-text-order.md), [ADR 0031](adr/0031-text-order.md).
+- **La CI de la rama falló** en la comparación con `main`: `fill_pixels` subía.
+  La instrumentación contaba el recuadro de cada texto, no los píxeles escritos.
+  Corregida, las 150 cifras exactas de GPU coinciden muestra a muestra con `main`;
+  la puerta no se ha tocado. No se vio en local porque el informe no usaba
+  referencia, y la subida era visible en las cifras.

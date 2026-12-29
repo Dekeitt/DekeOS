@@ -203,14 +203,16 @@ fn draw(id: usize, frame: *const Frame) i64 {
         const c = order.command;
         order.paint(surface);
         if (options.gpu_optimized) gpu_damage.add(.{ .x=c.x,.y=c.y,.w=c.w,.h=c.h },true);
-        if (options.gpu_benchmark) {
-            graphics_stats.pixels += @as(u64,c.w)*c.h;
-            graphics_stats.draws += 1;
-        }
     }
     if (options.gpu_benchmark) {
         graphics_stats.raster_ticks += cpu.nano_timer_counter() -% start;
         graphics_stats.batches += 1;
+        // Fuera del intervalo medido.
+        var painted = abi.Orders{ .batch = batch };
+        while (painted.next()) |order| {
+            graphics_stats.pixels += order.pixels();
+            graphics_stats.draws += 1;
+        }
     }
     return @intCast(count);
 }

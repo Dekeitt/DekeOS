@@ -111,6 +111,16 @@ pub const Surface = struct {
         }
         self.mark(r);
     }
+    /// Píxeles que escribe textInside() con esos argumentos; solo para medir.
+    pub fn textPixels(r: Region, skip: struct { x: u32, y: u32 }, scale: u32, chars: []const u8) u32 {
+        var total: u32 = 0;
+        for (skip.y..skip.y + r.h) |y| for (chars, 0..) |c, i| for (0..font.width * scale) |column| {
+            const x = i * font.advance * scale + column;
+            if (x < skip.x or x >= skip.x + r.w) continue;
+            total += font.glyph(c)[y / scale] >> @intCast(font.width - 1 - column / scale) & 1;
+        };
+        return total;
+    }
     /// Duplica cada uno de los cinco bits de una fila de glifo.
     fn double(b: u32) u32 {
         return 3 * ((b & 1) | (b & 2) << 1 | (b & 4) << 2 | (b & 8) << 3 | (b & 16) << 4);
@@ -242,7 +252,9 @@ test "texto: igual que pintar cada píxel del glifo, con cualquier recorte" {
             const r = Region{ .x = 1, .y = 1, .w = @intCast(w), .h = @intCast(h) };
             s.textInside(r, .{ .x = @intCast(x), .y = @intCast(y) }, scale, chars, 0xff123456);
             try t.expectEqual(r, s.dirty.?);
+            var written: u32 = 0;
             for (data, 0..) |got, i| {
+                written += @intFromBool(got != 7);
                 const px = i % 52;
                 const py = i / 52;
                 var want: u32 = 7;
@@ -253,6 +265,7 @@ test "texto: igual que pintar cada píxel del glifo, con cualquier recorte" {
                 }
                 try t.expectEqual(want, got);
             }
+            try t.expectEqual(written, Surface.textPixels(r, .{ .x = @intCast(x), .y = @intCast(y) }, scale, chars));
         };
     }
 }

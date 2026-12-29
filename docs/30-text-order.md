@@ -21,9 +21,11 @@ El ELF persistente ocupa lo mismo (78.472 B). El compositor pierde una página e
 la imagen `apps`; en la persistente le sobran 540 bytes para conseguirlo.
 
 **Lo que no mejora:** el tiempo dentro del rasterizador. El kernel hace ahora el
-trabajo de los glifos que hacía EL0: en la primera pantalla, 0,49→0,64 ms a 32 MiB
-(una sola muestra por arranque, con ruido del host), y al editar una letra, de 6 a
-8 µs. El ahorro está en las llamadas, la validación y el código de usuario.
+trabajo de los glifos que hacía EL0: en la CI, medianas de 8/32/64 MiB, la
+primera pantalla sube de 502–540 a 621–682 µs y editar una letra, de 5 a 7–8 µs.
+Cambiar de foco baja de 41 a 38 µs. Desde la tecla hasta el fotograma no hay
+diferencia al editar (2,6–2,7 ms). El ahorro está en las llamadas, la validación y
+el código de usuario; los píxeles escritos son exactamente los mismos.
 
 ## Orden de texto
 
