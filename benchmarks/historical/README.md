@@ -101,6 +101,13 @@ Fuentes:
    usar KVM/hardware después. No comparar directamente su instalación con el
    escritorio low de NanoOS sin indicar diferencias de funcionalidad.
 
+## UNIX V7
+
+Tiene su propio recolector, [`unix7.py`](unix7.py): compila `unix7.c` con el compilador
+de 1979 y cuenta instrucciones exactas entre dos paradas del simulador. Necesita
+`unix_v7_rl.dsk`, de https://simh.trailing-edge.com/kits/uv7swre.zip (licencia Caldera).
+Resultados en la [suite extendida](../extended/README.md).
+
 ## Verificación local del 29-12-2026
 
 NanoOS y UNIX V6 completaron seis ejecuciones reales de la carga v2 con
