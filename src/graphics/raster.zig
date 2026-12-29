@@ -110,7 +110,7 @@ pub const Surface = struct {
             // Dirección del borde izquierdo del glifo: puede caer antes de `r`.
             var row = self.offset(r.x, r.y) +% start -% skip.x;
             for (skip.y..skip.y + r.h) |y| {
-                var left = visible & columns[glyph[y >> @intCast(scale - 1)]];
+                var left = visible & @as(u32, columns[glyph[y >> @intCast(scale - 1)]]) << 16;
                 while (left != 0) {
                     const column = @clz(left);
                     left ^= @as(u32, 1 << 31) >> @intCast(column);
@@ -131,12 +131,12 @@ pub const Surface = struct {
         };
         return total;
     }
-    /// Fila de glifo → columnas desde el bit 31, a escala 1 y 2.
+    /// Fila de glifo → columnas desde el bit alto, a escala 1 y 2.
     const spread = blk: {
-        var table: [2][32]u32 = undefined;
+        var table: [2][32]u16 = undefined;
         for (&table[0], &table[1], 0..) |*single, *double, b| {
-            single.* = b << 27;
-            double.* = 3 * ((b & 1) | (b & 2) << 1 | (b & 4) << 2 | (b & 8) << 3 | (b & 16) << 4) << 22;
+            single.* = b << 11;
+            double.* = 3 * ((b & 1) | (b & 2) << 1 | (b & 4) << 2 | (b & 8) << 3 | (b & 16) << 4) << 6;
         }
         break :blk table;
     };

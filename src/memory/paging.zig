@@ -427,10 +427,12 @@ pub const process_max_pages = process_max_image_pages + 1;
 pub const process_stack_va: u64 = 0xc01fe000;
 pub const process_stack_top: u64 = process_stack_va + page_size;
 pub const process_guard_va: u64 = process_stack_va - page_size;
-pub const PageSpec = struct { va: u64, kind: Kind };
+/// Con `pa`, la página es de la imagen del kernel: se mapea sin poseerla. 32 bits:
+/// la lista vive en la pila de arranque, que en Debug va justa.
+pub const PageSpec = struct { va: u64, pa: u32 = 0, kind: Kind };
 /// VA de la ventana de proceso y PA caben en 32 bits (process_stack_top y
 /// pa_limit); con 17 por proceso, la mitad de tamaño se nota en .bss.
-pub const ImageMapping = struct { va: u32, pa: u32, kind: Kind, sealed: bool = false };
+pub const ImageMapping = struct { va: u32, pa: u32, kind: Kind, sealed: bool = false, borrowed: bool = false };
 comptime {
     if (process_stack_top > pa_limit) @compileError("ImageMapping necesita VA de 64 bits");
 }
@@ -441,6 +443,7 @@ pub const ProcessBranch = struct {
     frame_count: usize = 0,
     mappings: [process_max_pages]ImageMapping = undefined,
     count: usize = 0,
+    borrowed: usize = 0, // de `count`, las que no están en `frames`
 
     fn newFrame(self: *ProcessBranch, storage: anytype) !u64 {
         if (self.frame_count == self.frames.len) return error.ProcessCapacity;
@@ -465,18 +468,22 @@ pub const ProcessBranch = struct {
             spec.va >= process_stack_top or spec.va % page_size != 0 or
             (spec.kind != .user_code and spec.kind != .user_rodata and spec.kind != .user_data))
             return error.InvalidProcessPage;
+        // Lo prestado nunca se escribe.
+        if (spec.pa != 0 and spec.kind == .user_data) return error.InvalidProcessPage;
         const l3 = storage.table(self.frames[1]);
         const slot = &l3[index(spec.va, 12)];
         if (slot.* != 0) return error.MappingConflict;
-        const pa = try self.newFrame(storage);
+        const pa = if (spec.pa != 0) spec.pa else try self.newFrame(storage);
         slot.* = try descriptor(pa, .page, spec.kind);
-        self.mappings[self.count] = .{ .va = @intCast(spec.va), .pa = @intCast(pa), .kind = spec.kind };
+        self.mappings[self.count] = .{ .va = @intCast(spec.va), .pa = @intCast(pa), .kind = spec.kind, .borrowed = spec.pa != 0 };
         self.count += 1;
+        self.borrowed += @intFromBool(spec.pa != 0);
     }
 
     pub fn createInto(self: *ProcessBranch, storage: anytype, specs: []const PageSpec) !void {
         self.frame_count = 0;
         self.count = 0;
+        self.borrowed = 0;
         if (specs.len == 0 or specs.len > process_max_image_pages) return error.ProcessCapacity;
         errdefer self.destroy(storage);
         const l2 = try self.newFrame(storage);
@@ -516,6 +523,12 @@ pub const ProcessBranch = struct {
             storage.release(pa);
         }
         self.count = 0;
+        self.borrowed = 0;
+    }
+
+    /// Dos tablas y un marco por cada página que no es prestada.
+    pub fn complete(self: *const ProcessBranch) bool {
+        return self.count != 0 and self.frame_count + self.borrowed == self.count + 2;
     }
 };
 
@@ -545,6 +558,34 @@ test "proceso: RX, R/NX, RW/NX, guardia, pila y retirada" {
     storage.table(builder.root)[user_root_index] = 0;
     branch.destroy(&storage);
     try t.expectEqual(@as(usize, 1), storage.count);
+}
+
+test "proceso: páginas prestadas, sin poseerlas ni limpiarlas" {
+    const t = @import("std").testing;
+    var storage: Fake = .{};
+    const code: u64 = 0x40100000;
+    var branch = try ProcessBranch.create(&storage, &.{
+        .{ .va = user_code_va, .kind = .user_code, .pa = code },
+        .{ .va = user_code_va + page_size, .kind = .user_data },
+    });
+    try t.expect(branch.complete());
+    try t.expectEqual(@as(usize, 4), branch.frame_count); // dos tablas, datos y pila
+    try t.expectEqual(@as(usize, 1), branch.borrowed);
+    try t.expect(branch.mappings[0].borrowed and !branch.mappings[1].borrowed and !branch.mappings[2].borrowed);
+    try t.expectEqual(@as(?u64, code + 5), branch.paFor(user_code_va + 5));
+    const leaf = storage.table(branch.frames[1])[index(user_code_va, 12)];
+    try t.expectEqual(try descriptor(code, .page, .user_code), leaf);
+    // Fake solo conoce sus tablas: tocar la página prestada se saldría de ellas.
+    branch.destroy(&storage);
+    try t.expectEqual(@as(usize, 0), storage.count);
+    try t.expect(!branch.complete());
+    for ([_]PageSpec{
+        .{ .va = user_code_va, .kind = .user_data, .pa = code },
+        .{ .va = user_code_va, .kind = .user_code, .pa = code + 8 },
+    }) |bad| {
+        if (ProcessBranch.create(&storage, &.{bad})) |_| return error.TestUnexpectedResult else |_| {}
+        try t.expectEqual(@as(usize, 0), storage.count);
+    }
 }
 
 test "proceso: rollback de todas las reservas y conflicto de hojas" {

@@ -47,7 +47,7 @@ def run(kernel,memory,backend):
 
 
 def compare(a,b):
-    assert a["captures"]==b["captures"] and a["dynamic_pages"]==b["dynamic_pages"]==37
+    assert a["captures"]==b["captures"] and a["dynamic_pages"]==b["dynamic_pages"]==28
     def frame_signature(d):
         return [{k:r[k] for k in ("seq","workload","batches","draws","fill_pixels","commands","bytes","flush_pixels","regions")} for r in d["samples"]]
     assert frame_signature(a)==frame_signature(b)

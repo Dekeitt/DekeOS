@@ -703,3 +703,15 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
 - Los benchmarks de GPU daban por hecho una transferencia por región; ahora cuentan
   una por franja, exacta. El compositor de referencia ocupa una página más.
 - La primera pantalla tarda unos 0,2 ms más. [Informe](34-light-kernel.md).
+
+## Hito 33 — Menos de 1 MiB de RAM
+
+- El escritorio completo funciona con 256 KiB; antes no arrancaba con 1.024.
+  152/152 en Small, 151/151 en Debug.
+- Primer intento con las constantes junto al código: el editor mostraba «NOTE ERROR».
+  El kernel rechazaba leer un nombre de archivo desde una página que no fuera asignada;
+  ahora admite también las de su propia imagen, y solo esas.
+- En Debug apareció `ProcessBootStack`. La pila ya iba al límite antes del cambio, con
+  456 bytes libres de 16 KiB; tiene 32 en ese modo.
+- Dos errores introducidos a propósito pasaron desapercibidos en la primera pasada.
+  Ambos tienen prueba. [Informe](35-under-1mib.md).

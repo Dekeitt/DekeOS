@@ -157,7 +157,7 @@ def session(kernel,memory,backend,measure=False):
             restored=until(rb"PERSIST: restored=(\d+) reads=(\d+) writes=0 flushes=0")[0]
             assert initial[1]==restored[1] and image.read_bytes()==original
             private=until(rb"APPS: contexts=4 private_pages=(\d+) mailbox=\d+ free=(\d+)")[0]
-            pages=25
+            pages=16
             assert int(private[1])==pages and int(initial[1])-int(private[2])==pages+12
             summary=until(rb"INPUT: summary keyboard_irq=(\d+) mouse_irq=(\d+) empty_irq=(\d+)")[0]
             assert int(summary[1])>0 and int(summary[2])>0

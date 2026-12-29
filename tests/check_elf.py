@@ -6,8 +6,9 @@ import sys
 RAM_START = 0x40000000
 RAM_END = 0x42000000
 KERNEL_START = 0x40100000
+LOW_START = 0x40010000  # nano-persistent-low.elf
 
-def check(raw: bytes) -> None:
+def check(raw: bytes, base: int = KERNEL_START) -> None:
     def require(condition: bool, message: str) -> None:
         if not condition:
             raise ValueError(message)
@@ -31,14 +32,14 @@ def check(raw: bytes) -> None:
             continue
         require(filesz <= memsz and offset + filesz <= len(raw), "segmento truncado")
         require(vaddr == paddr, "se requiere carga física idéntica a la virtual")
-        require(KERNEL_START <= paddr < paddr + memsz <= RAM_END, "segmento fuera de RAM")
+        require(base <= paddr < paddr + memsz <= RAM_END, "segmento fuera de RAM")
         require(not (flags & 1 and flags & 2), "segmento escribible y ejecutable")
         require(align in (0, 1) or (align & (align - 1) == 0 and vaddr % align == offset % align),
                 "alineación ELF inválida")
         loads.append((flags, paddr, memsz, filesz))
 
     require(bool(loads), "sin segmentos PT_LOAD")
-    require(entry == KERNEL_START, "punto de entrada inesperado")
+    require(entry == base, "punto de entrada inesperado")
     require(any(flags & 1 and start <= entry < start + filesz
                 for flags, start, _, filesz in loads), "entrada fuera de código cargado")
     require(any(flags & 2 and memsz - filesz >= 16 * 1024
@@ -54,6 +55,6 @@ def check(raw: bytes) -> None:
 
 if __name__ == "__main__":
     try:
-        check(pathlib.Path(sys.argv[1]).read_bytes())
+        check(pathlib.Path(sys.argv[1]).read_bytes(), LOW_START if sys.argv[2:] == ["low"] else KERNEL_START)
     except (OSError, ValueError, struct.error) as error:
         raise SystemExit(f"ELF ERROR: {error}") from error

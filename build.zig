@@ -109,7 +109,7 @@ pub fn build(b: *std.Build) void {
     desktop_run.stdio = .inherit;
     b.step("desktop", "Arrancar el escritorio NanoOS").dependOn(&desktop_run.step);
     const apps_kernel = makeKernel(b, base, "nano-apps.elf", .{ .graphics = true, .desktop = true, .apps = true });
-    const persistent_kernel = makeKernel(b, base, "nano-persistent.elf", .{
+    const persistent_features = Features{
         .graphics = true,
         .desktop = true,
         .apps = true,
@@ -126,7 +126,12 @@ pub fn build(b: *std.Build) void {
         .gpu_irq = gpu_irq,
         .gpu_wait_benchmark = gpu_wait_benchmark,
         .gpu_timeout_probe = gpu_timeout_probe,
-    });
+    };
+    const persistent_kernel = makeKernel(b, base, "nano-persistent.elf", persistent_features);
+    // El mismo escritorio para máquinas con menos de 1 MiB de RAM.
+    var low_base = base;
+    low_base.boot.kernel_base = low_kernel_base;
+    const low_kernel = makeKernel(b, low_base, "nano-persistent-low.elf", persistent_features);
     for ([_]*std.Build.Step.Compile{ apps_kernel, persistent_kernel }, 0..) |profile, mode| {
         const persistent = mode == 1;
         for ([_]struct { name: []const u8, source: []const u8, symbol: []const u8 }{
@@ -135,7 +140,7 @@ pub fn build(b: *std.Build) void {
             .{ .name = "calculator", .source = "apps/gui/calculator.zig", .symbol = "nano_calculator_image" },
             .{ .name = "explorer", .source = "apps/gui/explorer.zig", .symbol = "nano_explorer_image" },
         }) |program| {
-            const executable = makeProgram(b, user_target, if (persistent) b.fmt("{s}-disk", .{program.name}) else program.name, program.source, "apps/shell/linker.ld");
+            const executable = makeProgram(b, user_target, if (persistent) b.fmt("{s}-disk", .{program.name}) else program.name, program.source, "apps/gui/linker.ld");
             const app_options = b.addOptions();
             app_options.addOption(bool, "persistent", persistent);
             app_options.addOption(bool, "preempt_probe", !persistent or preempt_probe);
@@ -146,8 +151,9 @@ pub fn build(b: *std.Build) void {
             const embed_program = b.addSystemCommand(&.{ "python3", "tests/embed_elf.py" });
             embed_program.addArtifactArg(executable);
             const assembly = embed_program.addOutputFileArg("image.S");
-            embed_program.addArg(program.symbol);
+            embed_program.addArgs(&.{ program.symbol, "pages" });
             profile.root_module.addAssemblyFile(assembly);
+            if (persistent) low_kernel.root_module.addAssemblyFile(assembly);
         }
     }
     const persistent_install = b.addInstallArtifact(persistent_kernel, .{});
@@ -156,6 +162,13 @@ pub fn build(b: *std.Build) void {
     persistent_run.addArtifactArg(persistent_kernel);
     persistent_run.stdio = .inherit;
     b.step("persistent", "Escritorio FAT16 con imagen temporal desechable").dependOn(&persistent_run.step);
+    const low_install = b.addInstallArtifact(low_kernel, .{});
+    b.step("persistent-low-image", "Instalar NanoOS persistente para menos de 1 MiB de RAM").dependOn(&low_install.step);
+    const low_run = b.addSystemCommand(&.{ "python3", "tests/persistent_demo.py" });
+    low_run.addArtifactArg(low_kernel);
+    low_run.addArg("512K");
+    low_run.stdio = .inherit;
+    b.step("persistent-low", "El mismo escritorio con 512 KiB de RAM").dependOn(&low_run.step);
     const apps_install = b.addInstallArtifact(apps_kernel, .{});
     b.step("apps-image", "Instalar NanoOS con aplicaciones independientes").dependOn(&apps_install.step);
     const apps_run = b.addSystemCommand(&.{
@@ -192,7 +205,7 @@ pub fn build(b: *std.Build) void {
     b.step("shell", "Arrancar la shell EL0 por consola serie").dependOn(&shell_run.step);
 
 
-    for ([_]*std.Build.Step.Compile{ kernel, probe_kernel, shell_kernel, ipc_kernel, gfx_kernel, desktop_kernel, apps_kernel, persistent_kernel, storage_kernel }) |image| {
+    for ([_]*std.Build.Step.Compile{ kernel, probe_kernel, shell_kernel, ipc_kernel, gfx_kernel, desktop_kernel, apps_kernel, persistent_kernel, low_kernel, storage_kernel }) |image| {
         if (mem_asm) image.root_module.addAssemblyFile(b.path("src/arch/aarch64/mem.S"));
         if (symbols) image.root_module.strip = false;
     }
@@ -255,7 +268,7 @@ pub fn build(b: *std.Build) void {
     mem_probe.pie = false;
     mem_probe.link_gc_sections = true;
     mem_probe.link_z_max_page_size = 4096;
-    mem_probe.setLinkerScript(b.path("src/arch/aarch64/linker.ld"));
+    mem_probe.setLinkerScript(linkerScript(b, base));
     const mem_smoke = b.addSystemCommand(&.{ "python3", "tests/mem_smoke.py" });
     mem_smoke.addArtifactArg(mem_probe);
     b.step("mem-test", "Contrastar memset/memcpy/memmove con una referencia y alineación estricta").dependOn(&mem_smoke.step);
@@ -275,6 +288,14 @@ pub fn build(b: *std.Build) void {
     persistent_check.addArtifactArg(persistent_kernel);
     const storage_check = b.addSystemCommand(&.{ "python3", "tests/check_elf.py" });
     storage_check.addArtifactArg(storage_kernel);
+    const low_check = b.addSystemCommand(&.{ "python3", "tests/check_elf.py" });
+    low_check.addArtifactArg(low_kernel);
+    low_check.addArg("low");
+    const low_smoke = b.addSystemCommand(&.{ "python3", "tests/persistent_smoke.py" });
+    low_smoke.addArtifactArg(low_kernel);
+    low_smoke.addArg(if (optimize == .Debug) "768K" else "512K"); // el kernel Debug ocupa 500 KiB
+    low_smoke.step.dependOn(&low_check.step);
+    test_step.dependOn(&low_smoke.step);
     for ([_][]const u8{ "32", "64" }) |memory| {
         const persistent_smoke = b.addSystemCommand(&.{ "python3", "tests/persistent_smoke.py" });
         persistent_smoke.addArtifactArg(persistent_kernel);
@@ -325,7 +346,10 @@ const Boot = struct {
     reclaim_boot: bool,
     boot_benchmark: bool,
     boot_map_bitmap: bool,
+    kernel_base: u64 = 0x40100000,
 };
+/// Por debajo del primer MiB: exige un DTB sin relleno (tests/compact_dtb.py).
+const low_kernel_base = 0x40010000;
 /// Lo que distingue a una imagen; cada una nombra solo lo que activa. Los campos
 /// de Boot y Features se publican con su nombre en el módulo `boot_options`.
 const Features = struct {
@@ -353,6 +377,21 @@ const Features = struct {
 };
 const Base = struct { target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, boot: Boot };
 
+fn linkerScript(b: *std.Build, base: Base) std.Build.LazyPath {
+    var text: []const u8 = @embedFile("src/arch/aarch64/linker.ld");
+    // Sin optimizar, el escritorio persistente llega a usar 16 KiB de pila; en
+    // ReleaseSmall, la mitad.
+    const stack = if (base.optimize == .Debug) "32K" else "16K";
+    for ([_][2][]const u8{
+        .{ ". = KERNEL_BASE;", b.fmt(". = 0x{x};", .{base.boot.kernel_base}) },
+        .{ ". += STACK_SIZE;", b.fmt(". += {s};", .{stack}) },
+    }) |change| {
+        std.debug.assert(std.mem.count(u8, text, change[0]) == 1);
+        text = std.mem.replaceOwned(u8, b.allocator, text, change[0], change[1]) catch @panic("OOM");
+    }
+    return b.addWriteFiles().add("linker.ld", text);
+}
+
 fn makeKernel(b: *std.Build, base: Base, name: []const u8, features: Features) *std.Build.Step.Compile {
     const module = b.createModule(.{
         .root_source_file = b.path("src/kernel.zig"),
@@ -366,7 +405,7 @@ fn makeKernel(b: *std.Build, base: Base, name: []const u8, features: Features) *
     });
     const options = b.addOptions();
     inline for (.{ base.boot, features }) |group| {
-        inline for (std.meta.fields(@TypeOf(group))) |field| options.addOption(bool, field.name, @field(group, field.name));
+        inline for (std.meta.fields(@TypeOf(group))) |field| options.addOption(field.type, field.name, @field(group, field.name));
     }
     module.addOptions("boot_options", options);
     module.addAssemblyFile(b.path("src/arch/aarch64/boot.S"));
@@ -389,7 +428,7 @@ fn makeKernel(b: *std.Build, base: Base, name: []const u8, features: Features) *
     kernel.pie = false;
     kernel.link_gc_sections = true;
     kernel.link_z_max_page_size = 4096;
-    kernel.setLinkerScript(b.path("src/arch/aarch64/linker.ld"));
+    kernel.setLinkerScript(linkerScript(b, base));
     return kernel;
 
 }
@@ -423,8 +462,8 @@ fn makeProgram(b: *std.Build, target: std.Build.ResolvedTarget, name: []const u8
     app.entry = .{ .symbol_name = "_start" };
     app.pie = false;
     app.link_gc_sections = true;
-    // El cargador copia cada segmento a marcos propios: basta alinear a 16 los
-    // offsets del archivo. Con 4096 el relleno triplicaba la imagen embebida.
+    // Lo que se copia solo necesita offsets alineados a 16; lo que se ejecuta en su
+    // sitio empieza en el offset 0. Con 4096 el relleno triplicaba la imagen embebida.
     app.link_z_max_page_size = 16;
     app.setLinkerScript(b.path(linker));
     return app;
