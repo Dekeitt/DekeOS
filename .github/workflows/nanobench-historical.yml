@@ -21,16 +21,16 @@ jobs:
         shell: bash
     env:
       SYSTEM: ${{ matrix.system }}
-      OUT: ${{ runner.temp }}/historical
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
       - name: Host protocol tests
         run: |
+          echo "OUT=$RUNNER_TEMP/historical" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/historical"
           sudo apt-get update
           sudo apt-get install -y python3-pexpect
-          mkdir -p "$OUT"
           /usr/bin/python3 -m unittest discover -s benchmarks -p test_historical_campaign.py
           cc -std=gnu89 -w benchmarks/historical/unix.c -o "$RUNNER_TEMP/work-oracle"
           "$RUNNER_TEMP/work-oracle" | tee "$OUT/host-oracle.log"
@@ -46,7 +46,8 @@ jobs:
         if: matrix.system == 'nano'
         run: |
           qemu-system-aarch64 --version | tee "$OUT/emulator-version.txt"
-          git archive HEAD | tar -x -C "$(mkdir -p "$RUNNER_TEMP/hist-nano"; echo "$RUNNER_TEMP/hist-nano")"
+          mkdir -p "$RUNNER_TEMP/hist-nano"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/hist-nano"
           cp benchmarks/historical/nano.zig "$RUNNER_TEMP/hist-nano/benchmarks/nano_el0/main.zig"
           (cd "$RUNNER_TEMP/hist-nano"; zig build shell-image -Dcompute-benchmark=true)
           /usr/bin/python3 benchmarks/historical/campaign.py "$SYSTEM" --input "$RUNNER_TEMP/hist-nano/zig-out/bin/nano-shell.elf" --revision "$GITHUB_SHA" --source 'NanoOS isolated shell demo, QEMU TCG' --output "$OUT/report.json" | tee -a "$GITHUB_STEP_SUMMARY"
