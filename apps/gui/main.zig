@@ -122,7 +122,7 @@ const State = struct {
 };
 const Painter = struct {
     dirty:Rect,
-    batch:[16]Command=undefined,
+    batch:[16]Command align(16)=undefined,
     count:usize=0,
     area:u32=0,
     fn flush(p:*Painter) void {
@@ -147,11 +147,17 @@ const Painter = struct {
                 if(px+5*scale<=p.dirty.x) continue;
             }
             for(font.glyph(c),0..) |bits,row| {
-                var col:usize=0;
-                while(col<5) {
-                    const start=col;
-                    while(col<5 and bits & (@as(u5,1)<<@as(u3,@intCast(4-col)))!=0) col+=1;
-                    if(col>start) p.box(px+@as(i32,@intCast(start))*scale,y+@as(i32,@intCast(row))*scale,@as(i32,@intCast(col-start))*scale,scale,color) else col+=1;
+                // Un comando por tramo encendido; la columna 0 es el bit alto.
+                var rest=@as(u32,bits)<<27;
+                var col:i32=0;
+                while(rest!=0) {
+                    const gap=@clz(rest);
+                    rest<<=@intCast(gap);
+                    const run=@clz(~rest);
+                    rest<<=@intCast(run);
+                    col+=gap;
+                    p.box(px+col*scale,y+@as(i32,@intCast(row))*scale,@as(i32,run)*scale,scale,color);
+                    col+=run;
                 }
             }
         }

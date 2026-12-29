@@ -12,6 +12,7 @@ const uart = @import("../drivers/pl011.zig");
 const timer = @import("../drivers/generic_timer.zig");
 const protocol = @import("../user/protocol.zig");
 const vfs = @import("../fs/vfs.zig");
+const audit = @import("../audit.zig");
 
 comptime {
     if (span.page_size != paging.page_size or span.va_limit != paging.va_limit or span.pa_limit != paging.pa_limit)
@@ -25,6 +26,10 @@ pub const Window = struct {
     pages: [paging.process_max_pages]span.Page = undefined,
     count: usize = 0,
     owned: bool = false,
+    // Páginas ya auditadas, una por bit, para lectura y escritura; solo valen
+    // mientras la generación de mapeos sea `epoch`.
+    epoch: u64 = 0,
+    audited: [2]u32 = .{ 0, 0 },
 
     pub fn fromBranch(code_pa: u64, branch: *const paging.UserBranch) Window {
         var result: Window = .{ .count = 3 };
@@ -39,6 +44,7 @@ pub const Window = struct {
     pub fn initProcess(self: *Window, branch: *const paging.ProcessBranch) void {
         self.count = branch.count;
         self.owned = true;
+        self.epoch = 0;
         for (branch.mappings[0..branch.count], 0..) |mapping, i| {
             self.pages[i] = .{
                 .va = mapping.va, .pa = mapping.pa,
@@ -52,17 +58,34 @@ pub const Window = struct {
         }
     }
 
+    /// La CPU solo toma un SVC desde EL0 si acaba de ejecutar esa página; aquí
+    /// se exige además que sea código de este proceso.
     pub fn executable(self: *const Window, pc: u64) bool {
         if (pc % 4 != 0) return false;
         const base = pc & ~(paging.page_size - 1);
-        for (self.pages[0..self.count]) |page| {
+        for (self.pages[0..self.count]) |*page| {
             if (page.va == base and page.access == .rx and
-                virtual.matchesUserPage(base, page.pa, .user_code)) return true;
+                (!audit.every_time or virtual.matchesUserPage(base, page.pa, .user_code))) return true;
         }
         return false;
     }
 
-    fn validatePage(self: *const Window, page: span.Page, writable: bool) !void {
+    /// span.plan ya comprobó rango, propiedad y permiso de lo que pide EL0.
+    /// Esto confirma que tablas, TLB y PMM coinciden con la ventana.
+    fn validatePage(self: *Window, chunk: *const span.Chunk, writable: bool) !void {
+        if (audit.every_time) return self.auditPage(chunk.page, writable);
+        if (self.epoch != virtual.epoch) {
+            self.audited = .{ 0, 0 };
+            self.epoch = virtual.epoch;
+        }
+        const mask = @as(u32, 1) << @as(u5, @intCast(chunk.index));
+        const done = &self.audited[@intFromBool(writable)];
+        if (done.* & mask != 0) return;
+        try self.auditPage(chunk.page, writable);
+        done.* |= mask;
+    }
+
+    fn auditPage(self: *const Window, page: span.Page, writable: bool) !void {
         const kind: paging.Kind = switch (page.access) {
             .rx => .user_code,
             .ro => .user_rodata,
@@ -92,7 +115,7 @@ pub const Window = struct {
         const plan = try span.plan(self.pages[0..self.count], address, destination.len);
         // Primero validar TODAS las hojas efectivas. Ninguna lectura parcial
         // y ninguna referencia a VA arbitraria; usar solo PA identidad.
-        for (plan.chunks[0..plan.count]) |chunk| try self.validatePage(chunk.page, false);
+        for (plan.chunks[0..plan.count]) |*chunk| try self.validatePage(chunk, false);
         var copied: usize = 0;
         for (plan.chunks[0..plan.count]) |chunk| {
             // Un solo CPU con IRQ enmascaradas: EL0 no puede modificar el marco.
@@ -106,7 +129,7 @@ pub const Window = struct {
     pub fn validateToUser(self: *Window, address: u64, requested: usize) !void {
         if (!cpu.irqsMasked()) return error.IrqMustBeMasked;
         const plan = try span.planAccess(self.pages[0..self.count], address, requested, .to_user);
-        for (plan.chunks[0..plan.count]) |chunk| try self.validatePage(chunk.page, true);
+        for (plan.chunks[0..plan.count]) |*chunk| try self.validatePage(chunk, true);
     }
 
     /// Sin datos, dormir como máximo hasta el siguiente tick y devolver 0: EL0
@@ -124,7 +147,7 @@ pub const Window = struct {
         const plan = try span.planAccess(self.pages[0..self.count], address, requested, .to_user);
         // Verificar la petición completa antes de escribir un solo byte,
         // incluso si EOF limita la longitud efectiva de la transferencia.
-        for (plan.chunks[0..plan.count]) |chunk| try self.validatePage(chunk.page, true);
+        for (plan.chunks[0..plan.count]) |*chunk| try self.validatePage(chunk, true);
         var copied: usize = 0;
         for (plan.chunks[0..plan.count]) |chunk| {
             const n = @min(chunk.len, source.len - copied);
@@ -149,18 +172,24 @@ pub const Window = struct {
 pub const Files = struct { disk: *vfs.Store, table: *vfs.Table, shell: bool = false };
 
 pub fn handle(frame: *Frame, window: *Window) !abi.Reply {
-    if (frame.elr < 4 or !window.executable(frame.elr - 4)) return error.InvalidSyscallOrigin;
+    if (!isSvc(frame, window)) return error.InvalidSyscallOrigin;
     return handleContext(frame, window, null);
 }
 
-/// El llamador ya comprobó window.executable(elr - 4) para distinguir SVC de
-/// aborto; repetir aquí el recorrido de tablas duplicaba el coste de cada SVC.
-pub fn handleContext(frame: *Frame, window: *Window, files: ?Files) !abi.Reply {
-    if (!cpu.irqsMasked() or frame.slot != 8 or !protocol.userOrigin(frame.spsr) or
-        frame.esr & ~@as(u64, 0xffff) != 0x56000000)
-        return error.InvalidSyscallOrigin;
+/// SVC AArch64 de 32 bits emitido desde código de este proceso. Cualquier otra
+/// excepción síncrona de EL0 es un aborto y termina el contexto.
+pub fn isSvc(frame: *const Frame, window: *const Window) bool {
+    return frame.esr & ~@as(u64, 0xffff) == 0x56000000 and frame.elr >= 4 and window.executable(frame.elr - 4);
+}
+
+/// Precondición: isSvc() y el origen EL0t (slot 8, IRQ enmascaradas), que cada
+/// dueño comprueba al entrar para separar SVC de aborto. No repetirlo por SVC.
+/// `files` es null, Files o ?Files: con null literal, el VFS de RAM ni se compila.
+pub fn handleContext(frame: *Frame, window: *Window, files: anytype) !abi.Reply {
+    if (audit.every_time and (!cpu.irqsMasked() or frame.slot != 8 or !protocol.userOrigin(frame.spsr) or
+        !isSvc(frame, window))) return error.InvalidSyscallOrigin;
     const reply: abi.Reply = if (frame.esr & 0xffff == 0)
-        if (files) |f| (if (options.shell and f.shell) abi.dispatchShell(frame.gpr[8], frame.gpr[0..6].*, window, f.disk, f.table) else
+        if (@as(if (@TypeOf(files) == @TypeOf(null)) ?noreturn else ?Files, files)) |f| (if (options.shell and f.shell) abi.dispatchShell(frame.gpr[8], frame.gpr[0..6].*, window, f.disk, f.table) else
             abi.dispatchFiles(frame.gpr[8], frame.gpr[0..6].*, window, f.disk, f.table)) else
             abi.dispatch(frame.gpr[8], frame.gpr[0..6].*, window)
     else

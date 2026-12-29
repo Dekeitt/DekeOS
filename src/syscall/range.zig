@@ -13,6 +13,7 @@ pub const Page = struct {
 };
 pub const Chunk = struct {
     page: Page,
+    index: usize, // posición de page en la ventana
     offset: usize,
     len: usize,
 };
@@ -40,21 +41,22 @@ pub fn planAccess(pages: []const Page, address: u64, length: usize, direction: D
     var cursor = address;
     while (cursor < end[0]) {
         const base = cursor & ~(page_size - 1);
-        var selected: ?Page = null;
-        for (pages) |page| {
+        var selected: ?usize = null;
+        for (pages, 0..) |*page, i| {
             if (page.va == base) {
                 if (selected != null) return error.AmbiguousPage;
-                selected = page;
+                selected = i;
             }
         }
-        const page = selected orelse return error.NotUserPage;
+        const index = selected orelse return error.NotUserPage;
+        const page = pages[index];
         if (page.access == .none or page.pa == 0 or page.pa >= pa_limit or page.pa % page_size != 0)
             return error.NotUserPage;
         if (direction == .to_user and page.access != .rw) return error.NotWritable;
         const offset = cursor - base;
         const count = @min(end[0] - cursor, page_size - offset);
         if (result.count >= result.chunks.len) return error.InvalidRange;
-        result.chunks[result.count] = .{ .page = page, .offset = @intCast(offset), .len = @intCast(count) };
+        result.chunks[result.count] = .{ .page = page, .index = index, .offset = @intCast(offset), .len = @intCast(count) };
         result.count += 1;
         cursor += count;
     }
@@ -104,6 +106,7 @@ test "dos paginas virtuales contiguas con PA dispersas; acceso denegado y duplic
     try t.expectEqual(@as(usize, 2), p.chunks[0].len);
     try t.expectEqual(@as(usize, 2), p.chunks[1].len);
     try t.expectEqual(@as(u64, 0x3000), p.chunks[1].page.pa);
+    for (p.chunks[0..p.count]) |chunk| try t.expectEqual(chunk.page.pa, adjacent[chunk.index].pa);
     adjacent[1].access = .none;
     try t.expectError(error.NotUserPage, plan(&adjacent, 0x1ffe, 4));
     adjacent[1].va = 0x1000;

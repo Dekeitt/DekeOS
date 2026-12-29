@@ -156,8 +156,9 @@ pub const Gpu = struct {
         const used_ring = self.used();
         const old = avail_ring.idx;
         if (used_ring.idx != old) { self.ready = false; return error.GpuOutstanding; }
-        const buf: *[length]u8 = @ptrFromInt(self.dma + request_offset);
-        @memcpy(buf, std.mem.asBytes(&request));
+        // Por tipo, no por bytes: la página DMA está alineada y se copia por palabras.
+        const buf: *@TypeOf(request) = @ptrFromInt(self.dma + request_offset);
+        buf.* = request;
         const response: *[response_capacity]u8 = @ptrFromInt(self.dma + response_offset);
         @memset(response, 0);
         self.desc().*[0] = .{ .addr = self.dma + request_offset, .len = length, .flags = 1, .next = 1 };

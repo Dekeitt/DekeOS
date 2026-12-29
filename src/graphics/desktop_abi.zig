@@ -27,6 +27,12 @@ test "lote acotado y atómico" {
     var bad = full;
     bad.x = 1;
     try t.expect(!valid(&.{full, bad}));
+    for ([_][2]u16{ .{ 0, height }, .{ width, 0 }, .{ 0, 0 } }) |size| {
+        bad = full;
+        bad.w = size[0];
+        bad.h = size[1];
+        try t.expect(!valid(&.{bad}));
+    }
     bad = full;
     bad.reserved = 1;
     try t.expect(!valid(&.{bad}));

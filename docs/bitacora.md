@@ -573,3 +573,18 @@ Implementación experimental de dos contextos EL0 y un grant fijo revocable. Per
   cuatro avisos de `ee88628`. La regla anterior habría rechazado esos mismos
   datos.
 - CI: fuera las ejecuciones dobles por PR, y caché de paquetes y Zig.
+
+## H28 — Optimización de todo el kernel
+
+- Partida: `main` tras el PR #28. Perfil TCG 32 MiB Small: arranque
+  1.199.519→568.879 instrucciones, sesión 2.078.024→1.001.913. ELF persistente
+  86.640→78.464 B y tres páginas menos de kernel.
+- Auditorías internas solo al cambiar un mapeo (Debug: siempre), TLBI por VA o
+  ASID, un recorrido del DTB, mapeo por tramos, relleno y copias por bloques.
+- Fallo previo encontrado: accesos desalineados antes de la MMU, invisibles en
+  QEMU. Se activa `SCTLR_EL1.A` en el arranque y `strict_align` en el kernel.
+  El primer intento, corregir solo `writeHex`, dejaba tres imágenes fallando.
+- `zig build mem-test`: 139.520 comparaciones de `mem.S` con alineación estricta.
+- Local: 133/133 pasos en Small, 132/132 en Debug, 99/99 pruebas Zig, 52+41
+  Python. TCG, no hardware. [Informe](28-kernel-optimization.md),
+  [ADR 0029](adr/0029-kernel-optimization.md).

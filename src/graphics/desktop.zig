@@ -1,4 +1,5 @@
 //! Coordinador EL1: ELF aislado, validación de lotes, GPU e input fuera de SVC.
+const error_name = @import("../error_name.zig");
 const std = @import("std");
 const options = @import("boot_options");
 const suite = @import("apps_runtime.zig");
@@ -27,7 +28,7 @@ const bytes = abi.width * abi.height * 4;
 const pages = bytes / 4096;
 const Action = enum { running, present, wait, exit, fault };
 var p: proc.Process = undefined;
-var saved: Frame = undefined;
+var saved: Frame align(16) = undefined;
 var sp: u64 = 0;
 var active: bool = false;
 var action: Action = .fault;
@@ -61,7 +62,7 @@ fn draw(frame: *const Frame) i64 {
 pub fn onSync(frame: *Frame) !void {
     if (!isActive() or action != .running or frame.slot != 8 or !protocol.userOrigin(frame.spsr) or !cpu.irqsMasked())
         return error.DesktopOrigin;
-    if (frame.esr & ~@as(u64, 0xffff) != 0x56000000 or frame.elr < 4 or !p.window.executable(frame.elr - 4)) {
+    if (!sys.isSvc(frame, &p.window)) {
         yieldToKernel(frame, .fault);
         return;
     }
@@ -207,7 +208,7 @@ fn runPersistent() !void {
     } else |err| {
         rejected_mount = true;
         uart.write("PERSIST: mount rejected=");
-        uart.write(@errorName(err));
+        uart.write(error_name.of(err));
         uart.write("\n");
         if (owner.dev.writes != 0 or owner.dev.flushes != 0) return error.PersistentRejectWrite;
     }

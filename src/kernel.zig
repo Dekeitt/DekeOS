@@ -1,4 +1,5 @@
 //! NanoOS: arranque, PMM, MMU, heap, excepciones y reloj. Multitarea preventiva EL1 y prueba EL0.
+const error_name = @import("error_name.zig");
 const uart = @import("drivers/pl011.zig");
 const cpu = @import("arch/aarch64/cpu.zig");
 const exceptions = @import("arch/aarch64/exceptions.zig");
@@ -39,20 +40,26 @@ export fn kernel_main(exception_level: u64) callconv(.c) noreturn {
     uart.writeHex(vbar);
     uart.write("\n");
 
+    // Un único punto de fallo: un solo conjunto de errores que nombrar.
+    start() catch |err| bootError(error_name.of(err));
+    while (true) cpu.nano_wait_irq();
+}
+
+fn start() !void {
     if (options.probes) {
         if (!exceptions.probe()) bootError("BRK/context/ERET probe");
         uart.write("NANO_EXCEPTION_OK\n");
-        bytes_probe.run() catch |err| bootError(@errorName(err));
+        try bytes_probe.run();
     }
 
-    physical.init() catch |err| bootError(@errorName(err));
-    if (options.probes) physical.probe() catch |err| bootError(@errorName(err));
-    virtual.init(options.probes) catch |err| bootError(@errorName(err));
-    heap.init() catch |err| bootError(@errorName(err));
-    if (options.probes) heap.probe() catch |err| bootError(@errorName(err));
+    try physical.init();
+    if (options.probes) try physical.probe();
+    try virtual.init(options.probes);
+    try heap.init();
+    if (options.probes) try heap.probe();
 
-    scheduler.init() catch |err| bootError(@errorName(err));
-    if (options.probes) sched_probe.prepare() catch |err| bootError(@errorName(err));
+    try scheduler.init();
+    if (options.probes) try sched_probe.prepare();
 
     const frequency = timer.prepare() orelse bootError("invalid CNTFRQ");
     gic.init();
@@ -70,10 +77,10 @@ export fn kernel_main(exception_level: u64) callconv(.c) noreturn {
     if (options.probes) {
         while (!sched_probe.done()) cpu.nano_wait_irq();
         cpu.nano_mask_all();
-        sched_probe.finish() catch |err| bootError(@errorName(err));
+        try sched_probe.finish();
         // Ejecutar EL0 solo tras retirar los trabajadores y con IRQ EL1 enmascaradas.
-        user_probe.run() catch |err| bootError(@errorName(err));
-        process.run() catch |err| bootError(@errorName(err));
+        try user_probe.run();
+        try process.run();
         // Probar además que el reloj sigue interrumpiendo tras retirar los hilos y EL0.
         const after = timer.ticks();
         cpu.nano_enable_irq();
@@ -83,22 +90,21 @@ export fn kernel_main(exception_level: u64) callconv(.c) noreturn {
         uart.writeDecimal(timer.ticks());
         uart.write("\nNANO_TIMER_OK\n");
     } else if (options.storage) {
-        storage.run() catch |err| bootError(@errorName(err));
+        try storage.run();
     } else if (options.desktop) {
-        desktop.run() catch |err| bootError(@errorName(err));
+        try desktop.run();
     } else if (options.graphics) {
-        graphics.run() catch |err| bootError(@errorName(err));
+        try graphics.run();
     } else if (options.ipc) {
         cpu.nano_mask_all();
-        ipc.run() catch |err| bootError(@errorName(err));
+        try ipc.run();
     } else if (options.shell) {
         cpu.nano_mask_all();
-        process.runInteractive() catch |err| bootError(@errorName(err));
+        try process.runInteractive();
         cpu.nano_enable_irq();
     } else {
         uart.write("NANO_IDLE_READY\n");
     }
-    while (true) cpu.nano_wait_irq();
 }
 
 fn bootError(message: []const u8) noreturn {

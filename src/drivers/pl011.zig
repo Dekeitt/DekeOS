@@ -35,30 +35,47 @@ pub fn init() void {
     reg(cr).* = (1 << 9) | (1 << 8) | 1;
 }
 
-fn rawByte(byte: u8) void {
-    while ((reg(fr).* & (1 << 5)) != 0) {} // TXFF: FIFO de transmisión llena.
-    reg(dr).* = byte;
+const fifo_depth = 16;
+
+/// Huecos seguros en la FIFO de transmisión con una sola lectura de FR: vacía
+/// (TXFE) admite 16 bytes; ni vacía ni llena (TXFF) garantiza solo uno.
+fn room() usize {
+    const flags = reg(fr).*;
+    if (flags & (1 << 7) != 0) return fifo_depth;
+    return @intFromBool(flags & (1 << 5) == 0);
 }
 
 /// Normaliza LF a CRLF para terminales serie.
 pub fn write(bytes: []const u8) void {
+    var free: usize = 0;
     for (bytes) |byte| {
-        if (byte == '\n') rawByte('\r');
-        rawByte(byte);
+        var next = byte;
+        if (byte == '\n') next = '\r';
+        while (true) {
+            while (free == 0) free = room();
+            reg(dr).* = next;
+            free -= 1;
+            if (next == byte) break;
+            next = byte;
+        }
     }
 }
 
 /// Representación hexadecimal fija para registros de 64 bits.
 pub fn writeHex(value: u64) void {
-    const digits = "0123456789abcdef";
-    rawByte('0');
-    rawByte('x');
-    var i: usize = 0;
-    while (i < 16) : (i += 1) {
-        const shift: u6 = @intCast((15 - i) * 4);
-        const nibble: usize = @intCast((value >> shift) & 0xf);
-        rawByte(digits[nibble]);
+    // Sin copiar un literal: serían cargas de 8 bytes a una dirección cualquiera
+    // y esto se llama con la MMU apagada, donde lo desalineado aborta.
+    var text: [18]u8 align(16) = undefined;
+    text[0] = '0';
+    text[1] = 'x';
+    var rest = value;
+    var i: usize = text.len;
+    while (i > 2) {
+        i -= 1;
+        text[i] = "0123456789abcdef"[@as(usize, @intCast(rest & 0xf))];
+        rest >>= 4;
     }
+    write(&text);
 }
 
 /// Decimal sin std.fmt, heap ni dependencias de SO.
@@ -79,13 +96,17 @@ pub fn writeDecimal(value: u64) void {
 /// garantia temporal de hardware. Devuelve progreso parcial si FIFO no cede.
 pub fn writeBounded(bytes: []const u8) usize {
     const polls_per_byte = 4096;
+    var free: usize = 0;
     for (bytes, 0..) |byte, i| {
         var polls: usize = 0;
-        while (reg(fr).* & (1 << 5) != 0) {
+        while (free == 0) {
+            free = room();
+            if (free != 0) break;
             polls += 1;
             if (polls == polls_per_byte) return i;
         }
         reg(dr).* = byte;
+        free -= 1;
     }
     return bytes.len;
 }

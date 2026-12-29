@@ -6,7 +6,7 @@ pub const capacity = 2;
 pub const Error = error{ Invalid, Access, Closed, Full, TooLarge };
 const Message = struct {
     len: usize = 0,
-    data: [max_message]u8 = [_]u8{0} ** max_message,
+    data: [max_message]u8 align(16) = [_]u8{0} ** max_message,
 };
 const Queue = struct {
     messages: [capacity]Message = [_]Message{.{}} ** capacity,

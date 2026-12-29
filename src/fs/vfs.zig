@@ -1,5 +1,6 @@
 //! VFS temporal de raíz plana. Sin heap, PMM, punteros de usuario ni MMIO.
 const std = @import("std");
+const eql = @import("names.zig").eql;
 
 pub const max_files = 4;
 pub const max_file_bytes = 512;
@@ -79,7 +80,7 @@ fn validatePath(path: []const u8) Error![]const u8 {
     if (path.len == 0 or path[0] != '/') return error.Invalid;
     if (path.len == 1) return error.IsDirectory;
     const name = path[1..];
-    if (std.mem.eql(u8, name, ".") or std.mem.eql(u8, name, "..")) return error.Invalid;
+    if (eql(name, ".") or eql(name, "..")) return error.Invalid;
     for (name) |c| {
         if (!((c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z') or
             (c >= '0' and c <= '9') or c == '_' or c == '-' or c == '.'))
@@ -128,7 +129,7 @@ pub const Store = struct {
 
     fn lookup(self: *const Store, name: []const u8) ?usize {
         for (&self.nodes, 0..) |*node, i| {
-            if (node.used and std.mem.eql(u8, node.name[0..node.name_len], name)) return i;
+            if (node.used and eql(node.name[0..node.name_len], name)) return i;
         }
         return null;
     }

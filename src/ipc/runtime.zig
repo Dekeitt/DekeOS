@@ -15,6 +15,8 @@ const uart = @import("../drivers/pl011.zig");
 const vfs = @import("../fs/vfs.zig");
 const timer = @import("../drivers/generic_timer.zig");
 const std = @import("std");
+const audit = @import("../audit.zig");
+const scrub = @import("../memory/boot_scrub.zig");
 
 extern fn nano_resume_user(*const Frame, u64) u64;
 extern fn nano_user_return() void;
@@ -24,7 +26,8 @@ extern const nano_ipc_image_end: u8;
 const State = enum { unused, ready, running, blocked, stopped, retired };
 const Slot = struct {
     p: proc.Process,
-    frame: Frame,
+    frame: Frame align(16), // memcpy por bloques al ceder la CPU
+    audited: u64,
     sp: u64,
     state: State,
     pending: bool,
@@ -35,18 +38,20 @@ const Slot = struct {
 var slots: [2]Slot = undefined;
 var boxes: mailbox.Mailboxes = undefined;
 var disk: vfs.Store = undefined;
-var active: ?usize = null;
+// Centinela en vez de opcional: se lee dos veces en cada excepción.
+const nobody = std.math.maxInt(usize);
+var active: usize = nobody;
 var shared: ?u64 = null;
 var switches: usize = 0;
 var blocks: usize = 0;
 var preemptions: usize = 0;
 var revocations: usize = 0;
 
-fn current() *volatile ?usize {
+fn current() *volatile usize {
     return &active;
 }
 pub fn isActive() bool {
-    return current().* != null;
+    return current().* != nobody;
 }
 
 fn code(err: mailbox.Error) i64 {
@@ -75,7 +80,7 @@ fn send(id: usize, frame: *Frame) i64 {
     const dest = frame.gpr[0];
     const len = frame.gpr[2];
     boxes.canSend(id, dest, len) catch |err| return code(err);
-    var buffer: [mailbox.max_message]u8 = undefined;
+    var buffer: [mailbox.max_message]u8 align(16) = undefined;
     const bytes = buffer[0..@intCast(len)];
     slots[id].p.window.copyFromUser(frame.gpr[1], bytes) catch return -14;
     boxes.send(id, dest, bytes) catch unreachable;
@@ -104,13 +109,12 @@ fn receive(id: usize, frame: *const Frame) ?i64 {
     return null;
 }
 pub fn onSync(frame: *Frame) !void {
-    const id = current().* orelse return error.NoIpcContext;
+    const id = current().*;
+    if (id >= slots.len) return error.NoIpcContext;
     const slot = &slots[id];
     if (slot.state != .running or frame.slot != 8 or !protocol.userOrigin(frame.spsr) or !cpu.irqsMasked())
         return error.InvalidIpcOrigin;
-    if (frame.esr & ~@as(u64, 0xffff) != 0x56000000 or frame.elr < 4 or
-        !slot.p.window.executable(frame.elr - 4))
-    {
+    if (!sys.isSvc(frame, &slot.p.window)) {
         slot.fault_esr = frame.esr;
         slot.fault_far = frame.far;
         yieldToKernel(slot, frame, .stopped);
@@ -135,7 +139,7 @@ pub fn onSync(frame: *Frame) !void {
             else => {},
         }
     }
-    switch (try sys.handleContext(frame, &slot.p.window, .{ .disk = &disk, .table = &slot.p.files })) {
+    switch (try sys.handleContext(frame, &slot.p.window, sys.Files{ .disk = &disk, .table = &slot.p.files })) {
         .value => {},
         .exit_code => |status| {
             slot.exit = status;
@@ -145,7 +149,8 @@ pub fn onSync(frame: *Frame) !void {
     }
 }
 pub fn onIrq(frame: *Frame) !void {
-    const id = current().* orelse return error.NoIpcContext;
+    const id = current().*;
+    if (id >= slots.len) return error.NoIpcContext;
     const slot = &slots[id];
     if (slot.state != .running or frame.slot != 9 or !protocol.userOrigin(frame.spsr) or !cpu.irqsMasked())
         return error.InvalidIpcIrq;
@@ -177,9 +182,7 @@ fn revoke() !void {
     @memset(bytes, 0);
     try physical.allocator.free(pa);
     if (physical.allocator.state(pa) != .free) return error.SharedFrameLeak;
-    for (bytes) |word| {
-        if (word != 0) return error.SharedNotScrubbed;
-    }
+    if (!scrub.isZero(@ptrCast(@alignCast(bytes)))) return error.SharedNotScrubbed;
     shared = null;
     revocations += 1;
 }
@@ -217,16 +220,25 @@ fn reap(id: usize) !void {
     uart.write("\n");
 }
 
-fn resumeSlot(id: usize) !void {
+/// Con la rama de `id` publicada: sus hojas son las suyas y nada más se ve.
+fn auditSlot(id: usize) !void {
     const slot = &slots[id];
-    try virtual.activateProcess(&slot.p.branch);
-    defer virtual.deactivateProcess(&slot.p.branch) catch unreachable;
     try proc.checkMaps(&slot.p);
     try checkShared(id);
     // Mismo VA, PA privadas distintas. No exponer ni los alias del peer.
     const other = &slots[1 - id];
     if (other.state != .retired) {
         for (other.p.branch.frames[0..other.p.branch.frame_count]) |pa| try proc.denied(pa);
+    }
+}
+
+fn resumeSlot(id: usize) !void {
+    const slot = &slots[id];
+    try virtual.activateProcess(&slot.p.branch);
+    defer virtual.deactivateProcess(&slot.p.branch) catch unreachable;
+    if (audit.every_time or slot.audited != virtual.epoch) {
+        try auditSlot(id);
+        slot.audited = virtual.epoch;
     }
     if (slot.pending) {
         const result = receive(id, &slot.frame) orelse return error.SpuriousIpcWake;
@@ -237,7 +249,7 @@ fn resumeSlot(id: usize) !void {
     slot.state = .running;
     current().* = id;
     const result = nano_resume_user(&slot.frame, slot.sp);
-    current().* = null;
+    current().* = nobody;
     if (result != 1 or slot.state == .running or cpu.nano_read_current_el() != 1 or
         !cpu.irqsMasked() or cpu.nano_read_sp_el0() != saved_sp) return error.IpcBadReturn;
     switches += 1;
@@ -261,6 +273,7 @@ fn prepare(image: []const u8, mode: u64) !void {
         slot.sp = elf.stack_top;
         slot.state = .ready;
         slot.pending = false;
+        slot.audited = 0;
         slot.exit = null;
         slot.fault_esr = 0;
         slot.fault_far = 0;

@@ -2,6 +2,7 @@
 //! Activación/retirada de ramas y operaciones de dispositivos fuera de excepción.
 const std = @import("std");
 const options = @import("boot_options");
+const audit = @import("../audit.zig");
 const fat_vfs = @import("../fs/fat_vfs.zig");
 const block = @import("../drivers/virtio_block.zig");
 const file_abi = @import("../syscall/abi.zig");
@@ -38,7 +39,8 @@ extern const nano_explorer_image_end: u8;
 const State = enum { unused, ready, running, receive, input, present, stopped, retired, filesystem };
 const Slot = struct {
     p: proc.Process,
-    frame: Frame,
+    frame: Frame align(16), // memcpy por bloques al ceder la CPU
+    audited: u64,
     sp: u64,
     state: State,
     pending: bool,
@@ -55,7 +57,9 @@ var fs_denied: u64 = 0;
 var fs_fault: u64 = 0;
 var fs_range: u64 = 0;
 var surface: *raster.Surface = undefined;
-var active: ?usize = null;
+// Centinela en vez de opcional: se lee dos veces en cada excepción.
+const nobody = std.math.maxInt(usize);
+var active: usize = nobody;
 var messages: u64 = 0;
 var blocked: u64 = 0;
 var switches: u64 = 0;
@@ -66,11 +70,11 @@ var reaped: u64 = 0;
 var faults: u64 = 0;
 var frame_num: u64 = 0;
 
-fn current() *volatile ?usize {
+fn current() *volatile usize {
     return &active;
 }
 pub fn isActive() bool {
-    return current().* != null;
+    return current().* != nobody;
 }
 fn setValue(frame: *Frame, value: i64) void {
     frame.gpr[0] = @bitCast(value);
@@ -111,7 +115,7 @@ fn send(id: usize, frame: *const Frame) i64 {
     const dest = frame.gpr[0];
     const len = frame.gpr[2];
     boxes.canSend(id, dest, len) catch |err| return errno(err);
-    var buffer: [star.max_message]u8 = undefined;
+    var buffer: [star.max_message]u8 align(16) = undefined;
     const bytes = buffer[0..@intCast(len)];
     slots[id].p.window.copyFromUser(frame.gpr[1], bytes) catch return pointerError();
     boxes.send(id, dest, bytes) catch unreachable;
@@ -142,13 +146,14 @@ fn draw(id: usize, frame: *const Frame) i64 {
     if (id != 0) return forbidden();
     const count = frame.gpr[1];
     if (count == 0 or count > abi.max_batch or frame.gpr[2] != 0) return -22;
-    var commands: [abi.max_batch]abi.Command = undefined;
+    var commands: [abi.max_batch]abi.Command align(16) = undefined;
     const batch = commands[0..@intCast(count)];
     slots[id].p.window.copyFromUser(frame.gpr[0], std.mem.sliceAsBytes(batch)) catch return pointerError();
     if (!abi.valid(batch)) return -22;
     const start = if (options.gpu_benchmark) cpu.nano_timer_counter() else 0;
     for (batch) |c| {
-        surface.fill(.{ .x = c.x, .y = c.y, .w = c.w, .h = c.h }, c.color);
+        // abi.valid() ya garantizó que cabe en 320x240, el tamaño de la superficie.
+        surface.fillInside(.{ .x = c.x, .y = c.y, .w = c.w, .h = c.h }, c.color);
         if (options.gpu_optimized) gpu_damage.add(.{ .x=c.x,.y=c.y,.w=c.w,.h=c.h },true);
         if (options.gpu_benchmark) graphics_stats.pixels += @as(u64,c.w)*c.h;
     }
@@ -169,11 +174,12 @@ fn list(id: usize, frame: *const Frame) i64 {
     return @intCast(name.len);
 }
 pub fn onSync(frame: *Frame) !void {
-    const id = current().* orelse return error.NoAppsContext;
+    const id = current().*;
+    if (id >= slots.len) return error.NoAppsContext;
     const slot = &slots[id];
     if (slot.state != .running or frame.slot != 8 or !protocol.userOrigin(frame.spsr) or !cpu.irqsMasked())
         return error.AppsOrigin;
-    if (frame.esr & ~@as(u64, 0xffff) != 0x56000000 or frame.elr < 4 or !slot.p.window.executable(frame.elr - 4)) {
+    if (!sys.isSvc(frame, &slot.p.window)) {
         slot.fault_esr = frame.esr;
         slot.fault_far = frame.far;
         yieldToKernel(slot, frame, .stopped);
@@ -239,7 +245,7 @@ pub fn onSync(frame: *Frame) !void {
             else => {},
         }
     }
-    const files: ?sys.Files = if (options.apps_disk) null else if (id == 1 or id == 3) .{ .disk = &disk, .table = &slot.p.files } else null;
+    const files = if (options.apps_disk) null else if (id == 1 or id == 3) @as(?sys.Files, .{ .disk = &disk, .table = &slot.p.files }) else null;
     switch (try sys.handleContext(frame, &slot.p.window, files)) {
         .value => {},
         .exit_code => |status| {
@@ -250,7 +256,8 @@ pub fn onSync(frame: *Frame) !void {
     }
 }
 pub fn onIrq(frame: *Frame) !void {
-    const id = current().* orelse return error.NoAppsContext;
+    const id = current().*;
+    if (id >= slots.len) return error.NoAppsContext;
     const slot = &slots[id];
     if (slot.state != .running or frame.slot != 9 or !protocol.userOrigin(frame.spsr) or !cpu.irqsMasked())
         return error.AppsIrq;
@@ -288,6 +295,7 @@ fn prepare(backing: ?*FatStore) !usize {
         slot.sp = elf.stack_top;
         slot.state = .ready;
         slot.pending = false;
+        slot.audited = 0;
         slot.exit = null;
         slot.fault_esr = 0;
         slot.fault_far = 0;
@@ -342,10 +350,10 @@ fn reap(id: usize) !void {
     }
     uart.write("\n");
 }
-fn resumeSlot(id: usize, hardware: []const u64) !void {
+/// Con la rama de `id` publicada: sus hojas son las suyas, y ni dispositivos,
+/// ni DMA, ni marcos de otros procesos son accesibles desde EL0.
+fn auditSlot(id: usize, hardware: []const u64) !void {
     const slot = &slots[id];
-    try virtual.activateProcess(&slot.p.branch);
-    defer virtual.deactivateProcess(&slot.p.branch) catch unreachable;
     try proc.checkMaps(&slot.p);
     try proc.denied(virtual.shared_va);
     for (hardware) |pa| try proc.denied(pa);
@@ -357,6 +365,15 @@ fn resumeSlot(id: usize, hardware: []const u64) !void {
         if (peer == id or other.state == .retired) continue;
         for (other.p.branch.frames[0..other.p.branch.frame_count]) |pa| try proc.denied(pa);
     }
+}
+fn resumeSlot(id: usize, hardware: []const u64) !void {
+    const slot = &slots[id];
+    try virtual.activateProcess(&slot.p.branch);
+    defer virtual.deactivateProcess(&slot.p.branch) catch unreachable;
+    if (audit.every_time or slot.audited != virtual.epoch) {
+        try auditSlot(id, hardware);
+        slot.audited = virtual.epoch;
+    }
     if (slot.pending) {
         const value = receive(id, &slot.frame) orelse return error.AppsSpuriousWake;
         setValue(&slot.frame, value);
@@ -366,7 +383,7 @@ fn resumeSlot(id: usize, hardware: []const u64) !void {
     slot.state = .running;
     current().* = id;
     const result = nano_resume_user(&slot.frame, slot.sp);
-    current().* = null;
+    current().* = nobody;
     if (result != 1 or slot.state == .running or cpu.nano_read_current_el() != 1 or
         !cpu.irqsMasked() or cpu.nano_read_sp_el0() != old_sp) return error.AppsReturn;
     switches += 1;
@@ -447,7 +464,7 @@ fn present(gpu: *gpu_driver.Gpu) !u64 {
     return frame_num;
 }
 pub fn run(target: *raster.Surface, gpu: *gpu_driver.Gpu, keyboard: *input.Input, mouse: *input.Input, hardware: []const u64, backing: ?*FatStore) !void {
-    if (!cpu.irqsMasked()) return error.AppsInitialState;
+    if (!cpu.irqsMasked() or target.width != abi.width or target.height != abi.height) return error.AppsInitialState;
     surface = target;
     if(options.gpu_benchmark) uart.write(if(options.gpu_optimized) "GPU: optimized=1\n" else "GPU: optimized=0\n");
     const initial = physical.allocator.free_pages;

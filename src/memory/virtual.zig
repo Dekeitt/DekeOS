@@ -16,6 +16,11 @@ const probe_alias = 0x80000000;
 const marker: u64 = 0x4e41_4e4f_4d4d_5531;
 pub var tables: paging.Builder = undefined;
 
+/// Generación de los mapeos: cambia con cada operación que altera una hoja, una
+/// rama o la propiedad de sus marcos. Una auditoría hecha en la generación
+/// actual sigue siendo válida; ver audit.zig.
+pub var epoch: u64 = 1;
+
 const Storage = struct {
     budget: ?usize = null,
     pub fn alloc(self: *Storage) !u64 {
@@ -37,10 +42,19 @@ fn mapKernelRange(storage: *Storage, start: u64, end: u64, kind: paging.Kind) !v
     if (start % paging.page_size != 0 or end % paging.page_size != 0 or end < start)
         return error.InvalidKernelBounds;
     var addr = start;
-    while (addr < end) : (addr += paging.page_size) {
-        if (physical.allocator.state(addr) != .reserved) return error.KernelNotReserved;
-        try tables.map(storage, addr, addr, .page, kind);
+    while (addr < end) {
+        const index = physical.allocator.indexOf(addr) orelse return error.KernelNotReserved;
+        const limit = @min((end - addr) / paging.page_size, pagesToBlock(addr));
+        const run = physical.allocator.uniformRun(index, @intCast(limit)) orelse return error.KernelNotReserved;
+        if (!run.reserved) return error.KernelNotReserved;
+        try tables.mapRun(storage, addr, addr, run.count, kind);
+        addr += @as(u64, run.count) * paging.page_size;
     }
+}
+
+/// Páginas hasta la siguiente frontera de 2 MiB, es decir, de tabla L3.
+fn pagesToBlock(addr: u64) u64 {
+    return (paging.block_size - addr % paging.block_size) / paging.page_size;
 }
 
 fn blockIsAvailable(first: usize, base: u64, checks: *usize) bool {
@@ -53,19 +67,18 @@ fn mapRAM(storage: *Storage, checks: *usize) !void {
     var i: usize = 0;
     while (i < physical.allocator.total_pages) {
         const addr = physical.allocator.addressAt(i) orelse return error.InvalidPage;
+        const run = physical.allocator.uniformRun(i, @intCast(pagesToBlock(addr))) orelse return error.InvalidPage;
         // La guarda DTB y todas las reservas reales quedan fuera. El kernel
         // se mapea explícitamente con permisos por sección, no como RAM libre.
-        if (physical.allocator.state(addr) == .reserved) {
-            i += 1;
-            continue;
+        if (!run.reserved) {
+            if (blockIsAvailable(i, addr, checks)) {
+                try tables.map(storage, addr, addr, .block, .data);
+                i += paging.block_size / paging.page_size;
+                continue;
+            }
+            try tables.mapRun(storage, addr, addr, run.count, .data);
         }
-        if (blockIsAvailable(i, addr, checks)) {
-            try tables.map(storage, addr, addr, .block, .data);
-            i += paging.block_size / paging.page_size;
-        } else {
-            try tables.map(storage, addr, addr, .page, .data);
-            i += 1;
-        }
+        i += run.count;
     }
 }
 
@@ -234,6 +247,7 @@ pub fn isWritableIdentityFrame(pa: u64) bool {
 pub fn attachUser(code_pa: u64) !paging.UserBranch {
     if (!cpu.irqsMasked()) return error.IrqMustBeMasked;
     var storage: Storage = .{};
+    epoch += 1;
     const slot: *volatile u64 = &storage.table(tables.root)[paging.user_root_index];
     if (slot.* != 0) return error.UserWindowBusy;
     if (!tables.matchesPage(&storage, code_pa, code_pa, .rodata) or physical.allocator.state(code_pa) != .reserved)
@@ -258,6 +272,7 @@ pub fn detachUser(branch: *paging.UserBranch) !void {
     const slot: *volatile u64 = &storage.table(tables.root)[paging.user_root_index];
     if (branch.count != paging.user_frame_count or slot.* != branch.rootEntry())
         return error.InvalidUserWindow;
+    epoch += 1;
     slot.* = 0;
     cpu.nano_sync_tlb();
     branch.destroy(&storage);
@@ -282,6 +297,7 @@ pub fn prepareProcess(branch: *paging.ProcessBranch, specs: []const paging.PageS
     if (!cpu.irqsMasked()) return error.IrqMustBeMasked;
     var storage: Storage = .{ .budget = budget };
     if (userRootSlot(&storage).* != 0) return error.UserWindowBusy;
+    epoch += 1;
     try branch.createInto(&storage, specs);
     errdefer branch.destroy(&storage);
     for (branch.frames[0..branch.frame_count]) |pa| {
@@ -291,14 +307,17 @@ pub fn prepareProcess(branch: *paging.ProcessBranch, specs: []const paging.PageS
 }
 
 /// BBM de una hoja ya activa; no se divide un bloque de 2 MiB en este hito.
+/// La hoja es global: basta invalidar su VA. La entrada nueva sustituye a una
+/// inválida, que la arquitectura no permite cachear, y solo necesita publicarse.
 fn changeIdentity(pa: u64, old: paging.Kind, new: paging.Kind) !void {
     var storage: Storage = .{};
     const slot: *volatile u64 = tables.identityPageSlot(&storage, pa, old) orelse return error.IdentityLeafRequired;
     const desc = try paging.descriptor(pa, .page, new);
+    epoch += 1;
     slot.* = 0;
-    cpu.nano_sync_tlb();
+    cpu.nano_sync_tlb_page(pa);
     slot.* = desc;
-    cpu.nano_sync_tlb();
+    cpu.nano_sync_new_mapping();
 }
 
 fn unseal(branch: *paging.ProcessBranch) void {
@@ -331,7 +350,9 @@ pub fn sealProcess(branch: *paging.ProcessBranch) !void {
 }
 
 /// Publicar solo una rama preparada y sellada. Todas las conmutaciones pasan
-/// por una raíz inválida y TLBI completo (sin ASID ni SMP todavía).
+/// por una raíz inválida (sin reparto de ASID ni SMP todavía). La invalidación
+/// se hace al retirar: pasar de inválida a válida no requiere TLBI, porque las
+/// entradas que producen fallo de traducción nunca se guardan en el TLB.
 pub fn activateProcess(branch: *const paging.ProcessBranch) !void {
     if (!cpu.irqsMasked()) return error.IrqMustBeMasked;
     var storage: Storage = .{};
@@ -343,7 +364,7 @@ pub fn activateProcess(branch: *const paging.ProcessBranch) !void {
     }
     cpu.nano_dsb();
     slot.* = branch.rootEntry();
-    cpu.nano_sync_tlb();
+    cpu.nano_sync_new_mapping();
 }
 
 pub fn publishProcess(branch: *paging.ProcessBranch) !void {
@@ -358,7 +379,8 @@ pub fn deactivateProcess(branch: *const paging.ProcessBranch) !void {
     const slot = userRootSlot(&storage);
     if (branch.frame_count == 0 or slot.* != branch.rootEntry()) return error.InvalidProcessBranch;
     slot.* = 0;
-    cpu.nano_sync_tlb();
+    // Todas las hojas EL0 son nG y usan ASID 0: conservar las del kernel.
+    cpu.nano_sync_tlb_user();
 }
 
 /// Retirada transaccional desde EL1, nunca desde el manejador de excepción.
@@ -381,6 +403,7 @@ pub fn mapShared(branch: *const paging.ProcessBranch, pa: u64, writable: bool) !
     }
     const slot = &storage.table(branch.frames[1])[(shared_va >> 12) & 511];
     if (slot.* != 0) return error.SharedMappingConflict;
+    epoch += 1;
     slot.* = try paging.descriptor(pa, .page, if (writable) .user_data else .user_rodata);
 }
 
@@ -391,6 +414,7 @@ pub fn unmapShared(branch: *const paging.ProcessBranch, pa: u64, writable: bool)
     const slot = &storage.table(branch.frames[1])[(shared_va >> 12) & 511];
     if (slot.* != try paging.descriptor(pa, .page, if (writable) .user_data else .user_rodata))
         return error.InvalidSharedFrame;
+    epoch += 1;
     slot.* = 0;
     cpu.nano_sync_tlb();
 }
@@ -398,6 +422,7 @@ pub fn unmapShared(branch: *const paging.ProcessBranch, pa: u64, writable: bool)
 pub fn discardProcess(branch: *paging.ProcessBranch) void {
     // Solo rama no publicada (también tras error de publishProcess).
     var storage: Storage = .{};
+    epoch += 1;
     unseal(branch);
     branch.destroy(&storage);
 }

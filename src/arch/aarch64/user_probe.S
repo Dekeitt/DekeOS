@@ -118,12 +118,19 @@ nano_resume_user:
     msr sp_el0,x1
     sub sp,sp,#816
     mov x2,sp
-    mov x3,#51
+    // 816 = 12*64 + 48. q0-q3 se recargan después desde el propio frame.
+    mov x3,#12
 1:
-    ldp x4,x5,[x0],#16
-    stp x4,x5,[x2],#16
+    ldp q0,q1,[x0],#64
+    ldp q2,q3,[x0,#-32]
+    stp q0,q1,[x2],#64
+    stp q2,q3,[x2,#-32]
     subs x3,x3,#1
     b.ne 1b
+    ldp q0,q1,[x0]
+    ldr q2,[x0,#32]
+    stp q0,q1,[x2]
+    str q2,[x2,#32]
     b nano_restore_exception_frame
 .size nano_resume_user,.-nano_resume_user
 .section .text.user_bridge,"ax",%progbits

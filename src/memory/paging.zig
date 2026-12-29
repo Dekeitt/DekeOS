@@ -116,23 +116,34 @@ pub const Builder = struct {
 
     /// No reemplaza entradas ni divide bloques: las políticas se calculan antes.
     pub fn map(self: *Builder, storage: anytype, va: u64, pa: u64, size: Size, kind: Kind) !void {
+        if (size == .page) return self.mapRun(storage, va, pa, 1, kind);
         if (self.table_count == 0) return error.Uninitialized;
-        const alignment = if (size == .page) page_size else block_size;
-        if (va >= va_limit or va % alignment != 0) return error.InvalidVirtualAddress;
-        const desc = try descriptor(pa, size, kind);
+        if (va >= va_limit or va % block_size != 0) return error.InvalidVirtualAddress;
+        const desc = try descriptor(pa, .block, kind);
         const l2 = try self.child(storage, self.root, index(va, 30));
-        if (size == .block) {
-            const slot = &storage.table(l2)[index(va, 21)];
+        const slot = &storage.table(l2)[index(va, 21)];
+        if (slot.* != 0) return error.MappingConflict;
+        slot.* = desc;
+        self.blocks += 1;
+    }
+
+    /// `count` hojas contiguas dentro de una sola tabla L3: un único descenso y
+    /// atributos calculados una vez. Un conflicto a mitad deja las anteriores
+    /// escritas, igual que mapear página a página: el llamador abandona todo.
+    pub fn mapRun(self: *Builder, storage: anytype, va: u64, pa: u64, count: usize, kind: Kind) !void {
+        if (self.table_count == 0) return error.Uninitialized;
+        if (va >= va_limit or va % page_size != 0 or count == 0 or count > 512 - index(va, 12))
+            return error.InvalidVirtualAddress;
+        if (pa >= pa_limit or @as(u64, count) * page_size > pa_limit - pa) return error.InvalidPhysicalAddress;
+        var desc = try descriptor(pa, .page, kind);
+        const l2 = try self.child(storage, self.root, index(va, 30));
+        const l3 = try self.child(storage, l2, index(va, 21));
+        for (storage.table(l3)[index(va, 12)..][0..count]) |*slot| {
             if (slot.* != 0) return error.MappingConflict;
             slot.* = desc;
-            self.blocks += 1;
-        } else {
-            const l3 = try self.child(storage, l2, index(va, 21));
-            const slot = &storage.table(l3)[index(va, 12)];
-            if (slot.* != 0) return error.MappingConflict;
-            slot.* = desc;
-            self.pages += 1;
+            desc += page_size;
         }
+        self.pages += count;
     }
 
     const Leaf = struct { bits: u64, size: Size };
@@ -310,6 +321,37 @@ test "tablas dispersas, alias, bloque y conflictos" {
     try t.expectError(error.InvalidVirtualAddress, builder.map(&storage, va_limit, 0, .page, .data));
 }
 
+test "tramo de hojas: idéntico a página a página, límites y conflicto" {
+    const t = @import("std").testing;
+    var one: Fake = .{};
+    var run: Fake = .{};
+    var by_page: Builder = .{};
+    var by_run: Builder = .{};
+    try by_page.init(&one);
+    defer by_page.deinit(&one);
+    try by_run.init(&run);
+    defer by_run.deinit(&run);
+    // Último tramo posible de una L3: acaba justo en la frontera de 2 MiB.
+    const base: u64 = 0x40200000 - 7 * page_size;
+    for (0..7) |i| try by_page.map(&one, base + i * page_size, base + i * page_size, .page, .rodata);
+    try by_run.mapRun(&run, base, base, 7, .rodata);
+    try t.expectEqual(by_page.pages, by_run.pages);
+    try t.expectEqual(by_page.table_count, by_run.table_count);
+    for (0..9) |i| {
+        const va = base - page_size + i * page_size;
+        try t.expectEqual(by_page.resolve(&one, va), by_run.resolve(&run, va));
+        try t.expectEqual(i >= 1 and i < 8, by_run.matchesPage(&run, va, va, .rodata));
+    }
+    try t.expectError(error.InvalidVirtualAddress, by_run.mapRun(&run, base, base, 8, .data)); // cruza la L3
+    try t.expectError(error.InvalidVirtualAddress, by_run.mapRun(&run, base, base, 0, .data));
+    try t.expectError(error.InvalidVirtualAddress, by_run.mapRun(&run, base + 1, base, 1, .data));
+    try t.expectError(error.InvalidVirtualAddress, by_run.mapRun(&run, va_limit, base, 1, .data));
+    try t.expectError(error.InvalidPhysicalAddress, by_run.mapRun(&run, 0x40000000, pa_limit - page_size, 2, .data));
+    try t.expectError(error.InvalidPhysicalAddress, by_run.mapRun(&run, 0x40000000, pa_limit, 1, .data));
+    try t.expectError(error.MappingConflict, by_run.mapRun(&run, base - page_size, base - page_size, 2, .data));
+    try t.expect(by_run.matchesPage(&run, base, base, .rodata)); // lo ya mapeado no cambia
+}
+
 test "agotamiento de tablas y limpieza" {
     const t = @import("std").testing;
     var storage: Fake = .{ .limit = 2 };
@@ -372,7 +414,12 @@ pub const process_stack_va: u64 = 0xc01fe000;
 pub const process_stack_top: u64 = process_stack_va + page_size;
 pub const process_guard_va: u64 = process_stack_va - page_size;
 pub const PageSpec = struct { va: u64, kind: Kind };
-pub const ImageMapping = struct { va: u64, pa: u64, kind: Kind, sealed: bool = false };
+/// VA de la ventana de proceso y PA caben en 32 bits (process_stack_top y
+/// pa_limit); con 17 por proceso, la mitad de tamaño se nota en .bss.
+pub const ImageMapping = struct { va: u32, pa: u32, kind: Kind, sealed: bool = false };
+comptime {
+    if (process_stack_top > pa_limit) @compileError("ImageMapping necesita VA de 64 bits");
+}
 
 pub const ProcessBranch = struct {
     frames: [process_max_pages + 2]u64 = undefined,
@@ -408,7 +455,7 @@ pub const ProcessBranch = struct {
         if (slot.* != 0) return error.MappingConflict;
         const pa = try self.newFrame(storage);
         slot.* = try descriptor(pa, .page, spec.kind);
-        self.mappings[self.count] = .{ .va = spec.va, .pa = pa, .kind = spec.kind };
+        self.mappings[self.count] = .{ .va = @intCast(spec.va), .pa = @intCast(pa), .kind = spec.kind };
         self.count += 1;
     }
 

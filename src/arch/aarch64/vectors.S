@@ -1,6 +1,8 @@
 /*
  * VBAR_EL1 → 16 entradas de 128 bytes, total 2048 bytes.
- * Las entradas solo saltan a stubs; no clobber de registros antes de salvarlos.
+ * Cada entrada salva x0/x1, anota su número y salta al tramo común; así no
+ * hace falta un stub aparte. La CPU ya selecciona SP_EL1 al tomar cualquier
+ * excepción en EL1, también desde SP_EL0: no se escribe SPSel.
  * Frame de 816 bytes: ver Frame en exceptions.zig y sus asserts de compilación.
  */
 .section .text.vectors, "ax", %progbits
@@ -9,8 +11,12 @@
 .type nano_exception_vectors, %object
 nano_exception_vectors:
 .macro VECTOR_ENTRY number
-    b nano_vector_stub_\number
-    .space 124
+    .balign 128
+    sub sp, sp, #816
+    stp x0, x1, [sp, #0]
+    mov x0, #\number
+    str x0, [sp, #248]
+    b nano_exception_common
 .endm
     VECTOR_ENTRY 0       // EL1, SP_EL0, sync
     VECTOR_ENTRY 1       // EL1, SP_EL0, IRQ
@@ -28,40 +34,13 @@ nano_exception_vectors:
     VECTOR_ENTRY 13
     VECTOR_ENTRY 14
     VECTOR_ENTRY 15
+    .balign 128
 .global nano_exception_vectors_end
 nano_exception_vectors_end:
 .size nano_exception_vectors, nano_exception_vectors_end - nano_exception_vectors
 
 .section .text.vector_stubs, "ax", %progbits
 .balign 4
-.macro VECTOR_STUB number
-nano_vector_stub_\number:
-    // Incluso para un vector SP0 inesperado, usar la pila conocida SP_EL1.
-    // EL1h (4/5) y EL0 AArch64 controlado (8/9) pueden retornar.
-    msr spsel, #1
-    sub sp, sp, #816
-    stp x0, x1, [sp, #0]
-    mov x0, #\number
-    str x0, [sp, #248]
-    b nano_exception_common
-.endm
-    VECTOR_STUB 0
-    VECTOR_STUB 1
-    VECTOR_STUB 2
-    VECTOR_STUB 3
-    VECTOR_STUB 4
-    VECTOR_STUB 5
-    VECTOR_STUB 6
-    VECTOR_STUB 7
-    VECTOR_STUB 8
-    VECTOR_STUB 9
-    VECTOR_STUB 10
-    VECTOR_STUB 11
-    VECTOR_STUB 12
-    VECTOR_STUB 13
-    VECTOR_STUB 14
-    VECTOR_STUB 15
-
 nano_exception_common:
     stp x2, x3, [sp, #16]
     stp x4, x5, [sp, #32]

@@ -29,14 +29,18 @@ memset:                             // x0=destino, w1=byte, x2=n; devuelve x0
     str s0,[x3],#4
 13: tbz x4,#3,1f
     str d0,[x3],#8
-1:  subs x2,x2,#64
+1:  subs x2,x2,#128
     b.lo 3f
-2:  stp q0,q0,[x3]
-    stp q0,q0,[x3,#32]
-    add x3,x3,#64
-    subs x2,x2,#64
+2:  stp q0,q0,[x3],#128
+    stp q0,q0,[x3,#-96]
+    stp q0,q0,[x3,#-64]
+    stp q0,q0,[x3,#-32]
+    subs x2,x2,#128
     b.hs 2b
-3:  tbz x2,#5,31f                   // bits bajos de x2 = resto (0..63)
+3:  tbz x2,#6,30f                   // bits bajos de x2 = resto (0..127)
+    stp q0,q0,[x3],#32
+    stp q0,q0,[x3],#32
+30: tbz x2,#5,31f
     stp q0,q0,[x3],#32
 31: tbz x2,#4,32f
     str q0,[x3],#16
@@ -62,27 +66,35 @@ memset:                             // x0=destino, w1=byte, x2=n; devuelve x0
 .type memcpy,%function
 memcpy:                             // x0=destino, x1=origen, x2=n; devuelve x0
     mov x3,x0
-    cmp x2,#16
-    b.lo 8f
     eor x4,x0,x1
     tst x4,#7
     b.ne 8f                         // desalineación mutua: solo bytes
-1:  tst x3,#15                      // alinear destino a 16
+    cmp x2,#16
+    b.lo 11f
+    neg x6,x3                       // bytes hasta alinear el destino a 16
+    ands x6,x6,#15
     b.eq 2f
+    sub x2,x2,x6
+    tbz x6,#0,21f
     ldrb w5,[x1],#1
     strb w5,[x3],#1
-    sub x2,x2,#1
-    b 1b
+21: tbz x6,#1,22f
+    ldrh w5,[x1],#2
+    strh w5,[x3],#2
+22: tbz x6,#2,23f
+    ldr w5,[x1],#4
+    str w5,[x3],#4
+23: tbz x6,#3,2f
+    ldr x5,[x1],#8
+    str x5,[x3],#8
 2:  tst x4,#8
     b.ne 5f
     subs x2,x2,#64                  // origen y destino alineados a 16
     b.lo 4f
-3:  ldp q0,q1,[x1]
-    ldp q2,q3,[x1,#32]
-    add x1,x1,#64
-    stp q0,q1,[x3]
-    stp q2,q3,[x3,#32]
-    add x3,x3,#64
+3:  ldp q0,q1,[x1],#64
+    ldp q2,q3,[x1,#-32]
+    stp q0,q1,[x3],#64
+    stp q2,q3,[x3,#-32]
     subs x2,x2,#64
     b.hs 3b
 4:  and x2,x2,#63
@@ -92,7 +104,21 @@ memcpy:                             // x0=destino, x1=origen, x2=n; devuelve x0
     stp x5,x6,[x3],#16
     subs x2,x2,#16
     b.hs 6b
-7:  and x2,x2,#15
+7:  tbz x2,#3,71f                   // resto 0..15 con ambos alineados a 8
+    ldr x5,[x1],#8
+    str x5,[x3],#8
+71: tbz x2,#2,72f
+    ldr w5,[x1],#4
+    str w5,[x3],#4
+72: tbz x2,#1,73f
+    ldrh w5,[x1],#2
+    strh w5,[x3],#2
+73: tbz x2,#0,10f
+    ldrb w5,[x1]
+    strb w5,[x3]
+    ret
+11: tst x0,#7                       // menos de 16 bytes: alineados, o por bytes
+    b.eq 7b
 8:  cbz x2,10f
 9:  ldrb w5,[x1],#1
     strb w5,[x3],#1

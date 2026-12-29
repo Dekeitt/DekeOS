@@ -23,8 +23,9 @@ pub fn init() !void {
     if (start != kernel_base or end <= start) return error.InvalidKernelBounds;
     const ptr: [*]const u8 = @ptrFromInt(dtb_base);
     var map: region.MemoryMap = undefined;
-    try fdt.parse(ptr[0..kernel_base - dtb_base], &map);
-    if (options.input_irq or options.block_irq or options.gpu_irq) virtio_routes = try fdt.virtioRoutes(ptr[0..map.dtb_size]);
+    const blob = ptr[0..kernel_base - dtb_base];
+    if (options.input_irq or options.block_irq or options.gpu_irq) try fdt.parseRoutes(blob, &map, &virtio_routes) else
+        try fdt.parse(blob, &map);
     // El mapa y las rutas deben validarse antes de sobrescribir el blob.
     // Nunca remapear una reserva del firmware como MMIO.
     for (map.reservedRanges()) |r| {
@@ -57,10 +58,17 @@ pub fn init() !void {
     var reclaimed: usize = 0;
     if (options.reclaim_boot) {
         var addr = dtb_base + pmm.page_size;
-        while (addr < start) : (addr += pmm.page_size) {
-            if (allocator.state(addr) != .free) continue;
-            scrub.clearPage(options.boot_scrub_words, @ptrFromInt(addr));
-            reclaimed += 1;
+        while (addr < start) {
+            const index = allocator.indexOf(addr) orelse return error.InvalidKernelBounds;
+            const run = allocator.uniformRun(index, @intCast((start - addr) / pmm.page_size)) orelse return error.InvalidKernelBounds;
+            const end_run = addr + @as(u64, run.count) * pmm.page_size;
+            // Todavía no hay páginas asignadas: no reservada equivale a libre.
+            if (!run.reserved) {
+                reclaimed += run.count;
+                while (addr < end_run) : (addr += pmm.page_size)
+                    scrub.clearPage(options.boot_scrub_words, @ptrFromInt(addr));
+            }
+            addr = end_run;
         }
     }
     const scrub_ticks = if (options.boot_benchmark) cpu.nano_timer_counter() -% scrub_begin else 0;
@@ -110,10 +118,7 @@ pub fn probe() !void {
         var addr = dtb_base + pmm.page_size;
         while (addr < kernel_base) : (addr += pmm.page_size) {
             if (allocator.state(addr) != .free) continue;
-            const words: *const [pmm.page_size / 8]u64 = @ptrFromInt(addr);
-            for (words) |word| {
-                if (word != 0) return error.UnsanitizedBootPage;
-            }
+            if (!scrub.isZero(@ptrFromInt(addr))) return error.UnsanitizedBootPage;
         }
         uart.write("BOOTMEM: scrub verified\n");
     }
