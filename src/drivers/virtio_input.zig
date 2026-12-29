@@ -1,9 +1,12 @@
-//! VirtIO input moderno: eventq0 de 32 entradas, DMA en una página.
+//! VirtIO input moderno: eventq0 de 32 entradas, DMA en `dma_bytes` contiguos.
 const options = @import("boot_options");
 const cpu = @import("../arch/aarch64/cpu.zig");
 
 pub const Event = extern struct { kind: u16, code: u16, value: i32 };
 const n = 32;
+const events_offset = 1024;
+/// Memoria que comparte con el dispositivo, alineada a 16 y dentro de una página.
+pub const dma_bytes = events_offset + n * @sizeOf(Event);
 const Desc = extern struct { addr: u64, len: u32, flags: u16, next: u16 };
 const Avail = extern struct { flags: u16, idx: u16, ring: [n]u16 };
 const UsedEntry = extern struct { id: u32, len: u32 };
@@ -65,7 +68,7 @@ pub const Input = struct {
         return @ptrFromInt(s.dma + 584);
     }
     fn events(s: *const Input) *volatile [n]Event {
-        return @ptrFromInt(s.dma + 1024);
+        return @ptrFromInt(s.dma + events_offset);
     }
     pub fn reset(s: *Input) !void {
         s.write(0x70, 0);
@@ -89,11 +92,11 @@ pub const Input = struct {
         if (s.read(0x70) & 8 == 0) return error.InputFeatures;
         s.write(0x30, 0);
         if (s.read(0x34) < n or s.read(0x44) != 0) return error.InputQueue;
-        const memory: *[4096]u8 = @ptrFromInt(s.dma);
+        const memory: *[dma_bytes]u8 = @ptrFromInt(s.dma);
         @memset(memory, 0);
         const desc: *volatile [n]Desc = @ptrFromInt(s.dma);
         for (0..n) |i| {
-            desc[i] = .{ .addr = s.dma + 1024 + i * 8, .len = 8, .flags = 2, .next = 0 };
+            desc[i] = .{ .addr = s.dma + events_offset + i * 8, .len = 8, .flags = 2, .next = 0 };
             s.avail().ring[i] = @intCast(i);
         }
         s.avail().flags = if (options.input_irq) 0 else 1;

@@ -27,5 +27,5 @@ const App = struct {
 };
 export fn _start() callconv(.c) noreturn {
     var app = App{};
-    client.run(3, &app);
+    client.run(3, protocol.View, &app);
 }

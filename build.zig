@@ -274,6 +274,29 @@ pub fn build(b: *std.Build) void {
     b.step("mem-test", "Contrastar memset/memcpy/memmove con una referencia y alineación estricta").dependOn(&mem_smoke.step);
     test_step.dependOn(&mem_smoke.step);
 
+    // Las rutinas del kernel como proceso de Linux ARM64: benchmarks/native_arm64.py.
+    const native_step = b.step("native-bench", "Instalar el banco de rutinas del kernel para Linux ARM64");
+    for ([_]bool{ false, true }) |assembly| {
+        const native = b.createModule(.{
+            .root_source_file = b.path("src/native_bench.zig"),
+            .target = target,
+            .optimize = .ReleaseSmall,
+            .single_threaded = true,
+            .stack_protector = false,
+            .stack_check = false,
+            .strip = true,
+            .unwind_tables = .none,
+        });
+        const native_options = b.addOptions();
+        native_options.addOption(bool, "mem_asm", assembly);
+        native.addOptions("bench_options", native_options);
+        native.addImport("editor", b.createModule(.{ .root_source_file = b.path("apps/gui/editor_model.zig") }));
+        native.addAssemblyFile(b.path("src/arch/aarch64/fill.S"));
+        if (assembly) native.addAssemblyFile(b.path("src/arch/aarch64/mem.S"));
+        const native_bench = b.addExecutable(.{ .name = if (assembly) "nano-native-asm" else "nano-native-rt", .root_module = native, .linkage = .static });
+        native_step.dependOn(&b.addInstallArtifact(native_bench, .{}).step);
+    }
+
     const shell_check = b.addSystemCommand(&.{ "python3", "tests/check_elf.py" });
     shell_check.addArtifactArg(shell_kernel);
     const ipc_check = b.addSystemCommand(&.{ "python3", "tests/check_elf.py" });
@@ -380,8 +403,8 @@ const Base = struct { target: std.Build.ResolvedTarget, optimize: std.builtin.Op
 fn linkerScript(b: *std.Build, base: Base) std.Build.LazyPath {
     var text: []const u8 = @embedFile("src/arch/aarch64/linker.ld");
     // Sin optimizar, el escritorio persistente llega a usar 16 KiB de pila; en
-    // ReleaseSmall, la mitad.
-    const stack = if (base.optimize == .Debug) "32K" else "16K";
+    // ReleaseSmall usa 7,5 y su cadena de llamadas más larga no pasa de 9.
+    const stack = if (base.optimize == .Debug) "32K" else "12K";
     for ([_][2][]const u8{
         .{ ". = KERNEL_BASE;", b.fmt(". = 0x{x};", .{base.boot.kernel_base}) },
         .{ ". += STACK_SIZE;", b.fmt(". += {s};", .{stack}) },

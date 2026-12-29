@@ -18,6 +18,8 @@ const queue_size = 2;
 const request_offset = 64;
 const response_offset = 256;
 const response_capacity = 512;
+/// Memoria que comparte con el dispositivo, alineada a 16 y dentro de una página.
+pub const dma_bytes = response_offset + response_capacity;
 const poll_budget = 20_000_000;
 const WaitStats = struct { probes: u64 = 0, waits: u64 = 0 };
 
@@ -120,7 +122,7 @@ pub const Gpu = struct {
         if (self.read(0x70) & 8 == 0) return error.GpuFeatureRejected;
         self.write(0x30, 0);
         if (self.read(0x34) < queue_size or self.read(0x44) != 0) return error.GpuQueueUnavailable;
-        const memory: *[4096]u8 = @ptrFromInt(self.dma);
+        const memory: *[dma_bytes]u8 = @ptrFromInt(self.dma);
         @memset(memory, 0);
         self.avail().flags = if (options.gpu_irq) 0 else 1; // NO_INTERRUPT solo sondeo
         self.write(0x38, queue_size);

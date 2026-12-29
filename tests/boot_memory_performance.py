@@ -41,7 +41,7 @@ def parse(serial, memory, reclaim):
     assert hz > 0 and map_ticks > 0
     active = int(active[1])
     assert result["remaining"] == int(initial[1]) == int(restored[1])
-    assert result["remaining"] - active == 28
+    assert result["remaining"] - active == 26
     result.update(range_backend=backend, range_checks=checks,
                   map_ticks=map_ticks, frequency=hz,
                   map_ms=map_ticks*1000/hz,

@@ -25,6 +25,7 @@ NEW_NOTE = b"ORIGINAL NOTX"
 LINES_NOTE = b"ORIGINAL NOTX\nAB"
 FULL_NOTE = b"".join(b"LINE %03d\n" % i for i in range(445))[:4000]
 FULL_SAVED = FULL_NOTE[:-1]+b"X"
+LINES = 14 # filas de texto del editor
 
 # Sondas que publican sin notificar: al activar ioeventfd, QEMU se notifica solo
 # y con el host cargado podía completar la petición antes del plazo.
@@ -63,8 +64,9 @@ def phases(mode):
     editor = [text,"","F2 SAVE / BACKSPACE"]
     caret = None
     if mode=="full":
+        # Se abre por el final, con todas las filas ocupadas.
         rows=FULL_NOTE.decode().split("\n")
-        editor[:2] = rows[-2:]
+        editor[:2] = rows[-LINES:]
     calc = ["0","","C CLEAR"]
     files = ["> WELCOME.TXT","  NOTE.TXT","F5 REFRESH / ENTER"]
     focus = 0
@@ -102,14 +104,20 @@ def phases(mode):
         editor[2]="SAVED NOTE.TXT"
         yield "f2",state()
     elif mode=="full":
-        editor[2]="NOTE FULL"
+        editor[-1]="NOTE FULL"
         yield "x",state()
-        editor[1],editor[2]=rows[-1][:-1],"F2 SAVE / BACKSPACE"
+        editor[-2:]=[rows[-1][:-1],"F2 SAVE / BACKSPACE"]
         yield "backspace",state()
-        editor[1]+="X"
+        editor[-2]+="X"
         yield "x",state()
-        editor[2]="SAVED NOTE.TXT"
+        editor[-1]="SAVED NOTE.TXT"
         yield "f2",state()
+        # Subir hasta arriba y una más: cambian todas las filas a la vez.
+        for row in reversed(range(LINES-1)):
+            caret=(row,len(rows[-1]))
+            yield "up",state()
+        editor[:-1]=rows[-LINES-1:-1]
+        yield "up",state()
     elif mode=="reboot":
         editor[:] = ["CLIENT LOST","",""]
         editor_lost=True
@@ -212,7 +220,14 @@ def session(kernel,memory,image,mode,iops=0,measure=False):
                             if mode=="write" and str(memory)=="32" and n==9:
                                 print("PERSIST_PNG_BASE64: "+base64.b64encode(png(data)).decode())
                         press("esc")
-                until(rb"NANO_PERSIST_OK")
+                        until(rb"NANO_PERSIST_OK")
+                        # La memoria compartida ya volvió al asignador: ningún
+                        # dispositivo puede seguir activo, y lo dice QEMU.
+                        devices=execute("x-query-virtio")
+                        assert len(devices)==4,devices
+                        for device in devices:
+                            status=execute("x-query-virtio-status",{"path":device["path"]})["status"]
+                            assert not status["statuses"] and not status.get("unknown-statuses"),(device,status)
             until(rb"NANO_PERSIST_TIMER_OK")
             start=until(rb"PERSIST: initial=(\d+) ro=(\d+)")
             end=until(rb"PERSIST: restored=(\d+) reads=(\d+) writes=(\d+) flushes=(\d+)")
@@ -222,13 +237,13 @@ def session(kernel,memory,image,mode,iops=0,measure=False):
             data_sectors={"write":1,"lines":1,"full":8}.get(mode)
             assert (int(end[3]),int(end[4]))==((data_sectors+5,2) if data_sectors else (0,0))
             if mode!="corrupt":
-                gpu=until(rb"APPS: dma_pages=11 initial=(\d+)")
+                gpu=until(rb"APPS: dma_pages=9 initial=(\d+)")
                 private=until(rb"APPS: contexts=4 private_pages=(\d+) mailbox=(\d+) free=(\d+)")
                 restored=until(rb"APPS: restored=(\d+)")
                 summary=until(rb"APPS: private_restored=(\d+) messages=(\d+) blocked=(\d+) switches=(\d+) preemptions=(\d+) denied=(\d+) bad_ptr=(\d+) faults=(\d+) files=(\d+)")
                 assert int(gpu[1])+1==int(start[1]) and int(restored[1])==int(gpu[1])
                 assert int(private[1])==16
-                assert int(private[3])+int(private[1])+11==int(gpu[1])
+                assert int(private[3])+int(private[1])+9==int(gpu[1])
                 assert int(summary[1])==int(private[3])+int(private[1])
                 # En IRQ el trabajo puede terminar antes del próximo tick; no
                 # exigir una preempción accidental. El reloj se prueba al salir.

@@ -102,7 +102,8 @@ test "calculadora resultado con signo y multiplicación" {
     try t.expectEqual(@as(i64, -1), s.value);
     for ([_]u16{ 55, 6, 28 }) |code| s.key(code);
     try t.expectEqual(@as(i64, -5), s.value);
-    var v = protocol.View{};
+    var v: protocol.View = undefined;
+    v.clear();
     s.view(&v);
-    try t.expectEqualStrings("-5", v.text[0][0..2]);
+    try t.expectEqualStrings("-5", v.row(0)[0..2]);
 }
