@@ -1,4 +1,5 @@
-/* QEMU virt-8.2: RAM desde 0x40000000; dejar hueco inicial para DTB. */
+/* QEMU virt-8.2: RAM desde 0x40000000; dejar hueco inicial para DTB. build.zig
+ * sustituye KERNEL_BASE y STACK_SIZE. */
 OUTPUT_FORMAT(elf64-littleaarch64)
 OUTPUT_ARCH(aarch64)
 ENTRY(_start)
@@ -10,7 +11,7 @@ PHDRS {
 }
 
 SECTIONS {
-    . = 0x40100000;
+    . = KERNEL_BASE;
     __kernel_start = .;
 
     .text ALIGN(4096) : {
@@ -28,6 +29,7 @@ SECTIONS {
     __text_end = ALIGN(., 4096);
     .rodata ALIGN(4096) : {
         __rodata_start = .;
+        *(.rodata.pages.*) /* primero: ya alineadas, sin huecos */
         *(.rodata .rodata.* .srodata .srodata.*)
     } :rodata
 
@@ -48,7 +50,7 @@ SECTIONS {
 
     .stack ALIGN(16) (NOLOAD) : {
         __stack_bottom = .;
-        . += 16K;
+        . += STACK_SIZE;
         __stack_top = .;
     } :data
 

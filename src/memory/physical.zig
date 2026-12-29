@@ -8,7 +8,7 @@ const cpu = @import("../arch/aarch64/cpu.zig");
 const audit = @import("../audit.zig");
 
 pub const dtb_base: u64 = 0x40000000;
-pub const kernel_base: u64 = 0x40100000;
+pub const kernel_base: u64 = options.kernel_base;
 const poison = 0xa5;
 pub const mmio_pages = [_]u64{ 0x08000000, 0x08010000, 0x09000000 };
 // QEMU virt-8.2: 32 transportes MMIO de 0x200 B cada uno.

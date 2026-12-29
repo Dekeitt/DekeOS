@@ -41,8 +41,8 @@ fn add(a: u64, b: u64) !u64 {
 
 /// Subconjunto intencional: ET_EXEC, AArch64, LE, PT_LOAD con VA alineada
 /// a 4 KiB, sin intérprete, segmentos dinámicos ni páginas solapadas.
-/// Los segmentos se copian, no se mapean desde el archivo: el offset solo debe
-/// cumplir p_align (potencia de dos entre 16 y 4096), congruente con la VA.
+/// El offset solo debe cumplir p_align (potencia de dos entre 16 y 4096),
+/// congruente con la VA; ver inPlace() para los que no se copian.
 pub fn parse(bytes: []const u8) !Plan {
     if (bytes.len < 64 or bytes.len > max_file) return error.InvalidFileSize;
     if (@intFromPtr(bytes.ptr) % 8 != 0) return error.Unaligned;
@@ -81,7 +81,9 @@ pub fn parse(bytes: []const u8) !Plan {
             va < image_base or va >= guard_va or memsz == 0 or filesz > memsz)
             return error.InvalidSegment;
         const file_end = try add(file_off, filesz);
-        if (file_end > bytes.len or (filesz != 0 and file_off < phend)) return error.Truncated;
+        // Un segmento de solo lectura puede empezar en la cabecera; uno de datos, no.
+        const with_header = file_off == 0 and kind != .rw;
+        if (file_end > bytes.len or (filesz != 0 and file_off < phend and !with_header)) return error.Truncated;
         const end = try add(va, memsz);
         if (end > guard_va) return error.InvalidSegment;
         const rounded = (try add(end, page_size - 1)) & ~(page_size - 1);
@@ -98,10 +100,18 @@ pub fn parse(bytes: []const u8) !Plan {
         plan.segments[plan.segment_count] = .{ .va = va, .offset = @intCast(file_off), .filesz = @intCast(filesz), .memsz = @intCast(memsz), .kind = kind };
         plan.segment_count += 1;
         if (kind == .rx and plan.entry % 4 == 0 and plan.entry >= va and
-            filesz >= 4 and plan.entry - va <= filesz - 4) entry_valid = true;
+            filesz >= 4 and plan.entry - va <= filesz - 4 and
+            plan.entry - va + file_off >= phend) entry_valid = true;
     }
     if (!entry_valid) return error.InvalidEntry;
     return plan;
+}
+
+/// ¿Se puede mapear el segmento desde la propia imagen? Solo lectura, sin BSS y en
+/// páginas que pertenecen enteras a la imagen: EL0 ve hasta el final de la última.
+pub fn inPlace(bytes: []const u8, segment: Segment) bool {
+    return segment.kind != .rw and segment.filesz == segment.memsz and
+        (@intFromPtr(bytes.ptr) | bytes.len | segment.offset) % page_size == 0;
 }
 
 fn put(comptime T: type, bytes: []u8, offset: usize, value: T) void {
@@ -222,4 +232,38 @@ test "ELF compacto: p_align entre 16 y 4096, offset congruente" {
     put(u64, &bytes, 168, 16);
     put(u64, &bytes, 136, image_base + 8192 + 16);
     try t.expectError(error.InvalidSegment, parse(&bytes));
+}
+
+test "ELF en su sitio: cabecera dentro de RX, nunca datos, y páginas enteras" {
+    const t = std.testing;
+    var bytes align(4096) = fixture() ++ [_]u8{0} ** (3 * 4096 - 8196);
+    // RX desde el principio del archivo, con la entrada detrás de las cabeceras.
+    put(u64, &bytes, 72, 0);
+    put(u64, &bytes, 96, 200);
+    put(u64, &bytes, 104, 200);
+    put(u64, &bytes, 24, image_base + 176);
+    const plan = try parse(&bytes);
+    try t.expect(inPlace(&bytes, plan.segments[0]));
+    try t.expect(!inPlace(&bytes, plan.segments[1])); // RW
+    try t.expect(!inPlace(bytes[0..8200], plan.segments[0])); // última página ajena
+    try t.expect(!inPlace(bytes[4096 - 8 ..][0..4096], plan.segments[0]));
+    var other = plan.segments[0];
+    other.memsz += 1;
+    try t.expect(!inPlace(&bytes, other));
+    other = plan.segments[0];
+    other.offset = 16;
+    try t.expect(!inPlace(&bytes, other));
+    other = plan.segments[0];
+    other.kind = .rw; // ni aunque cumpla lo demás
+    try t.expect(!inPlace(&bytes, other));
+    // La entrada no puede caer en la cabecera, ni un segmento RW incluirla.
+    put(u64, &bytes, 24, image_base + 172);
+    try t.expectError(error.InvalidEntry, parse(&bytes));
+    put(u64, &bytes, 24, image_base + 176);
+    put(u64, &bytes, 128, 0);
+    try t.expectError(error.Truncated, parse(&bytes));
+    put(u64, &bytes, 128, 8192);
+    put(u64, &bytes, 72, 16); // a mitad de cabecera
+    put(u64, &bytes, 112, 16);
+    try t.expectError(error.Truncated, parse(&bytes));
 }

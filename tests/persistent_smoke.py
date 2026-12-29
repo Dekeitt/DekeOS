@@ -15,6 +15,7 @@ import threading
 import time
 
 from apps_smoke import expected
+from compact_dtb import generate
 from desktop_smoke import key
 from gfx_smoke import WIDTH, HEIGHT, ppm, png
 from make_fat16 import make, saved_note, ORIGINAL, FAT_SECTORS
@@ -35,14 +36,18 @@ def command(kernel, memory, image, readonly=False, qmp=None, display="none", iop
     if not image.is_file() or image.is_symlink():
         raise ValueError("solo imagen regular desechable")
     if not isinstance(iops,int) or iops<0: raise ValueError("iops inválido")
+    # «512K»: imagen baja, que necesita el DTB sin relleno.
+    low=str(memory).endswith("K")
     throttle=f",iops={iops}" if iops else ""
     args = ["qemu-system-aarch64","-machine","virt-8.2,virtualization=off,secure=off,gic-version=2",
-            "-cpu","cortex-a53","-smp","1","-m",f"{memory}M","-nic","none",
+            "-cpu","cortex-a53","-smp","1","-m",memory if low else f"{memory}M","-nic","none",
             "-global","virtio-mmio.force-legacy=false",
             "-device","virtio-gpu-device","-device","virtio-keyboard-device","-device","virtio-mouse-device",
             "-drive",f"if=none,id=persist,format=raw,cache=writeback,readonly={'on' if readonly else 'off'},file={image}{throttle}",
             "-device","virtio-blk-device,drive=persist","-monitor","none","-serial","stdio","-no-reboot",
             "-kernel",str(kernel)]
+    if low:
+        args += ["-dtb",str(generate(image.with_suffix(".dtb")))]
     if log:
         args += ["-append","log"]
     if display is not None:
@@ -222,7 +227,7 @@ def session(kernel,memory,image,mode,iops=0,measure=False):
                 restored=until(rb"APPS: restored=(\d+)")
                 summary=until(rb"APPS: private_restored=(\d+) messages=(\d+) blocked=(\d+) switches=(\d+) preemptions=(\d+) denied=(\d+) bad_ptr=(\d+) faults=(\d+) files=(\d+)")
                 assert int(gpu[1])+1==int(start[1]) and int(restored[1])==int(gpu[1])
-                assert int(private[1])==25
+                assert int(private[1])==16
                 assert int(private[3])+int(private[1])+11==int(gpu[1])
                 assert int(summary[1])==int(private[3])+int(private[1])
                 # En IRQ el trabajo puede terminar antes del próximo tick; no
@@ -339,7 +344,7 @@ def smoke(kernel,memory):
         session(kernel,memory,corrupt,"corrupt")
         quiet_error(kernel,memory,corrupt)
         assert corrupt.read_bytes()==broken
-        print(f"PERSIST OK: {memory} MiB, SHA256={hashlib.sha256(desired).hexdigest()}")
+        print(f"PERSIST OK: {memory if str(memory).endswith("K") else f"{memory} MiB"}, SHA256={hashlib.sha256(desired).hexdigest()}")
 
 
 if __name__=="__main__":

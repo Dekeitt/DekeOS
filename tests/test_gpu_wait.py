@@ -19,8 +19,8 @@ class GpuWaitTest(unittest.TestCase):
         with self.assertRaises(AssertionError):parse(serial("irq").replace(b"fence=3",b"fence=2"),"irq",100)
         with self.assertRaises(AssertionError):parse(serial("irq").replace(b"config=0",b"config=1"),"irq",100)
     def test_compare(self):
-        a={**parse(serial("poll"),"poll",100),"captures":1,"dynamic_pages":37,"samples":[]}
-        b={**parse(serial("irq"),"irq",100),"captures":1,"dynamic_pages":37,"samples":[]}
+        a={**parse(serial("poll"),"poll",100),"captures":1,"dynamic_pages":28,"samples":[]}
+        b={**parse(serial("irq"),"irq",100),"captures":1,"dynamic_pages":28,"samples":[]}
         compare(a,b)
         b["commands"][4]["kind"]=260
         with self.assertRaises(AssertionError):compare(a,b)

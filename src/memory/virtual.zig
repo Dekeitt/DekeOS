@@ -366,10 +366,15 @@ fn changeIdentity(pa: u64, old: paging.Kind, new: paging.Kind) !void {
     cpu.nano_sync_new_mapping();
 }
 
+/// Solo se presta .rodata del kernel, que ya no tiene ningún alias escribible.
+pub fn isKernelRodata(pa: u64) bool {
+    return pa >= @intFromPtr(&__rodata_start) and pa < @intFromPtr(&__data_start);
+}
+
 fn unseal(branch: *paging.ProcessBranch) void {
     for (branch.mappings[0..branch.count]) |*mapping| {
         if (mapping.sealed) {
-            changeIdentity(mapping.pa, .rodata, .data) catch unreachable;
+            if (!mapping.borrowed) changeIdentity(mapping.pa, .rodata, .data) catch unreachable;
             mapping.sealed = false;
         }
     }
@@ -380,14 +385,16 @@ fn unseal(branch: *paging.ProcessBranch) void {
 /// el usuario las usa. Si falta una hoja de identidad, revertir todo.
 pub fn sealProcess(branch: *paging.ProcessBranch) !void {
     if (!cpu.irqsMasked()) return error.IrqMustBeMasked;
-    if (windowBusy() or branch.count == 0 or branch.frame_count != branch.count + 2)
+    if (windowBusy() or !branch.complete())
         return error.InvalidProcessBranch;
     errdefer unseal(branch);
     for (branch.mappings[0..branch.count]) |*mapping| {
         if (mapping.kind != .user_data) {
             if (mapping.sealed) return error.AlreadySealed;
             if (mapping.kind == .user_code) cpu.nano_sync_instruction_page(mapping.pa);
-            try changeIdentity(mapping.pa, .data, .rodata);
+            if (mapping.borrowed) {
+                if (!isKernelRodata(mapping.pa) or !matchesUserPage(mapping.pa, mapping.pa, .rodata)) return error.BorrowedPageOutside;
+            } else try changeIdentity(mapping.pa, .data, .rodata);
             mapping.sealed = true;
             if (cpu.nano_translate_write(mapping.pa) & 1 == 0) return error.IdentityStillWritable;
         }
@@ -399,7 +406,7 @@ pub fn sealProcess(branch: *paging.ProcessBranch) !void {
 /// traducciones pueden seguir en el TLB.
 pub fn activateProcess(branch: *const paging.ProcessBranch) !void {
     if (!cpu.irqsMasked()) return error.IrqMustBeMasked;
-    if (windowBusy() or branch.asid == 0 or branch.count == 0 or branch.frame_count != branch.count + 2 or
+    if (windowBusy() or branch.asid == 0 or !branch.complete() or
         roots[branch.asid - 1].entries[paging.user_root_index] != branch.rootEntry()) return error.InvalidProcessBranch;
     for (branch.mappings[0..branch.count]) |mapping| {
         if (mapping.kind != .user_data and !mapping.sealed) return error.UnsealedProcess;

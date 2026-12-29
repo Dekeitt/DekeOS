@@ -110,10 +110,18 @@ pub fn prepare(process: *Process, image: []const u8, budget: ?usize) !void {
     var specs: [elf.max_pages]paging.PageSpec = undefined;
     for (plan.pages[0..plan.page_count], 0..) |page, i|
         specs[i] = .{ .va = page.va, .kind = kind(page.kind) };
+    for (plan.segments[0..plan.segment_count]) |segment| {
+        if (!elf.inPlace(image, segment)) continue;
+        const start = @intFromPtr(image.ptr) + segment.offset;
+        for (specs[0..plan.page_count]) |*spec| {
+            if (spec.va >= segment.va and spec.va < segment.va + segment.memsz) spec.pa = @intCast(start + (spec.va - segment.va));
+        }
+    }
     const branch = &process.branch;
     try virtual.prepareProcess(branch, specs[0..plan.page_count], budget);
     errdefer virtual.discardProcess(branch);
     for (plan.segments[0..plan.segment_count]) |segment| {
+        if (elf.inPlace(image, segment)) continue;
         var copied: usize = 0;
         while (copied < segment.filesz) {
             const va = segment.va + copied;
@@ -162,7 +170,7 @@ pub fn checkMaps(process: *const Process) !void {
     }
     try denied(elf.guard_va);
     try denied(elf.stack_top);
-    try denied(0x40100000);
+    try denied(physical.kernel_base);
     try denied(0x08000004);
     try denied(0x09000000);
     for (process.branch.frames[0..2]) |pa| try denied(pa);
@@ -173,6 +181,9 @@ pub fn checkRetired(addresses: []const paging.ImageMapping, frames: []const u64,
     for (addresses) |mapping| {
         try denied(mapping.va);
         if (cpu.nano_translate_read(mapping.va) & 1 == 0) return error.ProcessStillMapped;
+        // La imagen del kernel sigue siendo de solo lectura, también para EL1.
+        if (mapping.borrowed and (!virtual.matchesUserPage(mapping.pa, mapping.pa, .rodata) or
+            cpu.nano_translate_write(mapping.pa) & 1 == 0)) return error.BorrowedPageWritable;
     }
     // El alias se vuelve RW/NX (solo EL1) antes de devolver cada marco.
     for (frames) |pa| {

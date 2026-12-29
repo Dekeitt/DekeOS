@@ -30,7 +30,7 @@ def parse(serial, memory, reclaim):
     del result["frame"]
     range_backend = re.search(rb"BOOTMEM: range_backend=(page|bitmap) checks=(\d+)\r?\n", serial)
     mapping = re.search(rb"BOOTMEM: map_ticks=(\d+) freq=(\d+)\r?\n", serial)
-    active = re.search(rb"APPS: contexts=4 private_pages=25 mailbox=\d+ free=(\d+)", serial)
+    active = re.search(rb"APPS: contexts=4 private_pages=16 mailbox=\d+ free=(\d+)", serial)
     initial = re.search(rb"PERSIST: initial=(\d+) ro=0", serial)
     restored = re.search(rb"PERSIST: restored=(\d+) reads=(\d+) writes=(\d+) flushes=(\d+)", serial)
     assert range_backend and mapping and active and initial and restored
@@ -41,7 +41,7 @@ def parse(serial, memory, reclaim):
     assert hz > 0 and map_ticks > 0
     active = int(active[1])
     assert result["remaining"] == int(initial[1]) == int(restored[1])
-    assert result["remaining"] - active == 37
+    assert result["remaining"] - active == 28
     result.update(range_backend=backend, range_checks=checks,
                   map_ticks=map_ticks, frequency=hz,
                   map_ms=map_ticks*1000/hz,

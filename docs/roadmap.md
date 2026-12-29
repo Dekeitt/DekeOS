@@ -49,7 +49,8 @@ La placa física queda por acordar.
 | 29 Cambio de contexto | ASID, SIMD selectivo, IPC directo y relevo sin cambiar ABI ni aislamiento; preparar el perfil en ARM64 físico | Verificado en [CI #174](https://github.com/Dekeitt/nano-os/actions/runs/52477635422) ([informe](29-context-switch.md)); hardware pendiente |
 | 30 Orden de texto | Texto en el lote de dibujo, serie silenciosa por defecto y sonda de disco estable | Verificado en [PR #32](https://github.com/Dekeitt/nano-os/pull/32) ([informe](30-text-order.md)) |
 | 31 Archivos de 64 KiB | Leer por tramos, crear y reemplazar con todo o nada ante un corte, y usarlo desde el editor | Verificado en [PR #34](https://github.com/Dekeitt/nano-os/pull/34) ([informe](33-large-files.md)) |
-| 32 Kernel más ligero | Pintar por franjas, no borrar RAM al arrancar, serie silenciosa y menos trabajo repetido | Verificado en local, Small y Debug ([informe](34-light-kernel.md)); CI pendiente |
+| 32 Kernel más ligero | Pintar por franjas, no borrar RAM al arrancar, serie silenciosa y menos trabajo repetido | Verificado en [PR #35](https://github.com/Dekeitt/nano-os/pull/35) ([informe](34-light-kernel.md)) |
+| 33 Menos de 1 MiB | Imagen baja con descripción de hardware compacta y programas sin duplicar en RAM | Verificado en local, Small y Debug ([informe](35-under-1mib.md)); CI pendiente |
 
 ## Portabilidad
 

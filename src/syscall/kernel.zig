@@ -104,7 +104,8 @@ pub const Window = struct {
         if (par & 1 != 0 or par & paging.address_mask != page.pa) return error.UserTranslationMismatch;
         switch (page.access) {
             .rx, .ro => {
-                const expected: pmm.State = if (self.owned) .allocated else .reserved;
+                // Marco propio del proceso o, si es prestada, .rodata del kernel.
+                const expected: pmm.State = if (self.owned and !virtual.isKernelRodata(page.pa)) .allocated else .reserved;
                 if (physical.allocator.state(page.pa) != expected or
                     !virtual.matchesUserPage(page.pa, page.pa, .rodata)) return error.InvalidCodeAlias;
             },
