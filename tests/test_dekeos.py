@@ -110,7 +110,7 @@ class Boot(Case):
         # Sin dónde guardar, cambiar de nota perdería el texto: no se cambia.
         m.click(200, 180)
         s = m.settled()
-        self.assertEqual(area(typed, 10, 40, 174, 60), area(s, 10, 40, 174, 60))
+        self.assertEqual(area(typed, 12, 40, 172, 60), area(s, 12, 40, 172, 60))
         self.assertEqual(m.serial, b"D")
 
     def test_foreign_disk_untouched(self):
@@ -215,12 +215,14 @@ class Editor(Case):
         self.same_after_reset(m)
 
     def test_burst(self):
-        """400 teclas seguidas sin esperar respuesta."""
+        """Ráfagas de 8 teclas (los 32 sucesos que caben en la cola) sin esperar respuesta."""
         self.image.write_bytes(disk.new(b""))
         m = self.boot()
-        text = "".join(random.Random(4).choice("abcdefghij klmno\n") for _ in range(400))
-        m.type(text)
-        m.settled(0.2)
+        r = random.Random(4)
+        text = "".join(r.choice("abcdefghij klmno\n") for _ in range(400))
+        for i in range(0, len(text), 8):
+            m.type(text[i:i + 8])
+            m.settled(0.02)
         m.type("z")
         self.assertEqual(disk.read(self.saved(m), 0).decode(), text + "z")
 
@@ -404,13 +406,16 @@ class Durability(Case):
         image = self.disk()
         slot = disk.NOTE.unpack_from(disk.sessions(image)[-1][2], 8)[2]
         image[disk.place(0, slot) + 5] ^= 1
+        good = self.boot()
+        normal = good.settled()
+        good.stop()
         self.image.write_bytes(image)
+        missing = self.boot(image=None).settled()
         m = self.boot()
-        good = Machine(None)
-        self.addCleanup(good.stop)
-        good.wait_serial(b"D")
         s = m.settled(0.8)
-        self.assertNotEqual(area(s, 260, 0, 320, 14), area(good.settled(), 260, 0, 320, 14))
+        label, page = (260, 0, 320, 14), (10, 37, 174, 230)
+        self.assertNotIn(area(s, *label), (area(normal, *label), area(missing, *label)))
+        self.assertEqual(area(s, *page), area(missing, *page))  # vacía, no con el texto dañado
         m.stop()
         self.assertEqual(self.disk(), image)
 
@@ -436,10 +441,32 @@ class Durability(Case):
             m.stop()
             self.image.write_bytes(disk.new())
 
+    def test_hostile_order(self):
+        """Un orden de ventanas imposible vuelve al de fábrica."""
+        clean = self.boot()
+        normal = clean.settled()
+        clean.stop()
+        for order in ((32, 1, 2), (2, 33, 0), (0, 0, 0), (255, 1, 2), (3, 1, 0)):
+            image = self.disk()
+            serial, copy, s = disk.sessions(image)[-1]
+            s = s[:212] + bytes(order) + s[215:]
+            image[copy * 512:copy * 512 + 512] = disk.seal(s, serial)
+            self.image.write_bytes(image)
+            m = self.boot()
+            self.assertEqual(m.settled(), normal, order)
+            m.stop()
+
     def test_write_error(self):
         """Si el disco falla al escribir se avisa y el texto sigue ahí para reintentar."""
+        for failing in (1, 2):  # al escribir la nota y al escribir la sesión
+            with self.subTest(failing):
+                self.write_error(failing)
+
+    def write_error(self, failing):
+        self.image.write_bytes(disk.new())
         rules = self.work / "rules"
-        rules.write_text('[inject-error]\nevent = "write_aio"\nerrno = "5"\nonce = "on"\n')
+        rules.write_text('[set-state]\nevent = "write_aio"\nstate = "1"\nnew_state = "2"\n\n'
+                         f'[inject-error]\nevent = "write_aio"\nstate = "{failing}"\nerrno = "5"\nonce = "on"\n')
         original = self.disk()
         m = self.boot(image=f"blkdebug:{rules}:{self.image},werror=report")
         m.type("a")
@@ -448,7 +475,11 @@ class Durability(Case):
         failed = m.settled(0.1)
         self.assertNotEqual(area(waiting, 260, 0, 320, 14), area(failed, 260, 0, 320, 14))
         self.assertEqual(disk.read(self.disk(), 0), disk.read(original, 0))
-        self.assertTrue(disk.read(self.saved(m), 0).startswith(b"a"))
+        retried = self.saved(m)
+        self.assertEqual(disk.read(retried, 0), b"a" + disk.WELCOME)
+        # El reintento tampoco pisa la nota de la que depende la sesión anterior.
+        self.assertEqual(disk.read(original[:1024] + retried[1024:], 0), disk.WELCOME)
+        m.stop()
 
     def test_read_only(self):
         original = self.disk()

@@ -1,0 +1,30 @@
+name: dekeOS
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Herramientas
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-arm binutils-aarch64-linux-gnu
+          python3 -m venv "$RUNNER_TEMP/zig"
+          "$RUNNER_TEMP/zig/bin/pip" install ziglang==0.15.2
+          qemu-system-aarch64 --version
+      - name: Compilar
+        run: |
+          "$RUNNER_TEMP/zig/bin/python" -m ziglang build
+          stat -c '%n: %s bytes' zig-out/bin/dekeos.rom
+      - name: Probar
+        run: python3 tests/run.py
+      - name: Contar instrucciones
+        run: python3 tools/count.py

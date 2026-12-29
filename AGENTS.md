@@ -1,9 +1,10 @@
-# Guía de trabajo de NanoOS
+# Guía de trabajo de dekeOS
 
-- Documentar cada decisión arquitectónica significativa en `docs/adr/` y cada hito en `docs/`. Actualizar `docs/bitacora.md` con verificación real, fallos y limitaciones.
-- Zig 0.15.2, AArch64 freestanding, sin libc, sin dependencia de Linux dentro de la VM.
-- Mantener pequeños los módulos, el ensamblador y la API. Evitar dependencias nuevas salvo justificación.
-- Ningún hito se considera verificado sin pasar sus pruebas. Ejecutar `zig build` y `zig build test`; si no se dispone de herramientas, indicar qué no se ha verificado.
-- Mantener `zig build check` sin QEMU y las pruebas de arranque de CI.
-- Usar hardware emulado hasta acordar la placa; no escribir discos físicos ni instalar firmware.
-- No introducir cambios de licencia, visibilidad, hardware objetivo o ABI irreversible sin documentarlos y consultar cuando afecten al alcance acordado.
+- El objetivo es ser pequeño y rápido. Todo cambio dice cuánto mide antes y después: `stat zig-out/bin/dekeos.rom`, `zig build count` y, si toca el arranque, `tools/race.py`.
+- Límites que no se pasan sin decidirlo en un ADR: 12 KiB de imagen y 24 KiB de RAM. Sin datos inicializados (lo impide el enlazador).
+- Zig 0.15.2, AArch64 freestanding, sin libc ni dependencias.
+- Decisiones de arquitectura en `docs/adr/`; verificación real, fallos y límites en `docs/bitacora.md`.
+- Nada se da por verificado sin pasar `zig build test`. No se desactivan pruebas.
+- Un arreglo de repintado se prueba con `same_after_reset`; uno de disco, leyendo la imagen desde fuera.
+- Solo hardware emulado hasta acordar una placa. No escribir discos físicos.
+- No cambiar licencia, visibilidad ni hardware objetivo sin documentarlo y consultarlo.

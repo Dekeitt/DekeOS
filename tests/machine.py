@@ -1,5 +1,6 @@
 """Una máquina virtual con dekeOS, manejada por QMP."""
 import json
+import os
 from pathlib import Path
 import select
 import socket
@@ -10,7 +11,7 @@ import time
 import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
-ROM = ROOT / "zig-out/bin/dekeos.rom"
+ROM = Path(os.environ.get("DEKEOS_ROM", ROOT / "zig-out/bin/dekeos.rom"))
 WIDTH, HEIGHT = 320, 240
 DISK_BYTES = (8 + 8 * 2 * 8) * 512
 KEYS = {" ": "spc", "\n": "ret", ".": "dot", ",": "comma", "-": "minus", "=": "equal", "/": "slash",
@@ -31,10 +32,13 @@ def command(rom=ROM, memory="24K", disk=None, qmp=None, display="none", pointer=
 
 
 class Machine:
-    def __init__(self, disk=None, **options):
+    def __init__(self, disk=None, arguments=None, **options):
+        """`arguments` arranca otro sistema con la misma instrumentación."""
         self.work = tempfile.TemporaryDirectory()
         path = self.work.name + "/qmp"
-        self.process = subprocess.Popen(command(disk=disk, qmp=path, **options), stdin=subprocess.DEVNULL,
+        self.process = subprocess.Popen(
+            command(disk=disk, qmp=path, **options) if arguments is None else
+            arguments + ["-qmp", f"unix:{path},server=on,wait=off"], stdin=subprocess.DEVNULL,
                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.serial = b""
         self.socket = socket.socket(socket.AF_UNIX)

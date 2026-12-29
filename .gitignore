@@ -4,3 +4,4 @@ zig-out/
 __pycache__/
 *.log
 *.dtb
+*.img

@@ -112,15 +112,17 @@ pub fn restore() void {
 fn place(note: usize, slot: usize) u64 {
     return 8 + (note * 2 + (slot & 1)) * 8;
 }
-/// Carga la nota abierta. Si el contenido no es el que se guardó, no se muestra.
-pub fn load() bool {
+/// Pide la nota abierta; `loaded` espera a que llegue. Entre las dos se puede trabajar.
+pub fn load() void {
     const n = &session.notes[session.note];
     len = @min(n.len, capacity);
-    if (len == 0) return true;
-    if (present) {
-        start(0, place(session.note, n.slot), hw.physical(text), len + 511 & ~@as(usize, 511));
-        if (finish() and checksum(text[0..len]) == n.crc) return true;
-    }
+    if (!present) len = 0;
+    if (len != 0) start(0, place(session.note, n.slot), hw.physical(text), len + 511 & ~@as(usize, 511));
+}
+/// Si el contenido no es el que se guardó, no se muestra.
+pub fn loaded() bool {
+    if (len == 0) return present;
+    if (finish() and checksum(text[0..len]) == session.notes[session.note].crc) return true;
     len = 0;
     return false;
 }

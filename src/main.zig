@@ -7,10 +7,11 @@ const calc = @import("calc.zig");
 const list = @import("list.zig");
 
 const Input = extern struct { kind: u16, code: u16, value: i32 };
+const keys_ahead = 32; // sucesos que esperan mientras se pinta o se guarda
 const Events = struct {
     dev: usize,
-    queue: hw.Queue(16),
-    buffer: [16]Input,
+    queue: hw.Queue(keys_ahead),
+    buffer: [keys_ahead]Input,
     seen: u16,
 };
 var inputs: [2]Events = undefined;
@@ -100,7 +101,8 @@ pub fn openNote(n: u8) void {
     disk.session.note = n;
     disk.session.cursor = 0;
     disk.session.top = 0;
-    const ok = disk.load();
+    disk.load();
+    const ok = disk.loaded();
     notes.reset();
     damage(frame(0));
     if (ok) touched() else show(.failed);
@@ -193,9 +195,9 @@ fn poll() bool {
     var any = false;
     for (inputs[0..input_count]) |*in| {
         while (in.seen != in.queue.done()) {
-            const e = (&in.buffer)[in.seen % 16];
+            const e = (&in.buffer)[in.seen % keys_ahead];
             in.seen +%= 1;
-            in.queue.publish(in.seen +% 16);
+            in.queue.publish(in.seen +% keys_ahead);
             any = true;
             switch (e.kind) {
                 1 => {
@@ -250,8 +252,8 @@ fn window(app: u8) void {
     const color: draw.Solid = if (active) .accent else .dim;
     const x: i32 = f[0];
     const y: i32 = f[1];
-    draw.fill(f, .panel);
-    draw.fill(.{ f[0], f[1], f[2], -13 - f[1] }, color);
+    draw.fill(f, color); // título y borde de un píxel
+    draw.fill(f +% draw.Rect{ 1, 13, 1, 1 }, .panel);
     draw.text(x + 5, y + 3, sizes[app].title, if (active) 0x10161f else 0xe8eef5, color);
     switch (@as(App, @enumFromInt(app))) {
         .notes => notes.paint(x, y),
@@ -293,18 +295,19 @@ export fn main() noreturn {
                 r.* = @intCast(n);
             }
             in.queue.setup(found[0], 0);
-            in.queue.publish(16);
+            in.queue.publish(keys_ahead);
             hw.run(found[0]);
         },
         else => {},
     };
     while (gpu == 0) hw.wait(); // sin pantalla no hay nada que hacer
+    // Cada espera se tapa con trabajo de otro: la sesión llega mientras se prepara la
+    // pantalla, y la nota mientras se dibuja el puntero.
+    draw.init(gpu);
     restore();
-    draw.init(gpu, disk.text[0..4096]);
-    draw.sync();
-    draw.initPointer(disk.text[0..4096]);
-    draw.finish();
-    const ok = disk.load() and disk.present;
+    disk.load();
+    draw.initPointer();
+    const ok = disk.loaded();
     notes.reset();
     state = if (ok) .saved else .failed;
     mouse = .{ draw.width / 2, draw.height / 2 };

@@ -16,8 +16,8 @@ const band_bytes = stride * band_rows;
 const solid_rows = 32; // filas que cubre un relleno con una sola orden
 const slots = 16;
 
-pub const Solid = enum { desk, panel, accent, dim, ink };
-const palette = [_]u32{ 0x10161f, 0x1d2735, 0x2fb39a, 0x34435a, 0xe8eef5 };
+pub const Solid = enum { desk, panel, accent, dim };
+const palette = [_]u32{ 0x10161f, 0x1d2735, 0x2fb39a, 0x34435a };
 const Entry = extern struct { addr: u64, len: u32, pad: u32 = 0 };
 
 /// Todas las órdenes que se usan caben aquí: cuatro enteros y dos campos de 64 bits.
@@ -90,8 +90,12 @@ fn send(kind: u32, a: i32, b: i32, c: i32, d: i32, e: u64, f: u64) void {
     next +%= 1;
 }
 
-/// `scratch` es memoria libre para las listas, que la GPU lee una sola vez.
-pub fn init(base: usize, scratch: *align(16) [4096]u8) void {
+/// Las listas de memoria, que la GPU lee una sola vez, pasan por la segunda mitad de la
+/// banda: hasta el primer texto no la usa nadie.
+const Scratch = extern struct { command: [32]u8, entries: [palette.len * solid_rows + 1]Entry };
+const scratch: *align(16) Scratch = @ptrCast(@alignCast(&pixels.band[band_rows / 2 + 1]));
+
+pub fn init(base: usize) void {
     dev = base;
     hw.open(base);
     for (&queue.desc, 0..) |*d, i| d.* = if (i % 2 == 0)
@@ -110,7 +114,7 @@ pub fn init(base: usize, scratch: *align(16) [4096]u8) void {
         const wide: *[width / 8]@Vector(8, u32) = @ptrCast(@alignCast(line));
         for (wide) |*w| w.* = @splat(color);
     }
-    const entries: [*]Entry = @ptrCast(@alignCast(scratch[32..]));
+    const entries: [*]Entry = &scratch.entries;
     entries[0] = .{ .addr = hw.physical(&pixels.band), .len = band_bytes };
     var n: usize = 1;
     for (&pixels.solid) |*line| for (0..solid_rows) |_| {
@@ -118,13 +122,13 @@ pub fn init(base: usize, scratch: *align(16) [4096]u8) void {
         n += 1;
     };
     send(0x101, 1, 2, width, height, 0, 0);
-    attach(scratch, 1, n);
+    attach(1, n);
     send(0x103, 0, 0, width, height, 1 << 32, 0);
     kick();
 }
 
 /// La lista va a continuación de la orden, en el mismo tramo de memoria.
-fn attach(scratch: *align(16) [4096]u8, resource: i32, n: usize) void {
+fn attach(resource: i32, n: usize) void {
     const o: *Command = @ptrCast(scratch);
     o.kind = 0x106;
     o.flags = 0;
@@ -137,21 +141,14 @@ fn attach(scratch: *align(16) [4096]u8, resource: i32, n: usize) void {
     d.len = @intCast(32 + n * @sizeOf(Entry));
     next +%= 1;
 }
-/// Devuelve a su sitio los descriptores que usó attach(). Requiere sync().
-pub fn finish() void {
-    for (0..slots) |i| {
-        queue.desc[i * 2].addr = hw.physical(&commands[i]);
-        queue.desc[i * 2].len = 56;
-    }
-}
-
 /// Puntero por hardware: 64×64 píxeles que solo existen en la GPU.
-pub fn initPointer(scratch: *align(16) [4096]u8) void {
+pub fn initPointer() void {
+    sync(); // la lista anterior ya está leída
     // Solo la flecha ocupa memoria: el resto de sus filas son la misma línea a cero.
     const blank: *[64]V = @ptrCast(@alignCast(&pixels.band));
     for (blank) |*v| v.* = zero;
     const art: *[12][16]u32 = @ptrCast(blank[16..]);
-    const entries: [*]Entry = @ptrCast(@alignCast(scratch[32..]));
+    const entries: [*]Entry = &scratch.entries;
     for (0..11) |y| {
         for (0..y + 1) |x| art[y][x] = if (x == 0 or x == y or y == 10) 0xff000000 else 0xffffffff;
         entries[y * 2] = .{ .addr = hw.physical(&art[y]), .len = 64 };
@@ -159,9 +156,14 @@ pub fn initPointer(scratch: *align(16) [4096]u8) void {
     }
     for (22..75) |y| entries[y] = .{ .addr = hw.physical(blank), .len = 256 };
     send(0x101, 2, 1, 64, 64, 0, 0);
-    attach(scratch, 2, 75);
+    attach(2, 75);
     send(0x105, 0, 0, 64, 64, 0, 2);
     sync();
+    // Devuelve a su sitio los descriptores que usó attach().
+    for (0..slots) |i| {
+        queue.desc[i * 2].addr = hw.physical(&commands[i]);
+        queue.desc[i * 2].len = 56;
+    }
 }
 pub fn movePointer(x: i32, y: i32) void {
     pointer_command.a = 0;

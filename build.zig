@@ -28,4 +28,16 @@ pub fn build(b: *std.Build) void {
     b.installArtifact(elf);
     const rom = b.addObjCopy(elf.getEmittedBin(), .{ .format = .bin, .only_section = ".text" });
     b.getInstallStep().dependOn(&b.addInstallBinFile(rom.getOutput(), "dekeos.rom").step);
+
+    for ([_][3][]const u8{
+        .{ "run", "Abrir dekeOS en QEMU (guarda en dekeos.img)", "tools/run.py" },
+        .{ "test", "Probarlo de extremo a extremo en QEMU", "tests/run.py" },
+        .{ "count", "Contar las instrucciones que ejecuta", "tools/count.py" },
+    }) |s| {
+        const command = b.addSystemCommand(&.{ "python3", s[2] });
+        command.stdio = .inherit;
+        command.has_side_effects = true;
+        command.step.dependOn(b.getInstallStep());
+        b.step(s[0], s[1]).dependOn(&command.step);
+    }
 }
