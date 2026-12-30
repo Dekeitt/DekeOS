@@ -21,20 +21,32 @@ pub fn arrange() void {
     reset();
 }
 
-/// Principio de la fila visible que contiene `at`.
-fn rowStart(at: usize) usize {
-    var i = at;
-    while (i > 0 and disk.text[i - 1] != '\n') i -= 1;
-    return at - (at - i) % columns;
+/// Saltos de línea en 16 bytes: cuatro bits a uno por cada letra que lo sea.
+inline fn breaks(at: usize) u64 {
+    const Bytes = @Vector(16, u8);
+    const v: Bytes = disk.text[at..][0..16].*;
+    const found: @Vector(8, u16) = @bitCast(@select(u8, v == @as(Bytes, @splat('\n')), @as(Bytes, @splat(255)), @as(Bytes, @splat(0))));
+    return @bitCast(@as(@Vector(8, u8), @truncate(found >> @splat(4))));
 }
-/// Final de la fila: salto de línea, ancho completo o fin del texto. De 32 en 32 bytes.
+/// Principio de la fila visible que contiene `at`. Busca hacia atrás el salto anterior de
+/// 16 en 16 bytes: así un párrafo de 4 KiB son 256 pasos y no 4.096.
+fn rowStart(at: usize) usize {
+    var block = at & ~@as(usize, 15);
+    var found = breaks(block) & ((@as(u64, 1) << @truncate(at % 16 * 4)) - 1);
+    while (found == 0) {
+        if (block == 0) return at - at % columns;
+        block -= 16;
+        found = breaks(block);
+    }
+    return at - (at - (block + 16 - @clz(found) / 4)) % columns;
+}
+/// Final de la fila: salto de línea, ancho completo o fin del texto.
 fn rowEnd(start: usize) usize {
     var n: usize = 0;
-    while (n < columns) : (n += 32) {
-        const v: @Vector(32, u8) = disk.text[start + n ..][0..32].*;
-        const found: u32 = @bitCast(v == @as(@Vector(32, u8), @splat('\n')));
+    while (n < columns) : (n += 16) {
+        const found = breaks(start + n);
         if (found != 0) {
-            n += @ctz(found);
+            n += @ctz(found) / 4;
             break;
         }
     }

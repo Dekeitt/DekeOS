@@ -37,7 +37,7 @@ comptime {
 
 var session_storage: Session align(16) = undefined;
 pub const session = &session_storage;
-var text_storage: [capacity + 64]u8 align(16) linksection(".pixels") = undefined; // margen para leer de 32 en 32 hasta dos veces
+var text_storage: [capacity + 64]u8 align(16) linksection(".pixels") = undefined; // margen para leer de 16 en 16 una fila de 52 letras
 pub const text = &text_storage;
 pub var len: usize = undefined;
 pub var present: bool = undefined;
