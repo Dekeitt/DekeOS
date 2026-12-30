@@ -57,6 +57,7 @@ pub fn damage(r: draw.Rect) void {
     damaged_count += 1;
 }
 pub fn origin(app: App) struct { x: i32, y: i32 } {
+    if (full) return .{ .x = 0, .y = 0 };
     const p = (&disk.session.windows)[@intFromEnum(app)];
     return .{ .x = p.x, .y = p.y };
 }
@@ -64,6 +65,21 @@ fn frame(i: usize) draw.Rect {
     const p = (&disk.session.windows)[i];
     const at: draw.Rect = @bitCast([2]disk.Point{ p, p });
     return (at ^ draw.Rect{ 0, 0, -1, -1 }) +% (&extents)[i];
+}
+pub var full: bool = undefined;
+fn toggle() void {
+    focus(0);
+    full = !full;
+    notes.arrange(full);
+    draw.show(full);
+    damaged_count = 0;
+    damage(draw.rect(0, 0, draw.width, draw.height));
+}
+/// Mueve la vista, y con ella lo que estuviera pendiente de repintar.
+pub fn pan(distance: i32) void {
+    draw.pan(distance);
+    const d: i16 = @intCast(distance);
+    for (damaged[0..damaged_count]) |*r| r.* += .{ 0, -d, 0, d };
 }
 /// Ha cambiado algo de la sesión: se guardará en cuanto haya medio segundo de calma.
 pub fn touched() void {
@@ -78,6 +94,7 @@ pub fn changed() void {
 fn show(s: @TypeOf(state)) void {
     if (state == s) return;
     state = s;
+    if (full) return; // no hay barra
     damage(draw.rect(242, 0, draw.width, bar));
 }
 fn save() bool {
@@ -148,7 +165,8 @@ fn key(code: u16, value: i32) void {
     if (value == 0) return;
     const top = (&disk.session.order)[2];
     switch (code) {
-        15 => return focus((&disk.session.order)[0]),
+        87 => return toggle(),
+        15 => return if (full) toggle() else focus((&disk.session.order)[0]),
         60 => {
             _ = save();
             return;
@@ -166,6 +184,7 @@ fn press(down: bool) void {
     button = down;
     drag = null;
     if (!down) return;
+    if (full) return notes.click(mouse[0], mouse[1]);
     var i: usize = 3;
     while (i > 0) {
         i -= 1;
@@ -240,6 +259,12 @@ fn paint() void {
 }
 fn region(r: draw.Rect) void {
     draw.clip = @max(r, draw.Rect{ 0, 0, -draw.width, -draw.height });
+    if (-@as(i32, draw.clip[1]) - draw.clip[3] <= 0) return; // salió de la vista
+    if (full) {
+        draw.fill(draw.clip, .panel);
+        notes.paint(0, 0);
+        return draw.flush();
+    }
     // Lo que tapa del todo una ventana no se pinta.
     var from: usize = 3;
     while (from > 0) {
@@ -326,7 +351,7 @@ export fn main() noreturn {
     disk.load();
     draw.initPointer();
     const ok = disk.loaded();
-    notes.reset();
+    notes.arrange(false);
     state = if (ok) .saved else .failed;
     mouse = .{ draw.width / 2, draw.height / 2 };
     damage(draw.rect(0, 0, draw.width, draw.height));

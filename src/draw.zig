@@ -124,7 +124,7 @@ pub fn init(base: usize) void {
         entries[n] = .{ .addr = hw.physical(line), .len = stride };
         n += 1;
     };
-    send(0x101, 1, 2, width, height, 0, 0);
+    send(0x101, 1, 2, width, height * 2, 0, 0);
     attach(1, n);
     send(0x103, 0, 0, width, height, 1 << 32, 0);
     kick();
@@ -182,6 +182,33 @@ pub fn movePointer(x: i32, y: i32) void {
     pointer.kick(dev, 1);
 }
 
+/// A pantalla completa la imagen es un anillo: el doble de alta y con todo dibujado dos
+/// veces, a una pantalla de distancia. Así cualquier trozo de 240 filas es una vista
+/// continua, y desplazar es enseñar otro trozo.
+pub var ring: bool = undefined;
+var shown: i32 = undefined; // primera fila que se ve
+var moved: bool = undefined;
+pub fn show(full: bool) void {
+    ring = full;
+    shown = 0;
+    moved = true;
+}
+pub fn pan(distance: i32) void {
+    shown = @mod(shown + distance, height);
+    moved = true;
+}
+fn put(x: i32, y: i32, w: i32, h: i32, offset: u64) void {
+    if (!ring) return send(0x105, x, y, w, h, offset, 1);
+    var at = @mod(y + shown, height) - height;
+    while (at < height * 2) : (at += height) {
+        const top = @max(at, 0);
+        const bottom = @min(at + h, height * 2);
+        // El texto nunca queda partido (sus filas son divisores de la altura) y en un
+        // relleno todas las líneas son iguales: el origen no cambia al recortar.
+        if (top < bottom) send(0x105, x, top, w, bottom - top, offset, 1);
+    }
+}
+
 pub fn fill(area: Rect, color: Solid) void {
     const r = @max(area, clip);
     const w = -@as(i32, r[0]) - r[2];
@@ -191,7 +218,7 @@ pub fn fill(area: Rect, color: Solid) void {
     while (true) : (y += solid_rows) {
         const h = -r[3] - y;
         if (h <= 0) return;
-        send(0x105, r[0], y, w, @min(h, solid_rows), offset, 1);
+        put(r[0], y, w, @min(h, solid_rows), offset);
     }
 }
 
@@ -236,7 +263,7 @@ pub fn text(x: i32, y: i32, s: []const u8, ink: u32, paper: Solid) void {
     const skip: u32 = @intCast(l - @as(i32, @intCast(from * 6)) + @as(i32, inside[1]) * width);
     const offset = (band_x + skip) * 4;
     band_x += size;
-    send(0x105, x + l, y + inside[1], r - l, h, offset, 1);
+    put(x + l, y + inside[1], r - l, h, offset);
 }
 const V = @Vector(4, u32);
 /// Tinta donde la columna tiene ese bit, papel donde no. El compilador usa una
@@ -262,8 +289,10 @@ inline fn glyph(c: u8) u64 {
 
 pub fn begin() void {
     if (queue.done() == next) band_x = 0;
+    if (moved) send(0x103, 0, shown, width, height, 1 << 32, 0);
+    moved = false;
 }
 /// Enseña el recorte. No espera: la CPU sigue mientras la GPU trabaja.
 pub fn flush() void {
-    send(0x104, clip[0], clip[1], -@as(i32, clip[0]) - clip[2], -@as(i32, clip[1]) - clip[3], 1, 0);
+    send(0x104, clip[0], clip[1] + shown, -@as(i32, clip[0]) - clip[2], -@as(i32, clip[1]) - clip[3], 1, 0);
 }

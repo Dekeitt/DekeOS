@@ -3,12 +3,24 @@ const std = @import("std");
 const disk = @import("disk.zig");
 const draw = @import("draw.zig");
 const main = @import("main.zig");
+const options = @import("options");
 
-pub const columns = 26;
-pub const rows = 21;
-pub const line = 9;
+/// Medidas de la ventana, o de la pantalla entera: 24 filas de 10 píxeles la llenan justa.
+const Layout = struct { columns: usize, rows: usize, line: i32, first: i32 };
+var columns: usize = undefined;
+var rows: usize = undefined;
+var line: i32 = undefined;
+var first: i32 = undefined;
 const left = 4;
-const first = 17;
+
+pub fn arrange(full: bool) void {
+    const l: Layout = if (full) .{ .columns = 52, .rows = 24, .line = 10, .first = 1 } else .{ .columns = 26, .rows = 21, .line = 9, .first = 17 };
+    columns = l.columns;
+    rows = l.rows;
+    line = l.line;
+    first = l.first;
+    reset();
+}
 
 /// Principio de la fila visible que contiene `at`.
 fn rowStart(at: usize) usize {
@@ -18,9 +30,16 @@ fn rowStart(at: usize) usize {
 }
 /// Final de la fila: salto de línea, ancho completo o fin del texto. De 32 en 32 bytes.
 fn rowEnd(start: usize) usize {
-    const v: @Vector(32, u8) = disk.text[start..][0..32].*;
-    const found: u32 = @bitCast(v == @as(@Vector(32, u8), @splat('\n')));
-    return @min(start + @min(@ctz(found), columns), disk.len);
+    var n: usize = 0;
+    while (n < columns) : (n += 32) {
+        const v: @Vector(32, u8) = disk.text[start + n ..][0..32].*;
+        const found: u32 = @bitCast(v == @as(@Vector(32, u8), @splat('\n')));
+        if (found != 0) {
+            n += @ctz(found);
+            break;
+        }
+    }
+    return @min(start + @min(n, columns), disk.len);
 }
 fn nextRow(start: usize) ?usize {
     const end = rowEnd(start);
@@ -30,21 +49,23 @@ fn nextRow(start: usize) ?usize {
 
 var caret_row: usize = undefined;
 
-/// Coloca la vista para que se vea el cursor. Devuelve si se ha desplazado.
-fn follow() bool {
+/// Coloca la vista para que se vea el cursor. Devuelve cuántas filas se ha desplazado
+/// (hacia abajo, positivo), o `far` si ha saltado más de una hacia arriba.
+const far = 99;
+fn follow() i32 {
     const s = disk.session;
     const target = rowStart(s.cursor);
-    var moved = false;
+    var moved: i32 = 0;
     if (target < s.top) {
+        moved = if (nextRow(target) == @as(usize, s.top)) -1 else far;
         s.top = @intCast(target);
-        moved = true;
     }
     var row = @as(usize, s.top);
     caret_row = 0;
     while (row < target) : (caret_row += 1) row = nextRow(row) orelse break;
     while (caret_row >= rows) : (caret_row -= 1) {
         s.top = @intCast(nextRow(s.top) orelse break);
-        moved = true;
+        moved += 1;
     }
     return moved;
 }
@@ -55,9 +76,13 @@ pub fn reset() void {
 }
 
 fn damageRows(from: usize, to: usize, column: usize) void {
+    damageText(from, to, column, columns);
+}
+fn damageText(from: usize, to: usize, column: usize, last: usize) void {
     const o = main.origin(.notes);
-    const y = o.y + first + @as(i32, @intCast(from * line));
-    main.damage(draw.rect(o.x + left - 1 + @as(i32, @intCast(column * 6)), y - 1, o.x + left + columns * 6 + 1, o.y + first + @as(i32, @intCast(to * line)) - 1));
+    const x = o.x + left - 1;
+    const y = o.y + first - 1;
+    main.damage(draw.rect(x + @as(i32, @intCast(column * 6)), y + @as(i32, @intCast(from)) * line, x + 1 + @as(i32, @intCast(last * 6)), y + @as(i32, @intCast(to)) * line));
 }
 
 /// Lleva el cursor a `to` y repinta lo justo. En una edición sin saltos, las letras de
@@ -67,7 +92,17 @@ fn go(to: usize, lines: bool) void {
     const old_row = caret_row;
     const old_column = s.cursor - rowStart(s.cursor);
     s.cursor = @intCast(to);
-    if (follow()) return damageRows(0, rows, 0);
+    const moved = follow();
+    if (moved != 0) {
+        // A pantalla completa se mueve la vista y solo se dibuja lo que entra.
+        const before = @as(i32, @intCast(old_row)) - moved;
+        if (!main.full or !options.pan or (moved != 1 and moved != -1) or before < 0) return damageRows(0, rows, 0);
+        main.pan(moved * line);
+        const row: usize = @intCast(before);
+        if (lines) return damageRows(@min(row, caret_row), rows, 0);
+        damageText(row, row + 1, old_column, old_column); // el cursor viejo
+        return damageRows(caret_row, caret_row + 1, 0);
+    }
     if (old_row != caret_row or lines) {
         damageRows(@min(old_row, caret_row), if (lines) rows else @max(old_row, caret_row) + 1, 0);
     } else damageRows(caret_row, caret_row + 1, @min(old_column, to - rowStart(to)));
