@@ -10,14 +10,21 @@ const font = @import("font.zig");
 
 pub const width = 320;
 pub const height = 240;
-const stride = width * 4;
+/// La imagen de la GPU es más ancha que la pantalla: en la banda caben así tres filas del
+/// editor (156 píxeles) en vez de dos, y hay que esperar a la GPU un tercio menos.
+const pitch = 468;
+const stride = pitch * 4;
+/// Un relleno repite este trozo a lo ancho.
+const tile = 64;
+const tiles = width / tile;
 const band_rows = 7;
 const band_bytes = stride * band_rows;
 const solid_rows = 32; // filas que cubre un relleno con una sola orden
 const slots = 16;
 
-pub const Solid = enum { desk, panel, accent, dim };
-const palette = [_]u32{ 0x10161f, 0x1d2735, 0x2fb39a, 0x34435a };
+/// El anfitrión recorre la lista desde el principio en cada relleno: van por orden de uso.
+pub const Solid = enum { panel, dim, desk, accent };
+const palette = [_]u32{ 0x1d2735, 0x34435a, 0x10161f, 0x2fb39a };
 const Entry = extern struct { addr: u64, len: u32, pad: u32 = 0 };
 
 /// Todas las órdenes que se usan caben aquí: cuatro enteros y dos campos de 64 bits.
@@ -47,8 +54,10 @@ var pointer: hw.Queue(2) = undefined;
 var pointer_command: Command = undefined;
 
 const Pixels = extern struct {
-    band: [band_rows][width]u32,
-    solid: [palette.len][width]u32,
+    // Delante de la banda: el último trozo de cada fila se pasa del color, por la parte que
+    // cae fuera de la pantalla, y tiene que seguir siendo memoria.
+    solid: [palette.len][tile]u32,
+    band: [band_rows][pitch]u32,
 };
 var pixels: Pixels align(16) linksection(".pixels") = undefined;
 
@@ -93,10 +102,13 @@ fn send(kind: u32, a: i32, b: i32, c: i32, d: i32, e: u64, f: u64) void {
     next +%= 1;
 }
 
-/// Las listas de memoria, que la GPU lee una sola vez, pasan por la segunda mitad de la
-/// banda: hasta el primer texto no la usa nadie.
-const Scratch = extern struct { command: [32]u8, entries: [palette.len * solid_rows + 1]Entry };
-const scratch: *align(16) Scratch = @ptrCast(@alignCast(&pixels.band[2]));
+/// Las listas de memoria, que la GPU lee una sola vez, pasan por la banda, menos su
+/// primera fila: hasta el primer texto no la usa nadie.
+const Scratch = extern struct { command: [32]u8, entries: [palette.len * solid_rows * tiles + 1]Entry };
+const scratch: *align(16) Scratch = @ptrCast(@alignCast(&pixels.band[1]));
+comptime {
+    if (@sizeOf(Scratch) > band_bytes - stride) @compileError("la lista no cabe en la banda");
+}
 
 pub fn init(base: usize) void {
     dev = base;
@@ -114,17 +126,17 @@ pub fn init(base: usize) void {
     hw.run(base);
 
     for (&pixels.solid, palette) |*line, color| {
-        const wide: *[width / 8]@Vector(8, u32) = @ptrCast(@alignCast(line));
+        const wide: *[tile / 8]@Vector(8, u32) = @ptrCast(@alignCast(line));
         for (wide) |*w| w.* = @splat(color);
     }
     const entries: [*]Entry = &scratch.entries;
     entries[0] = .{ .addr = hw.physical(&pixels.band), .len = band_bytes };
     var n: usize = 1;
-    for (&pixels.solid) |*line| for (0..solid_rows) |_| {
-        entries[n] = .{ .addr = hw.physical(line), .len = stride };
+    for (&pixels.solid) |*line| for (0..solid_rows * tiles) |i| {
+        entries[n] = .{ .addr = hw.physical(line), .len = if (i % tiles == tiles - 1) stride - (tiles - 1) * tile * 4 else tile * 4 };
         n += 1;
     };
-    send(0x101, 1, 2, width, height * 2, 0, 0);
+    send(0x101, 1, 2, pitch, height * 2, 0, 0);
     attach(1, n);
     send(0x103, 0, 0, width, height, 1 << 32, 0);
     kick();
@@ -232,7 +244,7 @@ pub fn text(x: i32, y: i32, s: []const u8, ink: u32, paper: Solid) void {
     const to = @min(s.len, @as(u32, @intCast(@max(5 - @as(i32, inside[2]), 0))) / 6);
     if (h <= 0 or from >= to) return;
     const size: u32 = @intCast((to - from) * 6);
-    if (band_x + (size + 11) / 12 * 12 > width) { // la última pareja se dibuja entera
+    if (band_x + (size + 11) / 12 * 12 > pitch) { // la última pareja se dibuja entera
         sync();
         band_x = 0;
     }
@@ -253,14 +265,14 @@ pub fn text(x: i32, y: i32, s: []const u8, ink: u32, paper: Solid) void {
             line[4..8].* = pick(wide[1], bit, f, b);
             line[8..12].* = pick(wide[2], bit, f, b);
             bit += bit;
-            line += width;
+            line += pitch;
         }
         out += 12;
     }
     // Recortar es enviar menos: la GPU admite cualquier rectángulo de la banda.
     const l: i32 = inside[0];
     const r = @min(@as(i32, @intCast(to * 6)), -@as(i32, inside[2]));
-    const skip: u32 = @intCast(l - @as(i32, @intCast(from * 6)) + @as(i32, inside[1]) * width);
+    const skip: u32 = @intCast(l - @as(i32, @intCast(from * 6)) + @as(i32, inside[1]) * pitch);
     const offset = (band_x + skip) * 4;
     band_x += size;
     put(x + l, y + inside[1], r - l, h, offset);
