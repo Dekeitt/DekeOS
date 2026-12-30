@@ -23,10 +23,11 @@ Fallos encontrados por el camino:
 
 Las dos primeras ejecuciones de la CI fallaron (26 de 27), siempre porque las pruebas esperaban un tiempo fijo y aquella máquina es más lenta: 20 teclas de golpe en una cola en la que caben 8, y una captura hecha antes de repintar «guardado». Al sobrecargar esta máquina para reproducirlo salió un tercer caso: una tecla enviada microsegundos después de un clic puede adelantarlo e ir a la ventana anterior, porque teclado y ratón tienen colas distintas. Las pruebas ya no esperan a ojo: miran en la memoria de la máquina si el sistema ha leído la entrada.
 
-Medidas: en el [README](../README.md). Se repiten con `tools/race.py` y `tools/count.py`. Los tiempos son de un emulador y no predicen los de una placa.
+Medidas: en [rendimiento.md](rendimiento.md). Se repiten con `tools/bench.py` y `tools/count.py`. Los tiempos son de un emulador y no predicen los de una placa.
 
 Pendiente:
 
+- Reducir las órdenes de GPU al cambiar de ventana y al desplazar texto, donde apenas se gana a NanoOS.
 - Ninguna prueba en hardware físico ni con KVM.
 - Las colas suponen que el dispositivo completa en orden (ADR 0001).
 - Entre un clic y una tecla separados por microsegundos no se garantiza el orden.

@@ -1,6 +1,6 @@
 # Guía de trabajo de dekeOS
 
-- El objetivo es ser pequeño y rápido. Todo cambio dice cuánto mide antes y después: `stat zig-out/bin/dekeos.rom`, `zig build count` y, si toca el arranque, `tools/race.py`.
+- El objetivo es ser pequeño y rápido. Todo cambio dice cuánto mide antes y después: `stat zig-out/bin/dekeos.rom`, `zig build count` y, si puede afectar a la velocidad, `tools/bench.py`.
 - Límites que no se pasan sin decidirlo en un ADR: 12 KiB de imagen y 24 KiB de RAM. Sin datos inicializados (lo impide el enlazador).
 - Zig 0.15.2, AArch64 freestanding, sin libc ni dependencias.
 - Decisiones de arquitectura en `docs/adr/`; verificación real, fallos y límites en `docs/bitacora.md`.

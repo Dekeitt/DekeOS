@@ -10,17 +10,19 @@ Todo se guarda solo: al volver a encender, cada ventana, cada nota y el cursor e
 
 ## Frente a NanoOS
 
-Mismo ordenador, mismo QEMU 8.2.2, 25 arranques intercalados (`tools/race.py`):
+Mismo ordenador, mismo QEMU 8.2.2. Medianas:
 
 | | dekeOS | NanoOS | |
 |---|---:|---:|---:|
 | Imagen | 11.722 B | 86.664 B | 7,4 veces menos |
 | RAM mínima | 24 KiB | 216 KiB | 9 veces menos |
-| Primer fotograma (mediana, sin contar el arranque de QEMU) | 7,6 ms | 33,1 ms | 4,3 veces menos |
-| Instrucciones hasta el escritorio | 28.744 | 248.210 | 8,6 veces menos |
-| Instrucciones por letra escrita | 2.463 | 14.988 | 6 veces menos |
+| Arrancar hasta el escritorio (sin contar QEMU) | 6,9 ms | 33,6 ms | 4,9 veces menos |
+| Guardar una nota de 3,7 KB | 2,0 ms | 7,6 ms | 3,8 veces menos |
+| Mostrar una letra escrita | 0,46 ms | 1,13 ms | 2,5 veces menos |
+| Desplazar el texto una línea | 1,3 ms | 2,1 ms | 1,6 veces menos |
+| Cambiar de ventana | 1,1 ms | 1,2 ms | casi igual |
 
-La imagen de NanoOS es su ELF completo (81.996 bytes sin cabeceras ni relleno) y se arrancó con 32 MiB. De los 7,6 ms, unos 4,8 los gasta QEMU aunque el sistema solo encienda la pantalla.
+Tabla completa, método y límites en [docs/rendimiento.md](docs/rendimiento.md).
 
 ## Cómo lo consigue
 
