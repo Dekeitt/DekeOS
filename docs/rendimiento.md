@@ -1,34 +1,56 @@
 # Rendimiento frente a NanoOS
 
-2026-12-30. dekeOS de 16.336 bytes frente al escritorio persistente de NanoOS `99cd534` (ReleaseSmall, sin registro por consola, 32 MiB). QEMU 8.2.2 con emulación (TCG) en x86-64. Se repite con `python3 tools/bench.py ../nano-os`.
+2026-12-30. dekeOS de 16.312 bytes frente al escritorio persistente de NanoOS `ea28ac2` (hito 36) (ReleaseSmall, sin registro por consola, 32 MiB). QEMU 8.2.2 con emulación (TCG) en x86-64. Se repite con `python3 tools/bench.py ../nano-os`.
 
 | | ms dekeOS | ms NanoOS | | instr. dekeOS | instr. NanoOS | | órdenes GPU | disco |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Arrancar | 5.32 | 24.75 | 4.7× | 31747 | 259014 | 8.2× | 90 / 15 | 2 / 5 |
-| Escribir una letra | 0.38 | 0.93 | 2.4× | 2831 | 16380 | 5.8× | 4.3 / 2 | 0 / 0 |
-| Escribir en mitad de una nota de 3,7 KB | 0.52 | 1.13 | 2.2× | 11336 | 41247 | 3.6× | 10 / 3.4 | 0 / 0 |
-| Borrar una letra | 0.37 | 0.82 | 2.2× | 2914 | 15634 | 5.4× | 4.3 / 2 | 0 / 0 |
-| Nueva línea | 0.38 | 0.80 | 2.1× | 4034 | 18213 | 4.5× | 6.6 / 2 | 0 / 0 |
-| Mover el cursor | 0.33 | 0.87 | 2.6× | 2919 | 16404 | 5.6× | 4 / 2 | 0 / 0 |
-| Desplazar el texto, líneas completas | 0.94 | 1.89 | 2.0× | 42156 | 228283 | 5.4× | 29 / 8.1 | 0 / 0 |
-| Desplazar el texto una línea | 0.87 | 1.72 | 2.0× | 29860 | 65236 | 2.2× | 29 / 8 | 0 / 0 |
-| Desplazar a pantalla completa (NanoOS, en su ventana) | 0.38 | 1.70 | 4.4× | 4656 | 65166 | 14.0× | 10 / 8 | 0 / 0 |
-| Cambiar de ventana | 0.37 | 0.87 | 2.4× | 4494 | 20869 | 4.6× | 7.3 / 3 | 0 / 0 |
-| Tecla en la calculadora | 0.31 | 0.85 | 2.8× | 2329 | 12790 | 5.5× | 4 / 2 | 0 / 0 |
-| Guardar una nota corta | 1.30 | 3.58 | 2.8× | 6846 | 47452 | 6.9× | 8 / 2 | 2 / 10 |
-| Guardar una nota de 3,7 KB | 1.26 | 4.91 | 3.9× | 8619 | 69727 | 8.1× | 8 / 2 | 2 / 17 |
+| Arrancar | 4.54 | 21.48 | 4.7× | 31714 | 247403 | 7.8× | 90 / 15 | 2+0+0 / 5+0+0 |
+| Escribir una letra | 0.25 | 0.70 | 2.7× | 2898 | 16060 | 5.5× | 4.3 / 2 | 0+0+0 / 0+0+0 |
+| Escribir en mitad de una nota de 3,7 KB | 0.46 | 0.84 | 1.8× | 11433 | 39880 | 3.5× | 10 / 3.4 | 0+0+0 / 0+0+0 |
+| Borrar una letra | 0.28 | 0.64 | 2.3× | 2953 | 15429 | 5.2× | 4.3 / 2 | 0+0+0 / 0+0+0 |
+| Nueva línea | 0.32 | 0.70 | 2.1× | 4074 | 18001 | 4.4× | 6.6 / 2 | 0+0+0 / 0+0+0 |
+| Mover el cursor | 0.30 | 0.72 | 2.4× | 2958 | 16159 | 5.5× | 4 / 2 | 0+0+0 / 0+0+0 |
+| Desplazar el texto, líneas completas | 0.82 | 1.50 | 1.8× | 42207 | 218452 | 5.2× | 29 / 8.1 | 0+0+0 / 0+0+0 |
+| Desplazar el texto una línea | 0.71 | 1.36 | 1.9× | 29886 | 62841 | 2.1× | 29 / 8 | 0+0+0 / 0+0+0 |
+| Desplazar a pantalla completa (NanoOS, en su ventana) | 0.30 | 1.38 | 4.6× | 4674 | 62832 | 13.4× | 10 / 8 | 0+0+0 / 0+0+0 |
+| Cambiar de ventana | 0.32 | 0.75 | 2.4× | 4531 | 19333 | 4.3× | 7.3 / 3 | 0+0+0 / 0+0+0 |
+| Tecla en la calculadora | 0.27 | 0.64 | 2.3× | 2366 | 12493 | 5.3× | 4 / 2 | 0+0+0 / 0+0+0 |
+| Guardar una nota corta | 1.21 | 2.91 | 2.4× | 6868 | 44810 | 6.5× | 8 / 2 | 0+2+0 / 3+6+2 |
+| Guardar una nota de 3,7 KB | 1.12 | 3.19 | 2.8× | 8642 | 62962 | 7.3× | 8 / 2 | 0+2+0 / 3+7+2 |
 
-Los milisegundos solo se comparan dentro de esta tabla: el ordenador de las medidas rinde distinto según el día. Esta vez los dos sistemas salen más lentos que en la versión anterior de este documento; para comparar dekeOS con su versión anterior están las tandas alternadas del [ADR 0004](adr/0004-colas-y-banda.md).
+Tiempos: medianas de 40 repeticiones por acción en 4 máquinas, y de 20 arranques. Las columnas de órdenes y disco van en el orden dekeOS / NanoOS; el disco, como lecturas + escrituras + FLUSH. Antes no se contaban los FLUSH.
 
-Tiempos: medianas de 40 repeticiones por acción en 4 máquinas, y de 20 arranques. Las columnas de órdenes y disco van en el orden dekeOS / NanoOS.
+Los milisegundos solo se comparan dentro de esta tabla: el ordenador de las medidas rinde distinto según el día. Para comparar dekeOS con su versión anterior están las tandas alternadas del [ADR 0004](adr/0004-colas-y-banda.md).
+
+## La cola
+
+| ms | P95 dekeOS | máx. dekeOS | A/A dekeOS | P95 NanoOS | máx. NanoOS | A/A NanoOS |
+|---|---:|---:|---:|---:|---:|---:|
+| Arrancar | 5.26 | 5.76 | 0.95 | 25.59 | 25.89 | 1.00 |
+| Escribir una letra | 0.91 | 1.44 | 1.14 | 1.36 | 1.56 | 1.00 |
+| Escribir en mitad de una nota de 3,7 KB | 0.79 | 0.80 | 1.02 | 1.49 | 1.68 | 1.00 |
+| Borrar una letra | 0.93 | 1.04 | 1.06 | 1.28 | 1.35 | 1.08 |
+| Nueva línea | 0.88 | 1.06 | 1.10 | 1.46 | 2.65 | 0.96 |
+| Mover el cursor | 0.76 | 0.92 | 1.12 | 1.32 | 1.41 | 1.15 |
+| Desplazar el texto, líneas completas | 1.12 | 1.17 | 0.95 | 1.82 | 1.92 | 0.96 |
+| Desplazar el texto una línea | 0.99 | 1.18 | 0.95 | 1.76 | 2.20 | 0.95 |
+| Desplazar a pantalla completa (NanoOS, en su ventana) | 0.53 | 0.69 | 1.11 | 1.81 | 2.26 | 1.04 |
+| Cambiar de ventana | 0.85 | 1.15 | 0.91 | 1.59 | 2.14 | 0.95 |
+| Tecla en la calculadora | 0.56 | 0.76 | 0.91 | 0.90 | 1.05 | 1.14 |
+| Guardar una nota corta | 1.87 | 2.17 | 1.03 | 4.58 | 5.43 | 1.04 |
+| Guardar una nota de 3,7 KB | 2.08 | 3.20 | 0.96 | 5.40 | 6.16 | 0.99 |
+
+Son las mismas muestras. Con 40 por acción el P99 sería el máximo, así que no se da. A/A divide la mediana de unas rondas entre la de las otras del mismo sistema: hasta un 15 % de diferencia es ruido.
+
+## Tamaño y reposo
 
 | | dekeOS | NanoOS |
 |---|---:|---:|
-| Imagen | 16.336 B | 86.664 B |
+| Imagen | 16.312 B | 86.656 B |
 | RAM mínima comprobada | 24 KiB (16 no arranca) | 216 KiB (208 no arranca) |
 | Instrucciones en 5 s de reposo | 0 | 0 |
 
-Con 216 KiB, su mínimo, NanoOS arranca casi igual: 25,7 ms y 248.687 instrucciones.
+Con 216 KiB, su mínimo, NanoOS arranca igual: 21,3 ms y 237.015 instrucciones.
 
 ## Cómo se mide
 
@@ -38,9 +60,9 @@ Con 216 KiB, su mínimo, NanoOS arranca casi igual: 25,7 ms y 248.687 instruccio
 
 ## Qué dicen
 
-- Donde más gana dekeOS es en arrancar y guardar. Guardar son dos escrituras, mida lo que mida la nota; NanoOS lee y escribe FAT y directorio.
-- Al escribir hace casi 6 veces menos instrucciones, pero responde solo 2,4 veces antes: el resto del tiempo es de QEMU.
-- **Desplazar el texto en su ventana** es donde menos gana (2 veces). A pantalla completa son 4,4, porque se mueve la vista de la GPU ([ADR 0002](adr/0002-pantalla-completa.md)). No es cálculo: la banda donde se dibuja solo admite tres filas de texto, y cada vez que se llena la CPU duerme hasta que la GPU la lee. Son 6 o 7 esperas; con dos filas eran 11 ([ADR 0004](adr/0004-colas-y-banda.md)).
+- Donde más gana dekeOS es en arrancar y guardar. Guardar son dos escrituras, mida lo que mida la nota; NanoOS lee y escribe FAT y directorio. Con las escrituras agrupadas de su hito 36, la ventaja en la nota larga baja de 3,9 a 2,8 veces.
+- Al escribir hace casi 6 veces menos instrucciones, pero responde solo 2,7 veces antes: el resto del tiempo es de QEMU.
+- **Desplazar el texto en su ventana** es donde menos gana (1,9 veces). A pantalla completa son 4,6, porque se mueve la vista de la GPU ([ADR 0002](adr/0002-pantalla-completa.md)). No es cálculo: la banda donde se dibuja solo admite tres filas de texto, y cada vez que se llena la CPU duerme hasta que la GPU la lee. Son 6 o 7 esperas; con dos filas eran 11 ([ADR 0004](adr/0004-colas-y-banda.md)).
 
 ## El juego
 

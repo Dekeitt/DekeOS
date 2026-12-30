@@ -1,6 +1,6 @@
 # dekeOS
 
-Un sistema operativo con escritorio que ocupa **16.336 bytes** y funciona con **24 KiB de RAM**.
+Un sistema operativo con escritorio que ocupa **16.312 bytes** y funciona con **24 KiB de RAM**.
 Nace de [NanoOS](https://github.com/Dekeitt/nano-os), pero no comparte su código: cambia la arquitectura entera.
 
 ![Escritorio de dekeOS](docs/escritorio.png)
@@ -10,18 +10,18 @@ Todo se guarda solo: al volver a encender, cada ventana y cada nota están donde
 
 ## Frente a NanoOS
 
-Mismo ordenador, mismo QEMU 8.2.2. Medianas:
+Mismo ordenador, mismo QEMU 8.2.2, NanoOS del hito 36. Medianas:
 
 | | dekeOS | NanoOS | |
 |---|---:|---:|---:|
-| Imagen | 16.336 B | 86.664 B | 5,3 veces menos |
+| Imagen | 16.312 B | 86.656 B | 5,3 veces menos |
 | RAM mínima | 24 KiB | 216 KiB | 9 veces menos |
-| Arrancar hasta el escritorio (sin contar QEMU) | 5,3 ms | 24,8 ms | 4,7 veces menos |
-| Guardar una nota de 3,7 KB | 1,26 ms | 4,91 ms | 3,9 veces menos |
-| Mostrar una letra escrita | 0,38 ms | 0,93 ms | 2,4 veces menos |
-| Desplazar el texto una línea, en su ventana | 0,87 ms | 1,72 ms | 2,0 veces menos |
-| Lo mismo con dekeOS a pantalla completa | 0,38 ms | 1,70 ms | 4,4 veces menos |
-| Cambiar de ventana | 0,37 ms | 0,87 ms | 2,4 veces menos |
+| Arrancar hasta el escritorio (sin contar QEMU) | 4,5 ms | 21,5 ms | 4,7 veces menos |
+| Guardar una nota de 3,7 KB | 1,12 ms | 3,19 ms | 2,8 veces menos |
+| Mostrar una letra escrita | 0,25 ms | 0,70 ms | 2,7 veces menos |
+| Desplazar el texto una línea, en su ventana | 0,71 ms | 1,36 ms | 1,9 veces menos |
+| Lo mismo con dekeOS a pantalla completa | 0,30 ms | 1,38 ms | 4,6 veces menos |
+| Cambiar de ventana | 0,32 ms | 0,75 ms | 2,4 veces menos |
 
 Tabla completa, método y límites en [docs/rendimiento.md](docs/rendimiento.md).
 
@@ -52,7 +52,7 @@ El razonamiento completo está en [docs/adr](docs/adr).
 Hacen falta Zig 0.15.2, Python 3 y `qemu-system-aarch64`.
 
     zig build run      # abre una ventana; guarda en dekeos.img
-    zig build test     # 52 pruebas de extremo a extremo
+    zig build test     # 54 pruebas de extremo a extremo
     zig build count    # instrucciones por función (requiere cc y aarch64-linux-gnu-nm)
 
 | Tecla | Qué hace |
