@@ -30,7 +30,7 @@ Los rectángulos son un vector (x0, y0, −x1, −y1): unir es un mínimo, recor
 
 ### Dispositivos: colas inmóviles
 
-Cada posición de una cola VirtIO usa siempre el mismo descriptor. Pedir algo es rellenar la orden y avanzar un índice. Esto depende de que QEMU complete las peticiones en orden, cosa que VirtIO no garantiza sin negociar `VIRTIO_F_IN_ORDER`: es lo primero que habría que revisar en otro hipervisor o en una placa.
+Cada posición de una cola VirtIO usa siempre el mismo descriptor. Pedir algo es rellenar la orden y avanzar un índice. Esto depende de que QEMU complete las peticiones en orden, cosa que VirtIO no garantiza sin negociar `VIRTIO_F_IN_ORDER`: es lo primero que habría que revisar en otro hipervisor o en una placa. (Ya no: desde el [ADR 0004](0004-colas-y-banda.md) se admite cualquier orden.)
 
 Las interrupciones están enmascaradas y solo despiertan a `wfi`. No hay contexto que salvar.
 

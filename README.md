@@ -1,6 +1,6 @@
 # dekeOS
 
-Un sistema operativo con escritorio que ocupa **16.221 bytes** y funciona con **24 KiB de RAM**.
+Un sistema operativo con escritorio que ocupa **16.336 bytes** y funciona con **24 KiB de RAM**.
 Nace de [NanoOS](https://github.com/Dekeitt/nano-os), pero no comparte su código: cambia la arquitectura entera.
 
 ![Escritorio de dekeOS](docs/escritorio.png)
@@ -14,14 +14,14 @@ Mismo ordenador, mismo QEMU 8.2.2. Medianas:
 
 | | dekeOS | NanoOS | |
 |---|---:|---:|---:|
-| Imagen | 16.221 B | 86.664 B | 5,3 veces menos |
+| Imagen | 16.336 B | 86.664 B | 5,3 veces menos |
 | RAM mínima | 24 KiB | 216 KiB | 9 veces menos |
-| Arrancar hasta el escritorio (sin contar QEMU) | 4,3 ms | 21,4 ms | 5,0 veces menos |
-| Guardar una nota de 3,7 KB | 0,95 ms | 3,61 ms | 3,8 veces menos |
-| Mostrar una letra escrita | 0,23 ms | 0,58 ms | 2,6 veces menos |
-| Desplazar el texto una línea, en su ventana | 0,77 ms | 1,28 ms | 1,6 veces menos |
-| Lo mismo con dekeOS a pantalla completa | 0,26 ms | 1,26 ms | 4,8 veces menos |
-| Cambiar de ventana | 0,27 ms | 0,71 ms | 2,6 veces menos |
+| Arrancar hasta el escritorio (sin contar QEMU) | 5,3 ms | 24,8 ms | 4,7 veces menos |
+| Guardar una nota de 3,7 KB | 1,26 ms | 4,91 ms | 3,9 veces menos |
+| Mostrar una letra escrita | 0,38 ms | 0,93 ms | 2,4 veces menos |
+| Desplazar el texto una línea, en su ventana | 0,87 ms | 1,72 ms | 2,0 veces menos |
+| Lo mismo con dekeOS a pantalla completa | 0,38 ms | 1,70 ms | 4,4 veces menos |
+| Cambiar de ventana | 0,37 ms | 0,87 ms | 2,4 veces menos |
 
 Tabla completa, método y límites en [docs/rendimiento.md](docs/rendimiento.md).
 
@@ -29,7 +29,7 @@ Tabla completa, método y límites en [docs/rendimiento.md](docs/rendimiento.md)
 
 - **No se carga.** La imagen se ejecuta donde está, en la flash. No hay cargador, ni copia, ni ELF.
 - **No tiene la pantalla en memoria.** Un fotograma de 320×240 son 300 KiB. La GPU lee de una lista de tramos en la que muchas filas apuntan a la misma línea de color: rellenar un rectángulo es una orden, y la CPU no escribe ni un píxel.
-- **El ratón no repinta nada.** Es un puntero por hardware: moverlo cuesta unas 350 instrucciones.
+- **El ratón no repinta nada.** Es un puntero por hardware: moverlo cuesta unas 390 instrucciones.
 - **A pantalla completa, desplazar no es repintar.** Como en la Game Boy, se mueve la vista sobre una imagen más alta y solo se dibuja la fila que entra.
 - **No hay procesos, llamadas al sistema ni manejadores de interrupciones.** Un bucle, y la CPU duerme entre sucesos.
 - **El disco guarda la sesión, no archivos.** Se escribe siempre en el hueco libre y se cambia de sesión con un solo sector: un corte de corriente deja la versión anterior.
@@ -52,7 +52,7 @@ El razonamiento completo está en [docs/adr](docs/adr).
 Hacen falta Zig 0.15.2, Python 3 y `qemu-system-aarch64`.
 
     zig build run      # abre una ventana; guarda en dekeos.img
-    zig build test     # 48 pruebas de extremo a extremo
+    zig build test     # 52 pruebas de extremo a extremo
     zig build count    # instrucciones por función (requiere cc y aarch64-linux-gnu-nm)
 
 | Tecla | Qué hace |

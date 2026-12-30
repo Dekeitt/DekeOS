@@ -57,13 +57,22 @@ Decisión, variante y medidas en el [ADR 0003](adr/0003-chip8.md). 48 de 48 prue
 - La primera versión pasaba de 16 KiB por 573 bytes: borrar la pantalla había arrastrado un `memset` de 544.
 - No se ha probado ningún juego clásico, solo el propio y la batería.
 
+## 2026-12-30: párrafos largos, menos esperas, colas sin orden y ráfagas
+
+Las cuatro mejoras para dekeOS de [nano-os#50](https://github.com/Dekeitt/nano-os/issues/50). Decisión, medidas y lo que empeora, en el [ADR 0004](adr/0004-colas-y-banda.md). 52 de 52 pruebas en QEMU 8.2.2, también con 20 a la vez. **No se ha probado en QEMU 10**, a diferencia de las versiones anteriores.
+
+- **Desorden de verdad:** QEMU siempre devuelve las peticiones en orden, así que las pruebas traen una GPU y un teclado propios (`tests/devices.py`, vhost-user) que las devuelven barajadas y con retraso, a veces con error, y comprueban que el sistema no toque nada que aún no haya recuperado. La versión anterior falla las dos: volvía a pedir descriptores en uso y descolocaba las letras.
+- **Ráfagas y orden:** con un disco que tarda un segundo por escritura, 24 teclas seguidas llegan enteras, y cada una va a la ventana del clic anterior a ella.
+- **Las pruebas suponían** que una tecla leída era una tecla atendida. Ya no es así, y `handled()` mira también la cola nueva.
+- De once errores introducidos a propósito, dos no se detectaban al principio (los descriptores del puntero y la rueda del ratón tomada por un movimiento). Reforzadas las pruebas, se detectan los once.
+- Un fallo encontrado leyendo el código generado, antes de probarlo: en Zig `|` y `&` tienen la misma precedencia, y se perdía el tipo de cada suceso.
+
 ## Pendiente
 
-- Un párrafo de miles de letras sin saltos se recorre entero hacia atrás en cada tecla (unas 122.600 instrucciones al desplazar una nota de 3,7 KB así).
 - Mover el cursor sin escribir no se guarda hasta el siguiente cambio.
-- Quedan 163 bytes hasta el límite de imagen y 240 de RAM.
+- Quedan 48 bytes hasta el límite de imagen y 48 de RAM.
 - Medir el desplazamiento a pantalla completa con una pantalla conectada.
 - Ninguna prueba en hardware físico ni con KVM.
-- Las colas suponen que el dispositivo completa en orden (ADR 0001).
-- Entre un clic y una tecla separados por microsegundos no se garantiza el orden.
-- Más de 8 teclas mientras el sistema está ocupado se pierden: es lo que cabe en la cola.
+- Repetir las pruebas en QEMU 10.
+- Entre un clic y una tecla que llegan a la vez, sin que el sistema despierte entre medias, no se garantiza el orden: son dos colas sin marca de hora.
+- Más de 24 teclas durante una espera, u 8 mientras calcula, se pierden y no hay forma de saberlo: las tira QEMU.
