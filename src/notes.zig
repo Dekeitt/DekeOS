@@ -3,7 +3,6 @@ const std = @import("std");
 const disk = @import("disk.zig");
 const draw = @import("draw.zig");
 const main = @import("main.zig");
-const options = @import("options");
 
 /// Medidas de la ventana, o de la pantalla entera: 24 filas de 10 píxeles la llenan justa.
 const Layout = struct { columns: usize, rows: usize, line: i32, first: i32 };
@@ -13,8 +12,8 @@ var line: i32 = undefined;
 var first: i32 = undefined;
 const left = 4;
 
-pub fn arrange(full: bool) void {
-    const l: Layout = if (full) .{ .columns = 52, .rows = 24, .line = 10, .first = 1 } else .{ .columns = 26, .rows = 21, .line = 9, .first = 17 };
+pub fn arrange() void {
+    const l: Layout = if (main.full()) .{ .columns = 52, .rows = 24, .line = 10, .first = 1 } else .{ .columns = 26, .rows = 21, .line = 9, .first = 17 };
     columns = l.columns;
     rows = l.rows;
     line = l.line;
@@ -95,10 +94,10 @@ fn go(to: usize, lines: bool) void {
     const moved = follow();
     if (moved != 0) {
         // A pantalla completa se mueve la vista y solo se dibuja lo que entra.
-        const before = @as(i32, @intCast(old_row)) - moved;
-        if (!main.full or !options.pan or (moved != 1 and moved != -1) or before < 0) return damageRows(0, rows, 0);
+        if (!main.full() or (moved != 1 and moved != -1)) return damageRows(0, rows, 0);
         main.pan(moved * line);
-        const row: usize = @intCast(before);
+        // Una tecla mueve el cursor una fila como mucho: la suya de antes sigue a la vista.
+        const row: usize = @intCast(@as(i32, @intCast(old_row)) - moved);
         if (lines) return damageRows(@min(row, caret_row), rows, 0);
         damageText(row, row + 1, old_column, old_column); // el cursor viejo
         return damageRows(caret_row, caret_row + 1, 0);

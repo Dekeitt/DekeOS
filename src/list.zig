@@ -15,7 +15,7 @@ pub fn click(y: i32) void {
     if (row >= 0 and row < disk.notes) main.openNote(@intCast(row));
 }
 pub fn damageRow(i: u8) void {
-    if (main.full) return;
+    if (main.full()) return;
     const o = main.origin(.list);
     const y = o.y + 15 + @as(i32, i) * 10;
     main.damage(draw.rect(o.x + 3, y, o.x + 122, y + 10));

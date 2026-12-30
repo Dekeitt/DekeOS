@@ -151,6 +151,11 @@ class Machine:
         for state in ([True, False] if down is None else [down]):
             self.send({"type": "key", "data": {"down": state, "key": {"type": "qcode", "data": name}}})
 
+    def together(self, *names):
+        """Varias teclas en un solo grupo: el sistema las lee juntas y repinta una vez."""
+        self.send(*({"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": n}}}
+                    for n in names for down in (True, False)))
+
     def type(self, text):
         for c in text:
             upper = c in SHIFTED or c.isupper()

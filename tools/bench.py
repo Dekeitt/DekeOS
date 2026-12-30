@@ -29,7 +29,6 @@ import machine
 
 NAMES = ["dekeOS", "NanoOS"]
 HELLO = ["h", "o", "l", "a", "spc", "m", "u", "n", "d", "o"]
-HELLO = ["h", "o", "l", "a", "spc", "m", "u", "n", "d", "o"]
 SHORT = b"Lista de la compra\nPan, leche y huevos\nPilas\n"
 LONG = b"".join(b"linea %03d del texto\n" % i for i in range(180))  # 3.780 bytes
 DENSE = b"".join(b"%06d " % i for i in range(540))  # 3.780 bytes sin saltos: filas completas
@@ -125,6 +124,7 @@ SCENES = {
     "Mover el cursor": (SHORT + b"abcdefghijkl", {}, [], ["left"]),
     "Desplazar el texto, líneas completas": (DENSE, {"dekeOS": ["up"] * 21, "NanoOS": ["up"] * 14}, [], ["up"]),
     "Desplazar el texto una línea": (LONG, {"dekeOS": ["up"] * 21, "NanoOS": ["up"] * 14}, [], ["up"]),
+    "Desplazar a pantalla completa (NanoOS, en su ventana)": (LONG, {"dekeOS": ["f11"] + ["up"] * 24, "NanoOS": ["up"] * 14}, [], ["up"]),
     "Cambiar de ventana": (SHORT, {}, [], ["tab"]),
     "Tecla en la calculadora": (SHORT, {"dekeOS": ["tab", "tab"], "NanoOS": ["tab"]}, [], list("7c")),
     "Guardar una nota corta": (SHORT, {}, ["a"], ["f2"]),

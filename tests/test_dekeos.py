@@ -35,10 +35,10 @@ def fields(image):
     """La sesión vigente, campo a campo."""
     s = disk.sessions(image)[-1][2]
     windows = struct.unpack_from("<6h", s, 200)
-    note, cursor, top, total, entry, operator, fresh, failed = struct.unpack_from("<BHHqqBBB", s, 215)
+    note, cursor, top, total, entry, operator, fresh, failed, full = struct.unpack_from("<BHHqqBBBB", s, 215)
     return {"serial": struct.unpack_from("<I", s, 4)[0], "windows": [windows[i:i + 2] for i in (0, 2, 4)],
             "order": tuple(s[212:215]), "note": note, "cursor": cursor, "top": top, "total": total,
-            "entry": entry, "failed": failed}
+            "entry": entry, "failed": failed, "full": full}
 
 
 class Case(unittest.TestCase):
@@ -104,6 +104,20 @@ class Case(unittest.TestCase):
             self.fail(f"repintado incompleto en las filas {rows}")
 
 
+    def same_after_reset_full(self, m):
+        """Lo mismo a pantalla completa, donde no hay letrero: cuenta la pantalla final."""
+        self.assertEqual(fields(self.saved(m))["full"], 1)
+        now = m.settled()
+        m.qmp("system_reset")
+        m.wait_serial(b"D" * (m.serial.count(b"D") + 1))
+        deadline = time.monotonic() + 5
+        while (again := m.settled()) != now and time.monotonic() < deadline:
+            pass
+        rows = [y for y in range(HEIGHT) if now[y * WIDTH * 3:(y + 1) * WIDTH * 3] != again[y * WIDTH * 3:(y + 1) * WIDTH * 3]]
+        self.assertEqual(rows, [], "repintado incompleto en estas filas")
+        return now
+
+
 class Boot(Case):
     def test_desktop(self):
         m = self.boot()
@@ -118,7 +132,7 @@ class Boot(Case):
 
     def test_memory(self):
         """24 KiB bastan y 16 no (QEMU redondea a múltiplos de 8)."""
-        self.assertLessEqual(ROM.stat().st_size, 12 * 1024)
+        self.assertLessEqual(ROM.stat().st_size, 14 * 1024)
         small = self.boot(memory="16K", wait=False)
         with self.assertRaises(AssertionError):
             small.wait_serial(b"D", 1)
@@ -201,11 +215,14 @@ class Editor(Case):
             return t, len(t) if n is None else min(n + at - s, self.last(t, n))
         return t, {"left": max(at - 1, 0), "right": min(at + 1, len(t)), "home": s, "end": self.last(t, s)}[action]
 
-    def fuzz(self, seed, text):
+    def fuzz(self, seed, text, full=False):
         r = random.Random(seed)
         self.image.write_bytes(disk.new(text.encode()))
         m = self.boot()
-        at = 0
+        if full:
+            self.COLUMNS = 52
+            m.key("f11")
+        at, way = 0, True
         for _ in range(6):
             for _ in range(50):
                 action = r.choice(["back", "del", "up", "down", "left", "right", "home", "end", "\n"]) if r.random() < 0.45 \
@@ -220,7 +237,28 @@ class Editor(Case):
             image = self.saved(m)
             self.assertEqual(disk.read(image, 0).decode(), text)
             self.assertEqual(fields(image)["cursor"], at)
-            self.same_after_reset(m)
+            if full:
+                # Recorre la nota dando vueltas al anillo, con ediciones entre medias y sin
+                # esperar: así quedan repintados pendientes cuando la vista se mueve.
+                for _ in range(8):
+                    for _ in range(r.choice([1, 2, 5, 30, 50])):
+                        key = "down" if r.random() < (0.9 if way else 0.1) else "up"
+                        text, at = self.apply(text, at, key)
+                        m.key(key)
+                    for action in r.choice([[], ["\n"], ["back"], ["a", "\n"], ["del", "b"]]):
+                        text, at = self.apply(text, at, action)
+                        m.type(action) if len(action) == 1 else m.key(KEYS[action])
+                    group = [r.choice(["a", "b", "back", "del"]), "down" if way else "up", "down" if way else "up"]
+                    for action in group:
+                        text, at = self.apply(text, at, action)
+                    m.together(*(KEYS.get(a, a) for a in group))
+                    if r.random() < 0.4:
+                        way = not way
+                m.type("x")  # mover el cursor sin escribir no se guarda
+                text, at = self.apply(text, at, "x")
+                self.same_after_reset_full(m)
+            else:
+                self.same_after_reset(m)
 
     def test_fuzz_short(self):
         self.fuzz(1, "")
@@ -230,6 +268,65 @@ class Editor(Case):
 
     def test_fuzz_lines(self):
         self.fuzz(3, "".join("n" * (i % 53) + "\n" for i in range(60)))
+
+    def test_fuzz_screen_wrapped(self):
+        self.fuzz(12, "palabra " * 300, full=True)
+
+    def test_fuzz_screen_lines(self):
+        self.fuzz(13, "".join("n" * (i * 7 % 105) + "\n" for i in range(60)), full=True)
+
+    def test_scroll_draws_one_row(self):
+        """A pantalla completa, desplazar mueve la vista: no repinta las demás filas."""
+        self.image.write_bytes(disk.new(b"".join(b"linea %d\n" % i for i in range(100))))
+        log = self.work / "log"
+        m = self.boot(extra=["-D", str(log), "-trace", "virtio_gpu_cmd_*"])
+        m.key("f11")
+        for _ in range(30):
+            m.key("down")
+            m.handled()
+        m.settled()
+        before = log.read_text().count("\n")
+        for _ in range(20):
+            m.key("down")
+            m.handled()
+        m.settled()
+        new = log.read_text().split("\n")[before:]
+        self.assertEqual(sum("set_scanout" in l for l in new), 20)
+        self.assertLessEqual(len(new), 20 * 12)
+        m.type("x")
+        self.same_after_reset_full(m)
+
+    def test_screen_mode(self):
+        """F11 y Tab vuelven a las mismas ventanas, y el ratón sigue situando el cursor."""
+        m = self.boot()
+        windows = m.settled()
+        m.key("f11")
+        m.click(4 + 6 * 3, 1 + 10 * 2 + 3)
+        m.type("*")
+        self.assertEqual(disk.read(self.saved(m), 0), disk.WELCOME.replace(b"Escribe", b"Esc*ribe"))
+        SCREENS.mkdir(parents=True, exist_ok=True)
+        from machine import png
+        (SCREENS / "pantalla.png").write_bytes(png(self.same_after_reset_full(m), 2))
+        m.key("backspace")
+        m.key("tab")
+        self.assertEqual(fields(self.saved(m))["full"], 0)
+        self.assertEqual(area(m.settled(), 180, 14, WIDTH, HEIGHT), area(windows, 180, 14, WIDTH, HEIGHT))
+        self.same_after_reset(m)
+
+    def test_screen_while_dragging(self):
+        """Una ventana cogida se suelta al pasar a pantalla completa."""
+        m = self.boot()
+        m.type("a")
+        before = fields(self.saved(m))["windows"]
+        m.move(200, 27)
+        m.button(True)
+        m.key("f11")
+        m.move(100, 100)
+        m.button(False)
+        self.same_after_reset_full(m)
+        m.key("f11")
+        self.assertEqual(fields(self.saved(m))["windows"], before)
+        self.same_after_reset(m)
 
     def test_full(self):
         """Una nota llena no admite más ni pisa lo que hay detrás."""
@@ -507,6 +604,21 @@ class Durability(Case):
         # El reintento tampoco pisa la nota de la que depende la sesión anterior.
         self.assertEqual(disk.read(original[:1024] + retried[1024:], 0), disk.WELCOME)
         m.stop()
+
+    def test_error_leaves_full_screen(self):
+        """A pantalla completa no hay letrero: si no se puede guardar, vuelven las ventanas."""
+        m = self.boot(image=f"{self.image},readonly=on")
+        m.type("a")
+        self.saved(m)
+        failed = m.settled(0.1)
+        self.assertNotEqual(area(failed, *LABEL), self.reference_label())
+        m.key("f11")
+        m.type("b")
+        m.key("f2")
+        m.key("backspace")
+        m.handled()
+        self.wait_label(m, area(failed, *LABEL))
+        self.assertEqual(area(m.settled(0.1), 180, 14, WIDTH, HEIGHT), area(failed, 180, 14, WIDTH, HEIGHT))
 
     def test_read_only(self):
         original = self.disk()

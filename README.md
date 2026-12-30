@@ -1,12 +1,12 @@
 # dekeOS
 
-Un sistema operativo con escritorio que ocupa **12.268 bytes** y funciona con **24 KiB de RAM**.
+Un sistema operativo con escritorio que ocupa **13.436 bytes** y funciona con **24 KiB de RAM**.
 Nace de [NanoOS](https://github.com/Dekeitt/nano-os), pero no comparte su código: cambia la arquitectura entera.
 
 ![Escritorio de dekeOS](docs/escritorio.png)
 
 Tiene ventanas que se mueven y se solapan, ratón, un editor con ocho notas y una calculadora.
-Todo se guarda solo: al volver a encender, cada ventana, cada nota y el cursor están donde los dejaste.
+Todo se guarda solo: al volver a encender, cada ventana y cada nota están donde las dejaste, y el cursor, donde estaba al último cambio.
 
 ## Frente a NanoOS
 
@@ -14,13 +14,14 @@ Mismo ordenador, mismo QEMU 8.2.2. Medianas:
 
 | | dekeOS | NanoOS | |
 |---|---:|---:|---:|
-| Imagen | 12.268 B | 86.664 B | 7,1 veces menos |
+| Imagen | 13.436 B | 86.664 B | 6,5 veces menos |
 | RAM mínima | 24 KiB | 216 KiB | 9 veces menos |
-| Arrancar hasta el escritorio (sin contar QEMU) | 8,3 ms | 38,7 ms | 4,7 veces menos |
-| Guardar una nota de 3,7 KB | 2,0 ms | 7,8 ms | 3,9 veces menos |
-| Mostrar una letra escrita | 0,52 ms | 1,27 ms | 2,5 veces menos |
-| Desplazar el texto una línea | 1,3 ms | 2,0 ms | 1,5 veces menos |
-| Cambiar de ventana | 0,47 ms | 1,27 ms | 2,7 veces menos |
+| Arrancar hasta el escritorio (sin contar QEMU) | 8,1 ms | 37,2 ms | 4,6 veces menos |
+| Guardar una nota de 3,7 KB | 2,8 ms | 10,0 ms | 3,5 veces menos |
+| Mostrar una letra escrita | 0,50 ms | 1,21 ms | 2,4 veces menos |
+| Desplazar el texto una línea, en su ventana | 1,6 ms | 2,3 ms | 1,4 veces menos |
+| Lo mismo con dekeOS a pantalla completa | 0,57 ms | 2,35 ms | 4,1 veces menos |
+| Cambiar de ventana | 0,52 ms | 1,54 ms | 2,9 veces menos |
 
 Tabla completa, método y límites en [docs/rendimiento.md](docs/rendimiento.md).
 
@@ -28,12 +29,13 @@ Tabla completa, método y límites en [docs/rendimiento.md](docs/rendimiento.md)
 
 - **No se carga.** La imagen se ejecuta donde está, en la flash. No hay cargador, ni copia, ni ELF.
 - **No tiene la pantalla en memoria.** Un fotograma de 320×240 son 300 KiB. La GPU lee de una lista de tramos en la que muchas filas apuntan a la misma línea de color: rellenar un rectángulo es una orden, y la CPU no escribe ni un píxel.
-- **El ratón no repinta nada.** Es un puntero por hardware: moverlo cuesta unas 345 instrucciones.
+- **El ratón no repinta nada.** Es un puntero por hardware: moverlo cuesta unas 350 instrucciones.
+- **A pantalla completa, desplazar no es repintar.** Como en la Game Boy, se mueve la vista sobre una imagen más alta y solo se dibuja la fila que entra.
 - **No hay procesos, llamadas al sistema ni manejadores de interrupciones.** Un bucle, y la CPU duerme entre sucesos.
 - **El disco guarda la sesión, no archivos.** Se escribe siempre en el hueco libre y se cambia de sesión con un solo sector: un corte de corriente deja la versión anterior.
 - **Un fallo es un reinicio.** Cualquier acceso inválido vuelve a arrancar desde ROM y recupera la sesión.
 
-El razonamiento completo está en [docs/adr/0001-arquitectura.md](docs/adr/0001-arquitectura.md).
+El razonamiento completo está en [docs/adr](docs/adr).
 
 ## Lo que se pierde
 
@@ -50,12 +52,13 @@ El razonamiento completo está en [docs/adr/0001-arquitectura.md](docs/adr/0001-
 Hacen falta Zig 0.15.2, Python 3 y `qemu-system-aarch64`.
 
     zig build run      # abre una ventana; guarda en dekeos.img
-    zig build test     # 27 pruebas de extremo a extremo
+    zig build test     # 33 pruebas de extremo a extremo
     zig build count    # instrucciones por función (requiere cc y aarch64-linux-gnu-nm)
 
 | Tecla | Qué hace |
 |---|---|
 | Tab | cambia de ventana |
+| F11 | abre el editor a pantalla completa; F11 o Tab vuelven |
 | F2 | guarda ya |
 | Flechas, Inicio, Fin, Supr | mueven el cursor; en Archivo, arriba y abajo cambian de nota |
 | C | en la calculadora, borra |

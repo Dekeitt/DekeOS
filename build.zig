@@ -18,9 +18,6 @@ pub fn build(b: *std.Build) void {
         .stack_protector = false,
         .pic = false,
     });
-    const options = b.addOptions();
-    options.addOption(bool, "pan", b.option(bool, "pan", "Desplazar moviendo la vista de la GPU") orelse true);
-    module.addOptions("options", options);
     module.addAssemblyFile(b.path("src/start.S"));
     const elf = b.addExecutable(.{ .name = "dekeos.elf", .root_module = module, .linkage = .static });
     elf.setLinkerScript(b.path("src/link.ld"));

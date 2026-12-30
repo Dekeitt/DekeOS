@@ -28,7 +28,8 @@ pub const Session = extern struct {
     operator: u8,
     fresh: u8,
     failed: u8,
-    unused: [512 - 239]u8,
+    full: u8, // el editor ocupa la pantalla; en discos anteriores es cero
+    unused: [512 - 240]u8,
 };
 comptime {
     if (@sizeOf(Session) != 512) @compileError("la sesión ocupa un sector");
@@ -36,7 +37,7 @@ comptime {
 
 var session_storage: Session align(16) = undefined;
 pub const session = &session_storage;
-var text_storage: [capacity + 64]u8 align(16) linksection(".pixels") = undefined; // margen para leer de 32 en 32
+var text_storage: [capacity + 64]u8 align(16) linksection(".pixels") = undefined; // margen para leer de 32 en 32 hasta dos veces
 pub const text = &text_storage;
 pub var len: usize = undefined;
 pub var present: bool = undefined;
