@@ -451,6 +451,8 @@ class Desktop(Case):
             m.qmp("input-send-event", events=[{"type": "rel", "data": {"axis": "x", "value": 40}},
                                               {"type": "rel", "data": {"axis": "y", "value": -46}}])
             time.sleep(0.02)
+        for _ in range(100):  # la rueda también es un movimiento, pero no del puntero
+            m.send({"type": "btn", "data": {"button": "wheel-down", "down": True}})
         m.button(True)
         m.button(False)
         self.assertEqual(fields(self.saved(m))["order"][2], 1)
@@ -927,6 +929,44 @@ class Disorder(Case):
         self.assertEqual(keyboard.errors, [])
         self.assertGreater(keyboard.disordered, 100)
         self.assertEqual(m.serial, b"D")
+
+
+class SlowDisk(Case):
+    """Un disco que tarda un segundo por escritura: lo que llega entre tanto no se pierde."""
+
+    def stalled(self):
+        m = self.boot(image=f"{self.image},throttling.iops-write=1")
+        m.type("a")
+        m.key("f2")
+        return m
+
+    def still(self, m):
+        """Ya está todo recogido y el disco sigue sin terminar."""
+        m.drain()
+        self.assertEqual(disk.read(self.disk(), 0), disk.WELCOME)
+
+    def test_burst(self):
+        """24 teclas durante la espera: antes cabían 8."""
+        m = self.stalled()
+        m.type("bcdefghijklmnop")  # con F2, 16 teclas
+        self.still(m)
+        m.type("qrstuvw")
+        self.assertEqual(disk.read(self.disk(), 0), disk.WELCOME)
+        m.drain()
+        self.assertEqual(disk.read(self.saved(m), 0), b"abcdefghijklmnopqrstuvw" + disk.WELCOME)
+
+    def test_order(self):
+        """Clics y teclas van por colas distintas, pero cada tecla va a la ventana del clic
+        anterior a ella y no a la del siguiente."""
+        m = self.stalled()
+        for x, c in ((200, "7"), (15, "x"), (200, "8"), (15, "y")):
+            m.click(x, 27)
+            m.type(c)
+        self.still(m)
+        image = self.saved(m)
+        self.assertEqual(disk.read(image, 0), b"axy" + disk.WELCOME)
+        self.assertEqual(fields(image)["entry"], 78)
+        self.same_after_reset(m)
 
 
 class Durability(Case):

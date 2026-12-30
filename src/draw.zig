@@ -89,7 +89,7 @@ pub fn kick() void {
 /// Espera a que la GPU haya leído todo lo pedido.
 pub fn sync() void {
     kick();
-    while (queue.done() != next) hw.wait();
+    while (queue.done() != next) hw.waitBusy();
 }
 /// Descriptor para la orden siguiente. Si no queda ninguno, espera.
 noinline fn reserve() u16 {

@@ -59,7 +59,7 @@ fn start(kind: u32, sector: u64, address: u64, size: usize) void {
     queue.kick(dev, 0);
 }
 fn finish() bool {
-    while (queue.done() != queue.avail.idx) hw.wait();
+    while (queue.done() != queue.avail.idx) hw.waitBusy();
     return @as(*volatile u8, &status).* == 0;
 }
 

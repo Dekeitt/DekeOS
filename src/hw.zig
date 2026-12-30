@@ -1,5 +1,7 @@
 //! GIC, reloj y VirtIO 1.x por MMIO. No hay manejadores: las interrupciones están
 //! enmascaradas y solo sirven para despertar a `wfi`.
+const main = @import("main.zig");
+
 pub const ram_delta: usize = 0x40000000 - 0xa00000;
 const slots: usize = 0x600000;
 const gicd: usize = 0x200000;
@@ -55,6 +57,11 @@ pub fn wait() void {
         asm volatile ("msr cntv_ctl_el0, xzr\nisb");
         timer_fired = true;
     } else if (id < 80) reg(slots + 0x64 + (id - 48) * 0x200).* = 3;
+}
+/// Lo mismo cuando se espera a otro dispositivo: mientras, la entrada no se pierde.
+pub inline fn waitBusy() void {
+    wait();
+    main.collect();
 }
 
 const Desc = extern struct { addr: u64, len: u32, flags: u16, next: u16 };

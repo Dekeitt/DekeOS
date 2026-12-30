@@ -18,6 +18,10 @@ const Events = struct {
 };
 var inputs: [2]Events = undefined;
 var input_count: usize = undefined;
+/// Sucesos recogidos y sin atender, sin los de fin de grupo.
+var waiting: [32]packed struct(u32) { what: u16, value: i16 } = undefined;
+var first: u16 = undefined;
+var last: u16 = undefined;
 
 pub const App = enum(u8) { notes, calc, list };
 const sizes = [3]struct { w: i32, h: i32, title: []const u8 }{
@@ -282,31 +286,41 @@ fn settle() void {
         touched();
     }
 }
-fn poll() bool {
-    var any = false;
+/// Recoge la entrada en el orden en que llega. Se llama también cada vez que se
+/// despierta esperando al disco o a la GPU: así las colas no se llenan y una tecla no adelanta a
+/// un clic anterior. Lo que no cabe se queda en su cola.
+pub fn collect() void {
     for (inputs[0..input_count]) |*in| {
-        while (in.seen != in.queue.done()) {
+        while (in.seen != in.queue.done() and last -% first != waiting.len) {
             const e = (&in.buffer)[in.queue.take(in.seen, keys_ahead)];
             in.seen +%= 1;
             in.queue.publish(in.seen +% keys_ahead);
-            any = true;
-            switch (e.kind) {
-                1 => {
-                    settle();
-                    key(e.code, e.value);
-                },
-                2 => if (e.code < 2) {
-                    mouse[e.code] +%= e.value;
-                },
-                3 => if (e.code < 2) {
-                    mouse[e.code] = (e.value *% @as(i32, if (e.code == 0) draw.width else draw.height)) >> 15;
-                },
-                else => {},
-            }
+            if (e.kind == 0) continue;
+            waiting[last % waiting.len] = .{ .what = e.kind << 12 | e.code, .value = @truncate(e.value) };
+            last +%= 1;
         }
     }
-    if (any) settle();
-    return any;
+}
+fn poll() bool {
+    collect();
+    if (first == last) return false;
+    while (true) {
+        const e = waiting[first % waiting.len];
+        first +%= 1;
+        const i = e.what & 1;
+        switch (e.what) {
+            0x1000...0x1fff => {
+                settle();
+                key(e.what & 0xfff, e.value);
+            },
+            0x2000, 0x2001 => mouse[i] +%= e.value,
+            0x3000, 0x3001 => mouse[i] = (@as(i32, e.value) * @as(i32, if (i == 0) draw.width else draw.height)) >> 15,
+            else => {},
+        }
+        if (first == last) break;
+    }
+    settle();
+    return true;
 }
 
 fn paint() void {

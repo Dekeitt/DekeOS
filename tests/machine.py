@@ -147,7 +147,7 @@ class Machine:
         self.qmp("input-send-event", events=list(events))
 
     def drain(self, timeout=10):
-        """Espera a que el sistema haya leído todo, mirando sus colas en la memoria."""
+        """Espera a que el sistema haya recogido todo, mirando sus colas en la memoria."""
         if self.rings is None:
             self.rings = [self.qmp("x-query-virtio-queue-status", path=d["path"], queue=0)
                           for d in self.qmp("x-query-virtio") if d["name"] == "virtio-input"]
@@ -160,10 +160,15 @@ class Machine:
 
     def handled(self):
         """Espera a que esté atendido, no solo leído, todo lo enviado: el sistema va en
-        orden, así que leer una tecla más implica haber terminado con las anteriores."""
+        orden, así que empezar con una tecla más implica haber terminado con las anteriores."""
         self.drain()
         self.key("shift")
         self.drain()
+        first, last = self.symbol("main.first"), self.symbol("main.last")
+        deadline = time.monotonic() + 10
+        while self.half(first) != self.half(last):
+            if time.monotonic() > deadline:
+                raise AssertionError("el sistema no atiende la entrada")
 
     def key(self, name, down=None):
         for state in ([True, False] if down is None else [down]):
