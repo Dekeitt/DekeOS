@@ -1,0 +1,64 @@
+# LLUVIA
+# Que no caiga nada.
+# A y D mueven.
+
+00E0 # borra la pantalla
+671C # V7: x de la pala
+6400 # V4: puntos
+6A04 # VA: espera entre pasos
+631F # V3: fila de la pala
+A270
+D731 # dibuja la pala
+225A # dibuja los puntos
+C83E # V8: x al azar
+6500 # V5: y
+A272
+D852 # dibuja la gota
+FA15 # espera VA/60 s
+F007
+3000
+121A
+A270
+D731 # borra la pala
+6007 # tecla 7 (la A)
+E0A1
+77FE # izquierda
+6009 # tecla 9 (la D)
+E0A1
+7702 # derecha
+603F
+8702 # da la vuelta
+D731 # dibuja la pala
+A272
+D852 # borra la gota
+7501 # y baja una fila
+D852 # si toca, VF = 1
+3F00
+124A
+351F # y = 31: al suelo
+1218
+F00A # fin: una tecla
+1200 # y otra partida
+D852 # borra la gota
+225A # borra los puntos
+7401 # uno mas
+225A # los dibuja
+340A # a los 10 puntos
+1258
+6A02 # mas deprisa
+1210
+A274 # subrutina: puntos
+F433 # en decimal
+F265 # a V0, V1 y V2
+661B
+6901
+F129
+D695 # decenas
+6620
+F229
+D695 # unidades
+00EE
+FF00 # pala
+C0C0 # gota
+0000
+0000

@@ -46,11 +46,22 @@ F12 entra y sale. 38 de 38 pruebas en QEMU 8.2.2 (también con 20 a la vez) y 10
 - **Reloj:** solo hay un temporizador. Al entrar se guarda en el acto, y así queda libre para la bola.
 - **Pruebas:** se lee el estado de la partida en la memoria de la máquina, un modelo en Python dibuja cómo debería verse y se compara con la pantalla durante 12 segundos de juego. Detectan siete errores introducidos a propósito. Un octavo mostró que sobraba una línea, y se quitó.
 
+## 2026-12-30: CHIP-8
+
+Decisión, variante y medidas en el [ADR 0003](adr/0003-chip8.md). 48 de 48 pruebas en QEMU 8.2.2 (también con 20 a la vez) y 10.0.17.
+
+- **Contra una referencia:** seis programas al azar de 800 instrucciones dan los mismos registros, la misma memoria y la misma pantalla que un intérprete en Python escrito aparte.
+- **Batería externa** ([chip8-test-suite](https://github.com/Timendus/chip8-test-suite) 4.3, ejecutada a mano y no incluida, porque es GPL): bien los dos logotipos, instrucciones, acarreos y teclado. La de peculiaridades coincide con lo elegido.
+- **Aislamiento:** programas que recorren 64 KiB de direcciones, llaman o vuelven sin fin o son basura al azar no cambian ni el disco ni la sesión.
+- De once errores introducidos a propósito se detectan diez. El otro quitaba el recorte de la pila: el índice se pisa a sí mismo y no llega a salir de la zona de CHIP-8.
+- La primera versión pasaba de 16 KiB por 573 bytes: borrar la pantalla había arrastrado un `memset` de 544.
+- No se ha probado ningún juego clásico, solo el propio y la batería.
+
 ## Pendiente
 
 - Un párrafo de miles de letras sin saltos se recorre entero hacia atrás en cada tecla (unas 122.600 instrucciones al desplazar una nota de 3,7 KB así).
 - Mover el cursor sin escribir no se guarda hasta el siguiente cambio.
-- Quedan 260 bytes hasta el límite de imagen y 304 de RAM.
+- Quedan 163 bytes hasta el límite de imagen y 240 de RAM.
 - Medir el desplazamiento a pantalla completa con una pantalla conectada.
 - Ninguna prueba en hardware físico ni con KVM.
 - Las colas suponen que el dispositivo completa en orden (ADR 0001).

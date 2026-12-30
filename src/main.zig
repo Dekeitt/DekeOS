@@ -6,6 +6,7 @@ const notes = @import("notes.zig");
 const calc = @import("calc.zig");
 const list = @import("list.zig");
 const game = @import("game.zig");
+const chip = @import("chip.zig");
 
 const Input = extern struct { kind: u16, code: u16, value: i32 };
 const keys_ahead = 32; // sucesos que esperan mientras se pinta o se guarda
@@ -84,21 +85,34 @@ fn toggle() void {
 pub fn everything() void {
     damage(comptime draw.rect(0, 0, draw.width, draw.height));
 }
-var playing: bool = undefined;
-/// Entra o sale del juego. Se guarda antes de entrar: mientras se juega no cambia nada de
-/// la sesión y el único temporizador queda libre para la bola. Al salir, su último aviso
-/// reintenta lo que no se pudiera guardar al entrar.
-fn play() void {
+/// Lo que ocupa la pantalla: las ventanas (o el editor solo), el juego o un programa.
+var mode: enum(u8) { desk, game, chip } = undefined;
+/// Pone en marcha el juego o el programa de la nota abierta, o vuelve al escritorio. Se
+/// guarda antes de salir de él: así nada de la sesión cambia mientras tanto y el único
+/// temporizador queda libre. Su último aviso reintenta lo que no se pudiera guardar.
+inline fn play(next: @TypeOf(mode)) void {
     drag = null;
-    if (!playing) _ = save();
-    playing = !playing;
-    draw.show(!playing and full()); // sin anillo, cada orden va una sola vez
+    if (mode == .desk) {
+        _ = save();
+        // El programa usa la memoria de la nota: sin guardar se perdería.
+        if (next == .chip and (dirty or !chip.load())) return;
+        mode = next;
+    } else {
+        if (mode == .chip) _ = reload();
+        mode = .desk;
+    }
+    draw.show(mode == .desk and full()); // sin anillo, cada orden va una sola vez
     damaged_count = 0;
     everything();
-    if (playing) {
+    if (mode == .game) {
         game.slide(mouse[0] - 24);
-        return game.enter();
+        game.enter();
     }
+    if (mode != .desk) step();
+}
+fn step() void {
+    hw.arm(1_041_667); // 60 pasos por segundo
+    if (mode == .game) game.tick() else chip.tick();
 }
 /// Mueve la vista, y con ella lo que estuviera pendiente de repintar.
 pub fn pan(distance: i32) void {
@@ -146,11 +160,16 @@ pub inline fn openNote(n: u8) void {
     disk.session.note = n;
     disk.session.cursor = 0;
     disk.session.top = 0;
+    damage(frame(0));
+    if (reload()) touched();
+}
+/// Lee del disco la nota abierta.
+fn reload() bool {
     disk.load();
     const ok = disk.loaded();
     notes.reset();
-    damage(frame(0));
-    if (ok) touched() else show(.failed);
+    if (!ok) show(.failed);
+    return ok;
 }
 
 fn title(f: draw.Rect) draw.Rect {
@@ -190,12 +209,17 @@ fn key(code: u16, value: i32) void {
         },
         else => {},
     }
-    if (code == 88) return if (value == 1) play();
-    if (playing) return game.key(code, value != 0);
+    if (mode != .desk) {
+        if (code == 1 or code == 63 or code == 88) return if (value == 1) play(.desk);
+        if (mode == .game) return game.key(code, value != 0);
+        return chip.key(if (code < plain.len) plain[code] else 0, value != 0);
+    }
     if (value == 0) return;
     const top = if (full()) 0 else (&disk.session.order)[2];
     switch (code) {
+        63 => return play(.chip),
         87 => return toggle(),
+        88 => return play(.game),
         15 => return if (full()) toggle() else focus((&disk.session.order)[0]),
         60 => {
             _ = save();
@@ -214,7 +238,8 @@ fn press(down: bool) void {
     button = down;
     drag = null;
     if (!down) return;
-    if (playing) return game.launch();
+    if (mode == .game) return game.launch();
+    if (mode == .chip) return;
     if (full()) return notes.click(mouse[0], mouse[1]);
     var i: usize = 3;
     while (i > 0) {
@@ -247,7 +272,7 @@ fn settle() void {
     if (mouse[0] == mouse_sent[0] and mouse[1] == mouse_sent[1]) return;
     mouse_sent = mouse;
     draw.movePointer(mouse[0], mouse[1]);
-    if (playing) return game.slide(mouse[0] - 24);
+    if (mode == .game) return game.slide(mouse[0] - 24);
     if (drag) |grab| {
         const i = (&disk.session.order)[2];
         damage(frame(i));
@@ -292,8 +317,8 @@ fn paint() void {
 fn region(r: draw.Rect) void {
     draw.clip = @max(r, draw.Rect{ 0, 0, -draw.width, -draw.height });
     if (-@as(i32, draw.clip[1]) - draw.clip[3] <= 0) return; // salió de la vista
-    if (playing) {
-        game.paint();
+    if (mode != .desk) {
+        if (mode == .game) game.paint() else chip.paint();
         return draw.flush();
     }
     if (full()) {
@@ -320,7 +345,7 @@ fn region(r: draw.Rect) void {
     for (disk.session.order[from..]) |app| window(app);
     draw.flush();
 }
-fn window(app: u8) void {
+noinline fn window(app: u8) void {
     const f = frame(app);
     if (!draw.touches(f, draw.clip)) return;
     const active = app == (&disk.session.order)[2];
@@ -400,7 +425,7 @@ export fn main() noreturn {
             paint();
         } else if (hw.timer_fired) {
             hw.timer_fired = false;
-            if (playing) game.tick() else _ = save();
+            if (mode != .desk) step() else _ = save();
             paint();
         } else hw.wait();
     }

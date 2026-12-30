@@ -39,6 +39,13 @@ pub fn arm(ticks: u32) void {
     );
 }
 
+/// Contador del reloj, siempre en marcha.
+pub fn now() u32 {
+    return @truncate(asm volatile ("mrs %[t], cntvct_el0"
+        : [t] "=r" (-> u64),
+    ));
+}
+
 /// Duerme hasta que haya una interrupción pendiente y apaga su origen. Son de nivel: si
 /// el dispositivo avisa entre la comprobación y el `wfi`, este vuelve en el acto.
 pub fn wait() void {

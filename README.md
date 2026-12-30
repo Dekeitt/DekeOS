@@ -1,11 +1,11 @@
 # dekeOS
 
-Un sistema operativo con escritorio que ocupa **14.076 bytes** y funciona con **24 KiB de RAM**.
+Un sistema operativo con escritorio que ocupa **16.221 bytes** y funciona con **24 KiB de RAM**.
 Nace de [NanoOS](https://github.com/Dekeitt/nano-os), pero no comparte su código: cambia la arquitectura entera.
 
 ![Escritorio de dekeOS](docs/escritorio.png)
 
-Tiene ventanas que se mueven y se solapan, ratón, un editor con ocho notas, una calculadora y un Arkanoid.
+Tiene ventanas que se mueven y se solapan, ratón, un editor con ocho notas, una calculadora, un Arkanoid y un intérprete de CHIP-8.
 Todo se guarda solo: al volver a encender, cada ventana y cada nota están donde las dejaste, y el cursor, donde estaba al último cambio.
 
 ## Frente a NanoOS
@@ -14,14 +14,14 @@ Mismo ordenador, mismo QEMU 8.2.2. Medianas:
 
 | | dekeOS | NanoOS | |
 |---|---:|---:|---:|
-| Imagen | 14.076 B | 86.664 B | 6,2 veces menos |
+| Imagen | 16.221 B | 86.664 B | 5,3 veces menos |
 | RAM mínima | 24 KiB | 216 KiB | 9 veces menos |
 | Arrancar hasta el escritorio (sin contar QEMU) | 4,3 ms | 21,4 ms | 5,0 veces menos |
-| Guardar una nota de 3,7 KB | 0,91 ms | 3,33 ms | 3,7 veces menos |
-| Mostrar una letra escrita | 0,27 ms | 0,69 ms | 2,5 veces menos |
-| Desplazar el texto una línea, en su ventana | 0,79 ms | 1,18 ms | 1,5 veces menos |
-| Lo mismo con dekeOS a pantalla completa | 0,25 ms | 1,19 ms | 4,8 veces menos |
-| Cambiar de ventana | 0,25 ms | 0,64 ms | 2,6 veces menos |
+| Guardar una nota de 3,7 KB | 0,95 ms | 3,61 ms | 3,8 veces menos |
+| Mostrar una letra escrita | 0,23 ms | 0,58 ms | 2,6 veces menos |
+| Desplazar el texto una línea, en su ventana | 0,77 ms | 1,28 ms | 1,6 veces menos |
+| Lo mismo con dekeOS a pantalla completa | 0,26 ms | 1,26 ms | 4,8 veces menos |
+| Cambiar de ventana | 0,27 ms | 0,71 ms | 2,6 veces menos |
 
 Tabla completa, método y límites en [docs/rendimiento.md](docs/rendimiento.md).
 
@@ -40,7 +40,7 @@ El razonamiento completo está en [docs/adr](docs/adr).
 ## Lo que se pierde
 
 - **No hay aislamiento entre aplicaciones.** Un error en la calculadora reinicia todo. La memoria sí está protegida: el código no se puede modificar y los datos no se pueden ejecutar.
-- No se pueden instalar programas ni leer discos FAT16. Las notas se sacan con `tools/disk.py`.
+- No se pueden instalar programas nativos (sí de CHIP-8) ni leer discos FAT16. Las notas se sacan con `tools/disk.py`.
 - Ocho notas de 4 KiB, texto ASCII (sin tildes ni eñes) y teclado estadounidense.
 - Lo escrito en el último medio segundo, si no has pulsado F2, se pierde en un corte.
 - **Solo se ha probado en QEMU**, no en una placa. Necesita pantalla, teclado, ratón y disco VirtIO.
@@ -52,13 +52,14 @@ El razonamiento completo está en [docs/adr](docs/adr).
 Hacen falta Zig 0.15.2, Python 3 y `qemu-system-aarch64`.
 
     zig build run      # abre una ventana; guarda en dekeos.img
-    zig build test     # 38 pruebas de extremo a extremo
+    zig build test     # 48 pruebas de extremo a extremo
     zig build count    # instrucciones por función (requiere cc y aarch64-linux-gnu-nm)
 
 | Tecla | Qué hace |
 |---|---|
 | Tab | cambia de ventana |
 | F11 | abre el editor a pantalla completa; F11 o Tab vuelven |
+| F5 | ejecuta la nota abierta, si es un programa de CHIP-8 |
 | F12 | entra y sale del Arkanoid; la partida se queda donde estaba |
 | F2 | guarda ya |
 | Flechas, Inicio, Fin, Supr | mueven el cursor; en Archivo, arriba y abajo cambian de nota |
@@ -69,6 +70,26 @@ Las ventanas se arrastran por el título.
 ![Arkanoid](docs/juego.png)
 
 En el Arkanoid, la pala sigue al ratón o a las flechas, y se saca con Espacio o un clic. Cada nivel va más rápido, hasta un tope. La partida no se guarda en el disco: se pierde al apagar.
+
+## Programas de CHIP-8
+
+![Lluvia](docs/chip8.png)
+
+Un programa es una nota que empieza por `#`, escrita en hexadecimal; F5 la ejecuta, y F5 o Esc vuelven. `#` abre un comentario. Este dibuja un 8 y se queda ahí:
+
+    # OCHO
+    6008 F029 # la figura del 8
+    D005      # en (8, 8)
+    1206      # fin
+
+Las 16 teclas están en `1234`, `QWER`, `ASDF` y `ZXCV`. En [programas/lluvia.txt](programas/lluvia.txt) hay un juego entero, y se pueden meter programas `.ch8` de hasta unos 2.000 bytes:
+
+    python3 tools/disk.py put dekeos.img 2 < programas/lluvia.txt
+    python3 tools/disk.py rom dekeos.img 3 TITULO < juego.ch8
+
+No hay sonido, y los programas escritos para el CHIP-8 original de 1977 pueden fallar: qué variante es, en el [ADR 0003](docs/adr/0003-chip8.md).
+
+## Notas y discos
 
     python3 tools/disk.py list dekeos.img
     python3 tools/disk.py get dekeos.img 1 > nota.txt

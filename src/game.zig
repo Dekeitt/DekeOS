@@ -1,5 +1,4 @@
 //! Arkanoid. Su estado son unos pocos números; la pantalla se deduce siempre de ellos.
-const hw = @import("hw.zig");
 const draw = @import("draw.zig");
 const main = @import("main.zig");
 const calc = @import("calc.zig");
@@ -33,9 +32,8 @@ const s = &game_state;
 pub fn enter() void {
     if (s.lives == 0) begin();
     s.push = 0;
-    tick();
 }
-fn begin() void {
+noinline fn begin() void {
     s.bricks = 0; // el siguiente paso pone los ladrillos
     s.score = 0;
     s.speed = 2;
@@ -72,7 +70,6 @@ fn hit(x: i32, y: i32) bool {
     return true;
 }
 pub fn tick() void {
-    hw.arm(1_041_667); // 60 pasos por segundo
     if (s.push != 0) slide(s.paddle + s.push);
     mark();
     if (s.vy == 0) {

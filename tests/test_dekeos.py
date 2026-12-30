@@ -12,6 +12,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "tests"), str(ROOT / "tools")]
 import disk
+from chip8 import Chip8, random_program
 from gdb import Gdb
 from machine import Machine, ROM, WIDTH, HEIGHT
 
@@ -133,7 +134,7 @@ class Boot(Case):
 
     def test_memory(self):
         """24 KiB bastan y 16 no (QEMU redondea a múltiplos de 8)."""
-        self.assertLessEqual(ROM.stat().st_size, 14 * 1024)
+        self.assertLessEqual(ROM.stat().st_size, 16 * 1024)
         small = self.boot(memory="16K", wait=False)
         with self.assertRaises(AssertionError):
             small.wait_serial(b"D", 1)
@@ -652,6 +653,208 @@ class Game(Case):
         m.key("f12")
         self.wait_label(m, self.reference_label())
         self.assertEqual(disk.read(self.disk(), 0), b"a" + disk.WELCOME)
+
+
+class Chip(Case):
+    def run_program(self, program, **options):
+        """Arranca con ese programa en la nota abierta y lo ejecuta con F5."""
+        self.image.write_bytes(disk.new(disk.program(program) if isinstance(program, bytes) else program.encode()))
+        m = self.boot(**options)
+        m.key("f5")
+        m.handled()
+        self.at = m.symbol("chip_state")
+        self.memory = m.symbol("disk.text_storage")
+        return m
+
+    def state(self, m):
+        w = struct.pack("<16I", *m.words(self.at, 16))
+        return {"v": list(w[:16]), "stack": struct.unpack_from("<16H", w, 16), "pc": struct.unpack_from("<H", w, 48)[0],
+                "i": struct.unpack_from("<H", w, 50)[0], "sp": w[56], "delay": w[57]}
+
+    def until(self, m, condition, timeout=10):
+        deadline = time.monotonic() + timeout
+        while not condition(s := self.state(m)):
+            self.assertLess(time.monotonic(), deadline, s)
+            time.sleep(0.005)
+        return s
+
+    def screen_of(self, rows):
+        color = lambda y, x: ACCENT if 40 <= y < 200 and rows[(y - 40) // 5] >> 63 - x // 5 & 1 else PANEL if 40 <= y < 200 else DESK
+        return b"".join(b"".join(color(y, x) for x in range(WIDTH)) for y in range(HEIGHT))
+
+    def compare(self, seed):
+        program = random_program(random.Random(seed))
+        wanted = Chip8(program)
+        while wanted.step():
+            pass
+        m = self.run_program(program)
+        s = self.until(m, lambda s: s["pc"] == wanted.pc)
+        time.sleep(0.1)
+        s = self.until(m, lambda s: s["pc"] == wanted.pc)
+        self.assertEqual((s["v"], s["i"], s["sp"]), (wanted.v, wanted.i, 0))
+        memory = struct.pack("<1024I", *m.words(self.memory, 1024))
+        self.assertEqual([hex(a) for a in range(4096) if memory[a] != wanted.memory[a]], [])
+        self.assertEqual(m.settled(), self.screen_of(wanted.rows()))
+        m.stop()
+
+    def test_against_reference_a(self):
+        for seed in range(3):
+            self.compare(seed)
+
+    def test_against_reference_b(self):
+        for seed in range(3, 6):
+            self.compare(seed)
+
+    def test_keys_and_clock(self):
+        # V1: cuántas veces se ve pulsada la tecla 7 · V2: tecla que se espera · V3: azar
+        m = self.run_program(bytes.fromhex("F20A 6007 6100 E09E 1206 7101 E0A1 120C 643C F415 F407 3400 1214 650A C30F 121C"))
+        self.assertEqual(self.state(m)["pc"] & ~2, 0x200)
+        m.key("v", True)
+        time.sleep(0.1)
+        self.assertEqual(self.state(m)["pc"] & ~2, 0x200)  # vale al soltarla
+        m.key("v", False)
+        self.assertEqual(self.until(m, lambda s: s["pc"] in (0x206, 0x208))["v"][2], 0xF)
+        m.key("a", True)
+        self.until(m, lambda s: s["v"][1] == 1)
+        time.sleep(0.1)
+        self.assertEqual(self.state(m)["v"][4], 0)  # no pasa de EXA1 mientras está pulsada
+        m.key("a", False)
+        begin = time.monotonic()
+        self.until(m, lambda s: s["v"][5] == 10)
+        self.assertGreater(time.monotonic() - begin, 0.8)  # 60 pasos de reloj
+        seen = set()
+        for _ in range(100):
+            seen.add(self.state(m)["v"][3])
+            time.sleep(0.008)
+        self.assertTrue(8 < len(seen) and max(seen) < 16, seen)
+
+    def test_garbage_is_contained(self):
+        """Ejecutar basura no toca el disco ni el resto del sistema."""
+        r = random.Random(9)
+        for title in range(6):
+            program = r.randbytes(1900)
+            m = self.run_program(program)
+            saved = self.disk()
+            for name in ("a", "tab", "f2", "f11", "ret", "up", "x"):
+                m.key(name)
+            m.click(100, 25)
+            time.sleep(0.8)
+            m.key("f5")
+            m.handled()
+            self.assertEqual(self.disk(), saved)
+            self.assertEqual(m.serial, b"D")
+            m.type("q")
+            self.assertEqual(disk.read(self.saved(m), 0), b"q" + disk.program(program))
+            self.same_after_reset(m)
+            m.stop()
+
+    def test_hostile_programs(self):
+        """Direcciones, llamadas y retornos fuera de su memoria se quedan dentro de ella."""
+        for name, code in {"escribir en 64 KB": "6EFF AFFF FE1E FF55 FE33 1204", "leer 64 KB": "6EFF AFFF FE1E DEEF FE65 6EFF 1204",
+                           "llamar sin fin": "7101 2200", "volver sin fin": "00EE", "salir por el final": "1FFE",
+                           "saltar con V0": "60FF BFFF"}.items():
+            with self.subTest(name):
+                m = self.run_program(bytes.fromhex(code))
+                at = m.symbol("disk.session_storage")
+                session = m.words(at, 128)
+                time.sleep(1.2)  # unas 700 instrucciones
+                self.assertEqual(m.words(at, 128), session)
+                self.assertEqual(m.serial, b"D")
+                m.key("esc")
+                m.type("q")
+                self.assertEqual(disk.read(self.saved(m), 0), b"q" + disk.program(bytes.fromhex(code)))
+                self.same_after_reset(m)
+                self.assertEqual(m.serial, b"DD")
+                m.stop()
+
+    def test_old_key_does_not_count(self):
+        """Una tecla de antes no vale para la espera que llega después."""
+        m = self.run_program(bytes.fromhex("611E F115 F107 3100 1204 F20A 120C"))
+        m.key("q")
+        self.until(m, lambda s: s["pc"] & ~2 == 0x208 or s["pc"] == 0x20A)
+        time.sleep(0.7)
+        self.assertIn(self.state(m)["pc"], (0x20A, 0x20C))
+        self.assertEqual(self.state(m)["v"][2], 0)
+        m.key("e")
+        self.until(m, lambda s: s["v"][2] == 6)
+
+    def test_example(self):
+        text = (ROOT / "programas/lluvia.txt").read_text()
+        m = self.run_program(text)
+        held, best = None, 0
+        end = time.monotonic() + 12
+        while time.monotonic() < end:
+            v = self.state(m)["v"]
+            best = max(best, v[4])
+            away = v[8] - 3 - v[7]
+            wanted = None if -4 <= away <= 2 else "a" if away < 0 else "d"
+            if wanted != held:
+                for name, down in ((held, False), (wanted, True)):
+                    if name:
+                        m.key(name, down)
+                held = wanted
+        self.assertGreaterEqual(best, 3)
+        SCREENS.mkdir(parents=True, exist_ok=True)
+        from machine import png
+        (SCREENS / "chip8.png").write_bytes(png(m.screen(), 2))
+        m.key("esc")
+        self.same_after_reset(m)
+
+    def test_note_survives(self):
+        """Lo que se acaba de escribir se guarda antes de prestar la memoria, también a
+        pantalla completa; y al volver se sigue escribiendo donde se estaba."""
+        for full in (False, True):
+            with self.subTest(full=full):
+                self.image.write_bytes(disk.new(b"\n6001 120" + b"\n# relleno" * 40))
+                m = self.boot()
+                if full:
+                    m.key("f11")
+                m.type("# mio")
+                m.key("f5")
+                m.handled()
+                self.until_running(m, b"\x60\x01\x12\x00")
+                m.key("f5")
+                m.type("!")
+                text = disk.read(self.saved(m), 0)
+                self.assertTrue(text.startswith(b"# mio!\n6001 120"), text[:30])
+                self.assertEqual(len(text), 9 + 400 + 6)
+                (self.same_after_reset_full if full else self.same_after_reset)(m)
+                m.stop()
+
+    def until_running(self, m, program):
+        at = m.symbol("disk.text_storage") + 0x200
+        deadline = time.monotonic() + 5
+        while struct.pack("<I", *m.words(at, 1)) != program:
+            self.assertLess(time.monotonic(), deadline)
+
+    def test_refuses(self):
+        """No hace nada con una nota que no es un programa, ni si no puede guardarla."""
+        m = self.boot()
+        before = m.settled()
+        m.key("f5")
+        m.handled()
+        self.assertEqual(m.settled(), before)
+        m.stop()
+        self.image.write_bytes(disk.new(b" 6001 1202"))
+        m = self.boot(image=f"{self.image},readonly=on")
+        m.type("#")
+        m.key("f5")
+        m.handled()
+        m.type("1")
+        m.settled(0.1)
+        at = m.symbol("disk.text_storage")
+        self.assertEqual(struct.pack("<3I", *m.words(at, 3)), b"#1 6001 1202")
+
+    def test_from_the_game(self):
+        """F12 y F5 salen siempre al escritorio, no saltan de uno a otro."""
+        m = self.run_program(bytes.fromhex("6001 1202"))
+        m.key("f12")
+        m.handled()
+        self.same_after_reset(m)
+        m.key("f12")
+        m.key("f5")
+        m.handled()
+        self.same_after_reset(m)
 
 
 class Durability(Case):

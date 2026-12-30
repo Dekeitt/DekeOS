@@ -4,6 +4,7 @@
     python3 tools/disk.py list disco.img
     python3 tools/disk.py get disco.img 1 > nota.txt
     python3 tools/disk.py put disco.img 1 < nota.txt
+    python3 tools/disk.py rom disco.img 1 TITULO < juego.ch8    # programa de CHIP-8
 """
 from pathlib import Path
 import struct
@@ -75,6 +76,16 @@ def write(image, note, text):
     image[(serial & 1) * SECTOR:((serial & 1) + 1) * SECTOR] = seal(bytes(session), serial)
 
 
+def program(rom, title="CHIP-8"):
+    """Un programa de CHIP-8 como nota: hexadecimal, con el título en un comentario."""
+    text = f"# {title}\n".encode() + b"\n".join(rom[i:i + 13].hex().encode() for i in range(0, len(rom), 13))
+    if len(text) > CAPACITY:
+        text = f"# {title}\n{rom.hex()}".encode()
+    if len(text) > CAPACITY:
+        raise ValueError(f"el programa ocupa {len(rom)} bytes y en una nota caben unos {CAPACITY // 2 - 20}")
+    return text
+
+
 def new(text=WELCOME):
     image = bytearray(BYTES)
     image[:SECTOR] = seal(bytes(SECTOR), 0)
@@ -103,6 +114,10 @@ def main(arguments):
     elif action == "put":
         read(image, note)
         write(image, note, sys.stdin.buffer.read())
+        path.write_bytes(image)
+    elif action == "rom":
+        read(image, note)
+        write(image, note, program(sys.stdin.buffer.read(), *arguments[3:4]))
         path.write_bytes(image)
     else:
         raise ValueError(__doc__)

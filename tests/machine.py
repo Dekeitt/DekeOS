@@ -16,7 +16,7 @@ WIDTH, HEIGHT = 320, 240
 DISK_BYTES = (8 + 8 * 2 * 8) * 512
 KEYS = {" ": "spc", "\n": "ret", ".": "dot", ",": "comma", "-": "minus", "=": "equal", "/": "slash",
         ";": "semicolon", "'": "apostrophe", "[": "bracket_left", "]": "bracket_right"}
-SHIFTED = {"+": "=", "*": "8", ":": ";", "?": "/", "!": "1", "(": "9", ")": "0", '"': "'", "_": "-"}
+SHIFTED = {"+": "=", "*": "8", ":": ";", "?": "/", "!": "1", "#": "3", "(": "9", ")": "0", '"': "'", "_": "-"}
 
 
 def command(rom=ROM, memory="24K", disk=None, qmp=None, display="none", pointer="tablet", extra=()):
