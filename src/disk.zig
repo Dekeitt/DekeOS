@@ -87,7 +87,7 @@ fn checksum(bytes: []align(8) const u8) u32 {
     );
     return ~c;
 }
-fn sessionSum(s: *const Session) u32 {
+inline fn sessionSum(s: *const Session) u32 {
     const bytes: *align(16) const [512]u8 = @ptrCast(@alignCast(s));
     return checksum(bytes[8..]) ^ s.serial ^ 0x64656b65; // «deke»
 }

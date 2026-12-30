@@ -5,6 +5,7 @@ const disk = @import("disk.zig");
 const notes = @import("notes.zig");
 const calc = @import("calc.zig");
 const list = @import("list.zig");
+const game = @import("game.zig");
 
 const Input = extern struct { kind: u16, code: u16, value: i32 };
 const keys_ahead = 32; // sucesos que esperan mientras se pinta o se guarda
@@ -61,13 +62,13 @@ pub fn origin(app: App) struct { x: i32, y: i32 } {
     const p = (&disk.session.windows)[@intFromEnum(app)];
     return .{ .x = p.x, .y = p.y };
 }
-fn frame(i: usize) draw.Rect {
+noinline fn frame(i: usize) draw.Rect {
     const p = (&disk.session.windows)[i];
     const at: draw.Rect = @bitCast([2]disk.Point{ p, p });
     return (at ^ draw.Rect{ 0, 0, -1, -1 }) +% (&extents)[i];
 }
 /// El editor ocupa toda la pantalla.
-pub fn full() bool {
+pub inline fn full() bool {
     return disk.session.full & 1 != 0;
 }
 fn toggle() void {
@@ -78,7 +79,26 @@ fn toggle() void {
     notes.arrange();
     draw.show(full());
     damaged_count = 0;
-    damage(draw.rect(0, 0, draw.width, draw.height));
+    everything();
+}
+pub fn everything() void {
+    damage(comptime draw.rect(0, 0, draw.width, draw.height));
+}
+var playing: bool = undefined;
+/// Entra o sale del juego. Se guarda antes de entrar: mientras se juega no cambia nada de
+/// la sesión y el único temporizador queda libre para la bola. Al salir, su último aviso
+/// reintenta lo que no se pudiera guardar al entrar.
+fn play() void {
+    drag = null;
+    if (!playing) _ = save();
+    playing = !playing;
+    draw.show(!playing and full()); // sin anillo, cada orden va una sola vez
+    damaged_count = 0;
+    everything();
+    if (playing) {
+        game.slide(mouse[0] - 24);
+        return game.enter();
+    }
 }
 /// Mueve la vista, y con ella lo que estuviera pendiente de repintar.
 pub fn pan(distance: i32) void {
@@ -107,7 +127,6 @@ fn show(s: @TypeOf(state)) void {
     damage(draw.rect(242, 0, draw.width, bar));
 }
 fn save() bool {
-    hw.timer_fired = false;
     if (!dirty) return true;
     if (!disk.save(dirty_text)) {
         show(.failed);
@@ -119,7 +138,7 @@ fn save() bool {
     show(.saved);
     return true;
 }
-pub fn openNote(n: u8) void {
+pub inline fn openNote(n: u8) void {
     if (n == disk.session.note) return;
     if (!save()) return; // no perder lo que hay sin guardar
     list.damageRow(disk.session.note);
@@ -159,8 +178,8 @@ fn focus(app: u8) void {
     touched();
 }
 
-const plain = "\x00\x001234567890-=\x00\x00qwertyuiop[]\n\x00asdfghjkl;'`\x00\\zxcvbnm,./\x00*\x00 ";
-const shifted = "\x00\x00!@#$%^&*()_+\x00\x00QWERTYUIOP{}\n\x00ASDFGHJKL:\"~\x00|ZXCVBNM<>?\x00*\x00 ";
+const plain: [58]u8 linksection(".rodata.gap") = "\x00\x001234567890-=\x00\x00qwertyuiop[]\n\x00asdfghjkl;'`\x00\\zxcvbnm,./\x00*\x00 ".*;
+const shifted: [58]u8 linksection(".rodata.gap") = "\x00\x00!@#$%^&*()_+\x00\x00QWERTYUIOP{}\n\x00ASDFGHJKL:\"~\x00|ZXCVBNM<>?\x00*\x00 ".*;
 
 fn key(code: u16, value: i32) void {
     switch (code) {
@@ -171,6 +190,8 @@ fn key(code: u16, value: i32) void {
         },
         else => {},
     }
+    if (code == 88) return if (value == 1) play();
+    if (playing) return game.key(code, value != 0);
     if (value == 0) return;
     const top = if (full()) 0 else (&disk.session.order)[2];
     switch (code) {
@@ -182,7 +203,7 @@ fn key(code: u16, value: i32) void {
         },
         else => {},
     }
-    const c = if (code < plain.len) (if (shift) shifted else plain)[code] else 0;
+    const c = if (code < plain.len) (if (shift) &shifted else &plain)[code] else 0;
     switch (@as(App, @enumFromInt(top))) {
         .notes => if (c != 0) notes.insert(c) else notes.key(code),
         .calc => calc.press(if (c == 'c') 'C' else c),
@@ -193,6 +214,7 @@ fn press(down: bool) void {
     button = down;
     drag = null;
     if (!down) return;
+    if (playing) return game.launch();
     if (full()) return notes.click(mouse[0], mouse[1]);
     var i: usize = 3;
     while (i > 0) {
@@ -213,7 +235,7 @@ fn press(down: bool) void {
         return;
     }
 }
-fn place(i: usize, x: i32, y: i32) void {
+noinline fn place(i: usize, x: i32, y: i32) void {
     disk.session.windows[i] = .{
         .x = @intCast(@min(@max(x, 24 - sizes[i].w), draw.width - 24)),
         .y = @intCast(@min(@max(y, bar), draw.height - 12)),
@@ -225,6 +247,7 @@ fn settle() void {
     if (mouse[0] == mouse_sent[0] and mouse[1] == mouse_sent[1]) return;
     mouse_sent = mouse;
     draw.movePointer(mouse[0], mouse[1]);
+    if (playing) return game.slide(mouse[0] - 24);
     if (drag) |grab| {
         const i = (&disk.session.order)[2];
         damage(frame(i));
@@ -269,6 +292,10 @@ fn paint() void {
 fn region(r: draw.Rect) void {
     draw.clip = @max(r, draw.Rect{ 0, 0, -draw.width, -draw.height });
     if (-@as(i32, draw.clip[1]) - draw.clip[3] <= 0) return; // salió de la vista
+    if (playing) {
+        game.paint();
+        return draw.flush();
+    }
     if (full()) {
         draw.fill(draw.clip, .panel);
         notes.paint(0, 0);
@@ -364,7 +391,7 @@ export fn main() noreturn {
     draw.show(full());
     state = if (ok) .saved else .failed;
     mouse = .{ draw.width / 2, draw.height / 2 };
-    damage(draw.rect(0, 0, draw.width, draw.height));
+    everything();
     settle();
     paint();
     hw.reg(0x400000).* = 'D';
@@ -372,7 +399,8 @@ export fn main() noreturn {
         if (poll()) {
             paint();
         } else if (hw.timer_fired) {
-            _ = save();
+            hw.timer_fired = false;
+            if (playing) game.tick() else _ = save();
             paint();
         } else hw.wait();
     }

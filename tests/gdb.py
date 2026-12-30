@@ -16,6 +16,13 @@ class Gdb:
         self.s.sendall(b"+")
         return reply[reply.index(b"$") + 1:-3].decode()
 
+    def write(self, address, data):
+        """Escribe en la memoria con la máquina detenida y la suelta."""
+        self.ask("?")
+        assert self.ask(f"M{address:x},{len(data):x}:{data.hex()}") == "OK"
+        assert self.ask("D") == "OK"
+        self.s.close()
+
     def jump(self, address):
         """Detiene la CPU, cambia el contador de programa y la suelta."""
         self.ask("?")

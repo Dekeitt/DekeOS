@@ -16,6 +16,7 @@ from gdb import Gdb
 from machine import Machine, ROM, WIDTH, HEIGHT
 
 DESK, PANEL, ACCENT = b"\x10\x16\x1f", b"\x1d\x27\x35", b"\x2f\xb3\x9a"
+DIM = b"\x34\x43\x5a"
 INK = b"\x9f\xb0\xc6"
 LABEL = (242, 0, WIDTH, 14)
 KEYS = {"left": "left", "right": "right", "up": "up", "down": "down", "home": "home", "end": "end",
@@ -462,6 +463,195 @@ class Desktop(Case):
         lines = log.read_text().splitlines()[before:]
         self.assertTrue(any("cursor" in l for l in lines))
         self.assertFalse([l for l in lines if "cmd" in l], "mover el ratón no debe repintar")
+
+
+class Game(Case):
+    NAMES = "x y vx vy paddle push lives score speed".split()
+
+    def play(self, **options):
+        self.gdb = str(self.work / "gdb")
+        m = self.boot(extra=["-chardev", f"socket,path={self.gdb},server=on,wait=off,id=g", "-gdb", "chardev:g"], **options)
+        self.at = m.symbol("game_state")
+        return m
+
+    def state(self, m):
+        w = m.words(self.at, 11)
+        values = struct.unpack("<9i", struct.pack("<9I", *w[2:]))
+        return dict(zip(self.NAMES, values), bricks=w[0] | w[1] << 32)
+
+    def put(self, m, **changes):
+        """Cambia la partida desde fuera, entre dos pasos."""
+        s = {**self.state(m), **changes}
+        data = struct.pack("<Q9i", s["bricks"], *(s[n] for n in self.NAMES))
+        Gdb(self.gdb).write(self.at - 0x40000000 + 0xa00000, data)
+
+    def until(self, m, condition, timeout=8):
+        deadline = time.monotonic() + timeout
+        while not condition(s := self.state(m)):
+            self.assertLess(time.monotonic(), deadline, s)
+            time.sleep(0.003)
+        return s
+
+    def draw(self, s):
+        """La pantalla que corresponde a ese estado, sin los textos."""
+        rows = [[DESK] * WIDTH for _ in range(HEIGHT)]
+
+        def box(x, y, w, h, color):
+            for r in rows[max(y, 0):y + h]:
+                r[max(x, 0):x + w] = [color] * len(r[max(x, 0):x + w])
+        for i in range(60):
+            if s["bricks"] >> i & 1:
+                box(i % 10 * 32 + 1, i // 10 * 12 + 1, 30, 10, DIM if i // 10 % 2 else ACCENT)
+        box(s["paddle"], 222, 48, 5, ACCENT)
+        box(s["x"], s["y"], 5, 5, ACCENT)
+        return b"".join(b"".join(r) for r in rows)
+
+    def same(self, m):
+        """Detiene la máquina y compara. Puede caer entre mover la bola y pintarla: entonces
+        se repite; un resto en la pantalla no se arregla solo."""
+        for _ in range(12):
+            m.qmp("stop")
+            s, now = self.state(m), m.screen()
+            wanted = self.draw(s)
+            m.qmp("cont")
+            wrong = [y for y in range(12, HEIGHT) if now[y * WIDTH * 3:(y + 1) * WIDTH * 3] != wanted[y * WIDTH * 3:(y + 1) * WIDTH * 3]
+                     and not (s["vy"] == 0 and 150 <= y < 157)]
+            if not wrong:
+                return s
+            time.sleep(0.01)
+        self.fail(f"filas {wrong} con {s}")
+
+    def test_play(self):
+        """Una partida con ratón y flechas: cada instante se ve lo que dice el estado."""
+        m = self.play()
+        windows = m.settled()
+        m.key("f12")
+        s = self.until(m, lambda s: s["bricks"])
+        self.assertEqual((s["lives"], s["score"], s["bricks"], s["vy"]), (3, 0, (1 << 60) - (1 << 10), 0))
+        self.same(m)
+        m.key("spc")
+        r = random.Random(6)
+        end, checked = time.monotonic() + 12, 0
+        while time.monotonic() < end:
+            s = self.state(m)
+            if s["vy"] == 0:
+                m.key("spc")
+            m.move(min(max(s["x"] + r.randrange(-18, 23), 0), WIDTH - 1), r.randrange(HEIGHT))
+            if r.random() < 0.05:
+                s = self.same(m)
+                checked += 1
+                self.assertEqual(s["score"], 50 - s["bricks"].bit_count())
+        self.assertGreater(checked, 10)
+        self.assertGreater(s["score"], 3)
+        SCREENS.mkdir(parents=True, exist_ok=True)
+        from machine import png
+        (SCREENS / "juego.png").write_bytes(png(m.screen(), 2))
+        m.key("f12")
+        self.assertEqual(m.settled(), windows)
+        left = self.state(m)
+        time.sleep(0.2)
+        self.assertEqual(self.state(m), left)  # fuera del juego no corre
+        m.key("f12")
+        self.until(m, lambda s: s != left)
+        self.assertGreaterEqual(self.same(m)["score"], left["score"])
+
+    def test_rules(self):
+        m = self.play()
+        m.key("f12")
+        self.until(m, lambda s: s["bricks"])
+        # La pala no sale de la pantalla, ni con el ratón ni con las flechas.
+        for x, wanted in ((0, 0), (WIDTH - 1, WIDTH - 48)):
+            m.move(x, 100)
+            self.until(m, lambda s: s["paddle"] == wanted and s["x"] == wanted + 21)
+            self.same(m)
+        m.key("left", True)
+        self.until(m, lambda s: s["paddle"] == 0)
+        m.key("left", False)
+        m.key("right", True)
+        self.until(m, lambda s: s["paddle"] == WIDTH - 48)
+        m.key("right", False)
+        self.same(m)
+        # El último ladrillo da paso a otro nivel, más rápido.
+        m.key("spc")
+        self.until(m, lambda s: s["vy"])
+        self.put(m, bricks=1 << 54, x=4 * 32 + 14, y=100, vx=0, vy=-3, score=49)
+        s = self.until(m, lambda s: s["score"] == 50 and s["vy"] == 0)
+        self.assertEqual((s["speed"], s["bricks"], s["lives"]), (4, (1 << 60) - (1 << 10), 3))
+        self.same(m)
+        # El sitio de la pala donde da la bola decide hacia dónde sale.
+        for offset, vx in ((-4, -3), (21, 0), (46, 3)):
+            m.move(160, 100)
+            m.key("spc")
+            self.until(m, lambda s: s["vy"] and s["paddle"] == 136)
+            self.put(m, x=136 + offset, y=205, vx=0, vy=3)
+            s = self.until(m, lambda s: s["vy"] < 0)
+            self.assertEqual(s["vx"], vx)
+        # Sin vidas se acaba; otra tecla empieza de cero.
+        self.put(m, lives=1, x=300, y=230, vx=0, vy=3)
+        self.until(m, lambda s: s["lives"] == 0 and s["vy"] == 0)
+        self.same(m)
+        m.key("spc")
+        s = self.until(m, lambda s: s["lives"] == 3 and s["bricks"].bit_count() == 50)
+        self.assertEqual((s["score"], s["speed"]), (0, 3))
+        self.same(m)
+        self.assertEqual(m.serial, b"D")
+
+    def test_leaves_notes_alone(self):
+        """Entrar guarda en el acto; jugar no toca la sesión ni la nota; salir la deja igual."""
+        for full in (False, True):
+            with self.subTest(full=full):
+                self.image.write_bytes(disk.new(b"".join(b"linea %d\n" % i for i in range(60))))
+                m = self.boot()
+                if full:
+                    m.key("f11")
+                    for _ in range(31):
+                        m.key("down")
+                m.type("hola")
+                m.key("f12")
+                m.handled()
+                saved = self.disk()
+                self.assertIn(b"hola", disk.read(saved, 0))
+                m.type("abc ")
+                for name in ("ret", "tab", "f11", "f2", "backspace", "left", "right", "down"):
+                    m.key(name)
+                m.click(60, 60)
+                time.sleep(0.7)
+                self.assertEqual(self.disk(), saved)
+                m.key("f12")
+                m.settled()
+                self.assertEqual(self.disk(), saved)
+                m.type("!")
+                (self.same_after_reset_full if full else self.same_after_reset)(m)
+                self.assertIn(b"hola!", disk.read(self.disk(), 0))
+                m.stop()
+
+    def test_without_saving(self):
+        """Si no se puede guardar se juega igual, y al salir el aviso sigue ahí."""
+        m = self.boot(image=f"{self.image},readonly=on")
+        m.type("a")
+        self.saved(m)
+        failed = m.settled(0.1)
+        m.key("f12")
+        m.handled()
+        self.assertEqual(pixel(m.settled(0.02), 5, 18), DIM)
+        m.key("f12")
+        m.handled()
+        self.wait_label(m, area(failed, *LABEL))
+        self.assertEqual(m.settled(0.1), failed)
+
+    def test_retries_after_playing(self):
+        """Si el disco falla justo al entrar, lo escrito se guarda solo al salir."""
+        rules = self.work / "rules"
+        rules.write_text('[inject-error]\nevent = "write_aio"\nerrno = "5"\nonce = "on"\n')
+        m = self.boot(image=f"blkdebug:{rules}:{self.image},werror=report")
+        m.type("a")
+        m.key("f12")
+        m.handled()
+        time.sleep(0.7)
+        self.assertEqual(disk.read(self.disk(), 0), disk.WELCOME)
+        m.key("f12")
+        self.wait_label(m, self.reference_label())
+        self.assertEqual(disk.read(self.disk(), 0), b"a" + disk.WELCOME)
 
 
 class Durability(Case):

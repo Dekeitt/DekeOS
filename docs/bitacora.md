@@ -37,10 +37,20 @@ Decisión y medidas en el [ADR 0002](adr/0002-pantalla-completa.md). 33 de 33 pr
 - Su primera versión dejaba pasar cinco de ocho errores introducidos a propósito: casi no desplazaban. Reforzadas, detectan los siete que quedan; el octavo quitaba una comprobación de un caso imposible, y se quitó.
 - Revisando el prototipo aparecieron tres fallos que sus pruebas no veían: un error de disco no se mostraba, una ventana cogida con el ratón seguía moviéndose debajo y el modo no se recordaba.
 
+## 2026-12-30: un Arkanoid
+
+F12 entra y sale. 38 de 38 pruebas en QEMU 8.2.2 (también con 20 a la vez) y 10.0.17.
+
+- **Tamaño:** la primera versión ocupaba 2.064 bytes, más del doble de lo previsto, y pasaba el límite por 1.164. La definitiva deja la imagen en 14.076, 640 más que antes, y la RAM enlazada en 24.272. El juego se simplificó, y además se recuperó sitio en el resto del sistema: qué funciones se copian dentro de quien las llama se eligió midiendo las 102, y las tablas del teclado ocupan ahora un hueco de 256 bytes que se desperdiciaba antes del vector de fallos.
+- **Coste para lo demás:** entre un 0 y un 6 % más de instrucciones por acción.
+- **Reloj:** solo hay un temporizador. Al entrar se guarda en el acto, y así queda libre para la bola.
+- **Pruebas:** se lee el estado de la partida en la memoria de la máquina, un modelo en Python dibuja cómo debería verse y se compara con la pantalla durante 12 segundos de juego. Detectan siete errores introducidos a propósito. Un octavo mostró que sobraba una línea, y se quitó.
+
 ## Pendiente
 
 - Un párrafo de miles de letras sin saltos se recorre entero hacia atrás en cada tecla (unas 122.600 instrucciones al desplazar una nota de 3,7 KB así).
 - Mover el cursor sin escribir no se guarda hasta el siguiente cambio.
+- Quedan 260 bytes hasta el límite de imagen y 304 de RAM.
 - Medir el desplazamiento a pantalla completa con una pantalla conectada.
 - Ninguna prueba en hardware físico ni con KVM.
 - Las colas suponen que el dispositivo completa en orden (ADR 0001).

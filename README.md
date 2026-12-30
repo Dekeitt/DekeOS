@@ -1,11 +1,11 @@
 # dekeOS
 
-Un sistema operativo con escritorio que ocupa **13.436 bytes** y funciona con **24 KiB de RAM**.
+Un sistema operativo con escritorio que ocupa **14.076 bytes** y funciona con **24 KiB de RAM**.
 Nace de [NanoOS](https://github.com/Dekeitt/nano-os), pero no comparte su código: cambia la arquitectura entera.
 
 ![Escritorio de dekeOS](docs/escritorio.png)
 
-Tiene ventanas que se mueven y se solapan, ratón, un editor con ocho notas y una calculadora.
+Tiene ventanas que se mueven y se solapan, ratón, un editor con ocho notas, una calculadora y un Arkanoid.
 Todo se guarda solo: al volver a encender, cada ventana y cada nota están donde las dejaste, y el cursor, donde estaba al último cambio.
 
 ## Frente a NanoOS
@@ -14,14 +14,14 @@ Mismo ordenador, mismo QEMU 8.2.2. Medianas:
 
 | | dekeOS | NanoOS | |
 |---|---:|---:|---:|
-| Imagen | 13.436 B | 86.664 B | 6,5 veces menos |
+| Imagen | 14.076 B | 86.664 B | 6,2 veces menos |
 | RAM mínima | 24 KiB | 216 KiB | 9 veces menos |
-| Arrancar hasta el escritorio (sin contar QEMU) | 8,1 ms | 37,2 ms | 4,6 veces menos |
-| Guardar una nota de 3,7 KB | 2,8 ms | 10,0 ms | 3,5 veces menos |
-| Mostrar una letra escrita | 0,50 ms | 1,21 ms | 2,4 veces menos |
-| Desplazar el texto una línea, en su ventana | 1,6 ms | 2,3 ms | 1,4 veces menos |
-| Lo mismo con dekeOS a pantalla completa | 0,57 ms | 2,35 ms | 4,1 veces menos |
-| Cambiar de ventana | 0,52 ms | 1,54 ms | 2,9 veces menos |
+| Arrancar hasta el escritorio (sin contar QEMU) | 4,3 ms | 21,4 ms | 5,0 veces menos |
+| Guardar una nota de 3,7 KB | 0,91 ms | 3,33 ms | 3,7 veces menos |
+| Mostrar una letra escrita | 0,27 ms | 0,69 ms | 2,5 veces menos |
+| Desplazar el texto una línea, en su ventana | 0,79 ms | 1,18 ms | 1,5 veces menos |
+| Lo mismo con dekeOS a pantalla completa | 0,25 ms | 1,19 ms | 4,8 veces menos |
+| Cambiar de ventana | 0,25 ms | 0,64 ms | 2,6 veces menos |
 
 Tabla completa, método y límites en [docs/rendimiento.md](docs/rendimiento.md).
 
@@ -52,18 +52,23 @@ El razonamiento completo está en [docs/adr](docs/adr).
 Hacen falta Zig 0.15.2, Python 3 y `qemu-system-aarch64`.
 
     zig build run      # abre una ventana; guarda en dekeos.img
-    zig build test     # 33 pruebas de extremo a extremo
+    zig build test     # 38 pruebas de extremo a extremo
     zig build count    # instrucciones por función (requiere cc y aarch64-linux-gnu-nm)
 
 | Tecla | Qué hace |
 |---|---|
 | Tab | cambia de ventana |
 | F11 | abre el editor a pantalla completa; F11 o Tab vuelven |
+| F12 | entra y sale del Arkanoid; la partida se queda donde estaba |
 | F2 | guarda ya |
 | Flechas, Inicio, Fin, Supr | mueven el cursor; en Archivo, arriba y abajo cambian de nota |
 | C | en la calculadora, borra |
 
 Las ventanas se arrastran por el título.
+
+![Arkanoid](docs/juego.png)
+
+En el Arkanoid, la pala sigue al ratón o a las flechas, y se saca con Espacio o un clic. Cada nivel va más rápido, hasta un tope. La partida no se guarda en el disco: se pierde al apagar.
 
     python3 tools/disk.py list dekeos.img
     python3 tools/disk.py get dekeos.img 1 > nota.txt

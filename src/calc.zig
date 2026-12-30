@@ -66,27 +66,29 @@ pub fn click(x: i32, y: i32) void {
     press(keys[@intCast(row * 4 + column)]);
 }
 
+/// Escribe un número que acaba en `right`.
+pub fn number(right: i32, y: i32, value: i64, paper: draw.Solid) linksection(".text.gap") void {
+    var digits: [20]u8 = undefined;
+    var at: usize = digits.len;
+    var v = @abs(value);
+    while (true) {
+        at -= 1;
+        digits[at] = '0' + @as(u8, @intCast(v % 10));
+        v /= 10;
+        if (v == 0) break;
+    }
+    if (value < 0) {
+        at -= 1;
+        digits[at] = '-';
+    }
+    draw.text(right - @as(i32, @intCast((digits.len - at) * 6)), y, digits[at..], 0xe8eef5, paper);
+}
 pub fn paint(x: i32, y: i32) void {
     const s = disk.session;
     if (draw.touches(draw.clip, draw.rect(x, y + 20, x + 125, y + 27))) {
-        var digits: [20]u8 = undefined;
-        var at: usize = digits.len;
         if (s.failed != 0) {
             draw.text(x + 80, y + 20, "ERROR", 0xe8eef5, .panel);
-        } else {
-            var v = @abs(s.entry);
-            while (true) {
-                at -= 1;
-                digits[at] = '0' + @as(u8, @intCast(v % 10));
-                v /= 10;
-                if (v == 0) break;
-            }
-            if (s.entry < 0) {
-                at -= 1;
-                digits[at] = '-';
-            }
-            draw.text(x + 121 - @as(i32, @intCast((digits.len - at) * 6)), y + 20, digits[at..], 0xe8eef5, .panel);
-        }
+        } else number(x + 121, y + 20, s.entry, .panel);
     }
     // Una franja y un texto por fila, y tres huecos de arriba abajo que separan las teclas.
     for (faces, 0..) |face, i| {

@@ -7,7 +7,7 @@ SECTIONS {
     .text 0 : {
         KEEP(*(.start))
         KEEP(*(.table))
-        *(.rodata.gap)
+        *(.text.gap) *(.rodata.gap) /* lo que quepa hasta el vector, que va en 0x200 */
         ASSERT(. <= 0x200, "no cabe antes del vector");
         . = 0x200;
         KEEP(*(.fault))

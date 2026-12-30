@@ -139,7 +139,7 @@ fn erase(at: usize) void {
     main.changed();
 }
 
-pub fn key(code: u16) void {
+pub inline fn key(code: u16) void {
     const s = disk.session;
     const at = @as(usize, s.cursor);
     const start = rowStart(at);

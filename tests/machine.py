@@ -116,6 +116,24 @@ class Machine:
         reply = self.qmp("human-monitor-command", **{"command-line": f"xp /1hx {address}"})
         return int(reply.split(":")[1], 16)
 
+    def symbol(self, name):
+        """Dirección física de una variable del sistema, según la tabla del ELF."""
+        data = ROM.with_suffix(".elf").read_bytes()
+        at, = struct.unpack_from("<Q", data, 40)
+        count, = struct.unpack_from("<H", data, 60)
+        sections = [struct.unpack_from("<IIQQQQIIQQ", data, at + 64 * i) for i in range(count)]
+        table = next(s for s in sections if s[1] == 2)
+        names = sections[table[6]][4]
+        for entry in range(table[4], table[4] + table[5], 24):
+            text, _, _, _, value, _ = struct.unpack_from("<IBBHQQ", data, entry)
+            if data[names + text:].split(b"\0", 1)[0] == name.encode():
+                return value - 0xa00000 + 0x40000000
+        raise KeyError(name)
+
+    def words(self, address, count):
+        reply = self.qmp("human-monitor-command", **{"command-line": f"xp /{count}wx {address}"})
+        return [int(w, 16) for line in reply.splitlines() for w in line.split(":")[1].split()]
+
     def send(self, *events):
         """Envía sucesos sin pasar de los que caben en la cola: QEMU tira los que sobran.
 

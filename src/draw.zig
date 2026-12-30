@@ -55,7 +55,7 @@ var pixels: Pixels align(16) linksection(".pixels") = undefined;
 /// Rectángulo en un registro: x0, y0, −x1, −y1. Con las dos últimas negadas, unir es un
 /// mínimo por componentes, recortar un máximo y contener una sola comparación.
 pub const Rect = @Vector(4, i16);
-pub inline fn rect(x0: i32, y0: i32, x1: i32, y1: i32) Rect {
+pub noinline fn rect(x0: i32, y0: i32, x1: i32, y1: i32) Rect {
     return .{ @truncate(x0), @truncate(y0), @truncate(-x1), @truncate(-y1) };
 }
 pub inline fn covers(a: Rect, b: Rect) bool {
@@ -188,7 +188,7 @@ pub fn movePointer(x: i32, y: i32) void {
 pub var ring: bool = undefined;
 var shown: i32 = undefined; // primera fila que se ve
 var moved: bool = undefined;
-pub fn show(full: bool) void {
+pub inline fn show(full: bool) void {
     ring = full;
     shown = 0;
     moved = true;
