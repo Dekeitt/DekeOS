@@ -15,7 +15,7 @@ pub inline fn reg(address: usize) *volatile u32 {
 pub inline fn physical(p: anytype) u64 {
     return @intFromPtr(p) + ram_delta;
 }
-inline fn barrier() void {
+pub inline fn barrier() void {
     asm volatile ("dmb ish" ::: .{ .memory = true });
 }
 
@@ -110,7 +110,7 @@ noinline fn configure(dev: usize, index: u32, n: u32, at: u32) void {
     reg(dev + 0x38).* = n;
     reg(dev + 0x80).* = at;
     reg(dev + 0x90).* = avail;
-    reg(dev + 0xa0).* = avail + 4 + n * 2;
+    reg(dev + 0xa0).* = avail + ((4 + n * 2 + 3) & ~@as(u32, 3)); // alineado también con un solo elemento
     reg(dev + 0x44).* = 1;
 }
 
