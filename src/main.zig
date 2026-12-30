@@ -268,8 +268,9 @@ noinline fn place(i: usize, x: i32, y: i32) void {
 }
 /// Fin de un grupo de eventos: aquí se juntan todos los movimientos pendientes.
 fn settle() void {
-    for (&mouse, [2]i32{ draw.width - 1, draw.height - 1 }) |*m, limit| m.* = @min(@max(m.*, 0), limit);
-    if (mouse[0] == mouse_sent[0] and mouse[1] == mouse_sent[1]) return;
+    const Point = @Vector(2, i32);
+    mouse = @min(@max(@as(Point, mouse), Point{ 0, 0 }), Point{ draw.width - 1, draw.height - 1 });
+    if (@as(u64, @bitCast(mouse)) == @as(u64, @bitCast(mouse_sent))) return;
     mouse_sent = mouse;
     draw.movePointer(mouse[0], mouse[1]);
     if (mode == .game) return game.slide(mouse[0] - 24);
@@ -285,7 +286,7 @@ fn poll() bool {
     var any = false;
     for (inputs[0..input_count]) |*in| {
         while (in.seen != in.queue.done()) {
-            const e = (&in.buffer)[in.seen % keys_ahead];
+            const e = (&in.buffer)[in.queue.take(in.seen, keys_ahead)];
             in.seen +%= 1;
             in.queue.publish(in.seen +% keys_ahead);
             any = true;

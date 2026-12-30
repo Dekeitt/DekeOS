@@ -12,9 +12,10 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "tests"), str(ROOT / "tools")]
 import disk
+import devices
 from chip8 import Chip8, random_program
 from gdb import Gdb
-from machine import Machine, ROM, WIDTH, HEIGHT
+from machine import Machine, ROM, WIDTH, HEIGHT, command
 
 DESK, PANEL, ACCENT = b"\x10\x16\x1f", b"\x1d\x27\x35", b"\x2f\xb3\x9a"
 DIM = b"\x34\x43\x5a"
@@ -855,6 +856,77 @@ class Chip(Case):
         m.key("f5")
         m.handled()
         self.same_after_reset(m)
+
+
+class Disorder(Case):
+    """Dispositivos que terminan las peticiones en otro orden: VirtIO lo permite."""
+
+    def boot_with(self, **sockets):
+        m = Machine(arguments=devices.arguments(command(disk=self.image), **sockets))
+        self.addCleanup(lambda: m.process.poll() is None and m.stop())
+        m.own = True
+        return m
+
+    def work_out(self, m):
+        """Un rato de todo: escribir, desplazar, cambiar de ventana, arrastrar y borrar."""
+        r = random.Random(14)
+        for i in range(120):
+            m.type(r.choice("abc def\n"))
+            if i % 10 == 0:
+                m.handled()
+        for name in ["up"] * 25 + ["down"] * 25 + ["tab"] * 4 + ["f11"] + ["up"] * 30 + ["f11", "backspace"]:
+            m.key(name)
+            if r.random() < 0.2:
+                m.handled()
+        m.move(60, 27)
+        m.button(True)
+        for i in range(20):
+            m.move(60 + 3 * i, 27 + 2 * i)
+        m.button(False)
+        m.type("fin")
+        return self.saved(m)
+
+    def test_gpu(self):
+        path = str(self.work / "gpu")
+        gpu = devices.Gpu(path, seed=3)
+        m = self.boot_with(gpu=path)
+        m.screen = gpu.picture
+        m.wait_serial(b"D")
+        for i in range(150):  # el puntero tiene su cola, con dos órdenes como mucho
+            m.move(i * 2, i)
+            time.sleep(0.001)
+        saved = self.work_out(m)
+        self.wait_label(m, self.reference_label())
+        seen = m.settled(0.2)
+        self.assertEqual(gpu.errors, [])
+        self.assertGreater(gpu.disordered, 100)
+        self.assertEqual(m.serial, b"D")
+        m.stop()
+        self.image.write_bytes(disk.new())
+        m = self.boot()
+        self.assertEqual(disk.read(self.work_out(m), 0), disk.read(saved, 0))
+        self.wait_label(m, self.reference_label())
+        self.assertEqual(seen, m.settled())
+
+    def test_keyboard(self):
+        path = str(self.work / "keyboard")
+        self.image.write_bytes(disk.new(b""))
+        keyboard = devices.Keyboard(path, seed=4)
+        m = self.boot_with(keyboard=path)
+        m.wait_serial(b"D")
+        codes = dict(zip("qwertyuiop", range(16, 26))) | dict(zip("asdfghjkl", range(30, 39))) | {" ": 57}
+        r = random.Random(15)
+        text = "".join(r.choice(list(codes)) for _ in range(500))
+        for i in range(0, 500, 5):
+            keyboard.press(*(codes[c] for c in text[i:i + 5]))
+        keyboard.press(60)  # F2
+        deadline = time.monotonic() + 10
+        while disk.read(self.disk(), 0).decode() != text:
+            self.assertLess(time.monotonic(), deadline, disk.read(self.disk(), 0))
+            time.sleep(0.02)
+        self.assertEqual(keyboard.errors, [])
+        self.assertGreater(keyboard.disordered, 100)
+        self.assertEqual(m.serial, b"D")
 
 
 class Durability(Case):
