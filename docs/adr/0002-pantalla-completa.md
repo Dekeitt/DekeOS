@@ -28,7 +28,7 @@ Nota de 3.780 bytes, mediana de 60 repeticiones, máquinas de una en una y en or
 
 ## Consecuencias
 
-- La imagen crece de 12.268 a 13.436 bytes: quedan 900 hasta el límite. La RAM enlazada, de 24.144 a 24.224 bytes.
+- La imagen crece de 12.268 a 13.436 bytes: quedan 900 hasta el límite. La RAM enlazada, de 24.160 a 24.224 bytes.
 - La GPU guarda 300 KiB más, fuera de la RAM del sistema.
 - En modo ventana, casi todas las acciones gastan entre un 4 y un 13 % más de instrucciones. En tiempo no se distingue del ruido.
 - Los movimientos de más de una fila siguen repintando.
