@@ -1,6 +1,6 @@
 # dekeOS
 
-Un sistema operativo con escritorio que ocupa **11.722 bytes** y funciona con **24 KiB de RAM**.
+Un sistema operativo con escritorio que ocupa **12.268 bytes** y funciona con **24 KiB de RAM**.
 Nace de [NanoOS](https://github.com/Dekeitt/nano-os), pero no comparte su código: cambia la arquitectura entera.
 
 ![Escritorio de dekeOS](docs/escritorio.png)
@@ -14,13 +14,13 @@ Mismo ordenador, mismo QEMU 8.2.2. Medianas:
 
 | | dekeOS | NanoOS | |
 |---|---:|---:|---:|
-| Imagen | 11.722 B | 86.664 B | 7,4 veces menos |
+| Imagen | 12.268 B | 86.664 B | 7,1 veces menos |
 | RAM mínima | 24 KiB | 216 KiB | 9 veces menos |
-| Arrancar hasta el escritorio (sin contar QEMU) | 6,9 ms | 33,6 ms | 4,9 veces menos |
-| Guardar una nota de 3,7 KB | 2,0 ms | 7,6 ms | 3,8 veces menos |
-| Mostrar una letra escrita | 0,46 ms | 1,13 ms | 2,5 veces menos |
-| Desplazar el texto una línea | 1,3 ms | 2,1 ms | 1,6 veces menos |
-| Cambiar de ventana | 1,1 ms | 1,2 ms | casi igual |
+| Arrancar hasta el escritorio (sin contar QEMU) | 8,3 ms | 38,7 ms | 4,7 veces menos |
+| Guardar una nota de 3,7 KB | 2,0 ms | 7,8 ms | 3,9 veces menos |
+| Mostrar una letra escrita | 0,52 ms | 1,27 ms | 2,5 veces menos |
+| Desplazar el texto una línea | 1,3 ms | 2,0 ms | 1,5 veces menos |
+| Cambiar de ventana | 0,47 ms | 1,27 ms | 2,7 veces menos |
 
 Tabla completa, método y límites en [docs/rendimiento.md](docs/rendimiento.md).
 

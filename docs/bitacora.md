@@ -25,9 +25,14 @@ Las dos primeras ejecuciones de la CI fallaron (26 de 27), siempre porque las pr
 
 Medidas: en [rendimiento.md](rendimiento.md). Se repiten con `tools/bench.py` y `tools/count.py`. Los tiempos son de un emulador y no predicen los de una placa.
 
-Pendiente:
+## 2026-12-30: menos órdenes a la GPU
 
-- Reducir las órdenes de GPU al cambiar de ventana y al desplazar texto, donde apenas se gana a NanoOS.
+Cambiar de ventana manda 7 órdenes en vez de 58. Medidas, y lo que se probó y se descartó, en [rendimiento.md](rendimiento.md). 27 de 27 pruebas en QEMU 8.2.2 y 10.0.17. La prueba de ventanas ahora también las sube con el teclado sin arrastrarlas; con eso detecta los cinco errores introducidos a propósito en el código nuevo.
+
+## Pendiente
+
+- Un párrafo de miles de letras sin saltos se recorre entero hacia atrás en cada tecla (146.297 instrucciones al desplazar una nota de 3,7 KB así).
+- Quedan 20 bytes hasta el límite de imagen: lo próximo que se añada exige recortar o cambiarlo en un ADR.
 - Ninguna prueba en hardware físico ni con KVM.
 - Las colas suponen que el dispositivo completa en orden (ADR 0001).
 - Entre un clic y una tecla separados por microsegundos no se garantiza el orden.

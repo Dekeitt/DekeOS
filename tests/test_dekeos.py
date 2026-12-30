@@ -276,7 +276,7 @@ class Desktop(Case):
         self.assertEqual(fields(self.saved(m))["failed"], 1)
         self.same_after_reset(m)
         for x, y in ((0, 0), (1, 1), (3, 3), (2, 2), (2, 3)):  # 7 5 + 3 =
-            m.click(187 + 6 + 28 * x + 10, 23 + 34 + 17 * y + 6)
+            m.click(187 + 4 + 30 * x + 13, 23 + 34 + 17 * y + 6)
         self.assertEqual(fields(self.saved(m))["entry"], 78)
         self.same_after_reset(m)
 
@@ -337,8 +337,10 @@ class Desktop(Case):
             wx, wy = f["windows"][app]
             self.assertTrue(-160 < wx <= WIDTH - 24 and 14 <= wy <= HEIGHT - 12, f)
             self.same_after_reset(m)
-            m.key("tab")
-            self.saved(m)
+            for _ in range(3):  # sube cada una solo con el teclado: lo tapado debe aparecer
+                m.key("tab")
+                self.saved(m)
+                self.same_after_reset(m)
         self.assertEqual(set(m.serial), {ord("D")})
         from machine import png
         (SCREENS / "ventanas.png").write_bytes(png(m.settled(), 2))

@@ -5,8 +5,11 @@ const draw = @import("draw.zig");
 const main = @import("main.zig");
 
 const keys = "789/456*123-C0=+";
-const cell = 28;
+const faces = [4]*const [16]u8{ "7    8    9    /", "4    5    6    *", "1    2    3    -", "C    0    =    +" };
+const left = 4;
+const cell = 30; // cinco letras: así una fila entera es un solo texto
 const tall = 17;
+const gap = 3;
 const top = 34;
 
 pub fn press(c: u8) void {
@@ -30,7 +33,7 @@ pub fn press(c: u8) void {
         else => {},
     }
     const o = main.origin(.calc);
-    main.damage(draw.rect(o.x, o.y + 14, o.x + 122, o.y + top - 2));
+    main.damage(draw.rect(o.x, o.y + 14, o.x + 125, o.y + top - 2));
     main.touched();
 }
 fn clear() void {
@@ -57,7 +60,7 @@ fn apply() void {
     s.failed = r[1];
 }
 pub fn click(x: i32, y: i32) void {
-    const column = @divFloor(x - 6, cell);
+    const column = @divFloor(x - left, cell);
     const row = @divFloor(y - top, tall);
     if (column < 0 or column > 3 or row < 0 or row > 3) return;
     press(keys[@intCast(row * 4 + column)]);
@@ -65,7 +68,7 @@ pub fn click(x: i32, y: i32) void {
 
 pub fn paint(x: i32, y: i32) void {
     const s = disk.session;
-    if (draw.touches(draw.clip, draw.rect(x, y + 20, x + 122, y + 27))) {
+    if (draw.touches(draw.clip, draw.rect(x, y + 20, x + 125, y + 27))) {
         var digits: [20]u8 = undefined;
         var at: usize = digits.len;
         if (s.failed != 0) {
@@ -82,13 +85,17 @@ pub fn paint(x: i32, y: i32) void {
                 at -= 1;
                 digits[at] = '-';
             }
-            draw.text(x + 116 - @as(i32, @intCast((digits.len - at) * 6)), y + 20, digits[at..], 0xe8eef5, .panel);
+            draw.text(x + 121 - @as(i32, @intCast((digits.len - at) * 6)), y + 20, digits[at..], 0xe8eef5, .panel);
         }
     }
-    for (keys, 0..) |c, i| {
-        const bx = x + 6 + @as(i32, @intCast(i % 4 * cell));
-        const by = y + top + @as(i32, @intCast(i / 4 * tall));
-        draw.fill(draw.rect(bx, by, bx + cell - 3, by + tall - 3), .dim);
-        draw.text(bx + 10, by + 4, (&c)[0..1], 0xe8eef5, .dim);
+    // Una franja y un texto por fila, y tres huecos de arriba abajo que separan las teclas.
+    for (faces, 0..) |face, i| {
+        const by = y + top + @as(i32, @intCast(i * tall));
+        draw.fill(draw.rect(x + left, by, x + left + 4 * cell - gap, by + tall - gap), .dim);
+        draw.text(x + left + 11, by + 4, face, 0xe8eef5, .dim);
+    }
+    for (1..4) |i| {
+        const bx = x + left + @as(i32, @intCast(i * cell));
+        draw.fill(draw.rect(bx - gap, y + top, bx, y + top + 4 * tall - gap), .panel);
     }
 }

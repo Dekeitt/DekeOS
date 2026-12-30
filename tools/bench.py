@@ -32,6 +32,7 @@ HELLO = ["h", "o", "l", "a", "spc", "m", "u", "n", "d", "o"]
 HELLO = ["h", "o", "l", "a", "spc", "m", "u", "n", "d", "o"]
 SHORT = b"Lista de la compra\nPan, leche y huevos\nPilas\n"
 LONG = b"".join(b"linea %03d del texto\n" % i for i in range(180))  # 3.780 bytes
+DENSE = b"".join(b"%06d " % i for i in range(540))  # 3.780 bytes sin saltos: filas completas
 QUIET = 0.02  # sin órdenes durante este tiempo, la acción ha terminado
 REPEATS = 10
 TRACES = ["vm_state_notify", "input_event_key_qcode", "virtio_gpu_cmd_*", "virtio_gpu_update_cursor", "virtio_blk_handle_read", "virtio_blk_handle_write"]
@@ -122,6 +123,7 @@ SCENES = {
     "Borrar una letra": (SHORT + b"abcdefghijkl", {}, [], ["backspace"]),
     "Nueva línea": (SHORT, {}, [], ["ret"]),
     "Mover el cursor": (SHORT + b"abcdefghijkl", {}, [], ["left"]),
+    "Desplazar el texto, líneas completas": (DENSE, {"dekeOS": ["up"] * 21, "NanoOS": ["up"] * 14}, [], ["up"]),
     "Desplazar el texto una línea": (LONG, {"dekeOS": ["up"] * 21, "NanoOS": ["up"] * 14}, [], ["up"]),
     "Cambiar de ventana": (SHORT, {}, [], ["tab"]),
     "Tecla en la calculadora": (SHORT, {"dekeOS": ["tab", "tab"], "NanoOS": ["tab"]}, [], list("7c")),

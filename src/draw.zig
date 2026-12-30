@@ -61,9 +61,12 @@ pub inline fn rect(x0: i32, y0: i32, x1: i32, y1: i32) Rect {
 pub inline fn covers(a: Rect, b: Rect) bool {
     return @reduce(.And, a <= b);
 }
-/// Comparten algún píxel o se tocan por un lado.
+/// Negativo si comparten algún píxel, cero si solo se tocan por un lado.
+pub inline fn apart(a: Rect, b: Rect) i16 {
+    return @reduce(.Max, a +% @shuffle(i16, b, undefined, [4]i32{ 2, 3, 0, 1 }));
+}
 pub inline fn touches(a: Rect, b: Rect) bool {
-    return @reduce(.Max, a +% @shuffle(i16, b, undefined, [4]i32{ 2, 3, 0, 1 })) <= 0;
+    return apart(a, b) <= 0;
 }
 pub var clip: Rect = undefined;
 
@@ -93,7 +96,7 @@ fn send(kind: u32, a: i32, b: i32, c: i32, d: i32, e: u64, f: u64) void {
 /// Las listas de memoria, que la GPU lee una sola vez, pasan por la segunda mitad de la
 /// banda: hasta el primer texto no la usa nadie.
 const Scratch = extern struct { command: [32]u8, entries: [palette.len * solid_rows + 1]Entry };
-const scratch: *align(16) Scratch = @ptrCast(@alignCast(&pixels.band[band_rows / 2 + 1]));
+const scratch: *align(16) Scratch = @ptrCast(@alignCast(&pixels.band[2]));
 
 pub fn init(base: usize) void {
     dev = base;
@@ -202,7 +205,7 @@ pub fn text(x: i32, y: i32, s: []const u8, ink: u32, paper: Solid) void {
     const to = @min(s.len, @as(u32, @intCast(@max(5 - @as(i32, inside[2]), 0))) / 6);
     if (h <= 0 or from >= to) return;
     const size: u32 = @intCast((to - from) * 6);
-    if (band_x + size > usable) {
+    if (band_x + (size + 11) / 12 * 12 > width) { // la última pareja se dibuja entera
         sync();
         band_x = 0;
     }
@@ -216,15 +219,12 @@ pub fn text(x: i32, y: i32, s: []const u8, ink: u32, paper: Solid) void {
         const g2 = glyph(s.ptr[i + 1]);
         const pair: @Vector(16, u8) = @bitCast([2]u64{ g | g2 << 48, g2 >> 16 });
         const wide: [4]V = @bitCast(@as(@Vector(16, u32), pair));
-        const c0 = wide[0];
-        const c1 = wide[1];
-        const c2 = wide[2];
         var bit: V = @splat(1);
         var line = out;
-        for (0..band_rows) |_| {
-            line[0..4].* = @select(u32, c0 & bit != zero, f, b);
-            line[4..8].* = @select(u32, c1 & bit != zero, f, b);
-            line[8..12].* = @select(u32, c2 & bit != zero, f, b);
+        inline for (0..band_rows) |_| {
+            line[0..4].* = pick(wide[0], bit, f, b);
+            line[4..8].* = pick(wide[1], bit, f, b);
+            line[8..12].* = pick(wide[2], bit, f, b);
             bit += bit;
             line += width;
         }
@@ -239,8 +239,20 @@ pub fn text(x: i32, y: i32, s: []const u8, ink: u32, paper: Solid) void {
     send(0x105, x + l, y + inside[1], r - l, h, offset, 1);
 }
 const V = @Vector(4, u32);
+/// Tinta donde la columna tiene ese bit, papel donde no. El compilador usa una
+/// instrucción más por registro.
+inline fn pick(columns: V, bit: V, ink: V, paper: V) V {
+    return asm (
+        \\cmtst %[m].4s, %[c].4s, %[t].4s
+        \\bsl %[m].16b, %[i].16b, %[p].16b
+        : [m] "=&w" (-> V),
+        : [c] "w" (columns),
+          [t] "w" (bit),
+          [i] "w" (ink),
+          [p] "w" (paper),
+    );
+}
 const zero: V = @splat(0);
-const usable = width / 12 * 12 - 12; // la pareja que sobra no debe pisar la fila siguiente
 /// Seis columnas de un byte; la sexta es la separación.
 inline fn glyph(c: u8) u64 {
     const code = c -% font.first;

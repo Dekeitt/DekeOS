@@ -20,8 +20,8 @@ var input_count: usize = undefined;
 pub const App = enum(u8) { notes, calc, list };
 const sizes = [3]struct { w: i32, h: i32, title: []const u8 }{
     .{ .w = 164, .h = 208, .title = "Notas" },
-    .{ .w = 122, .h = 104, .title = "Calculadora" },
-    .{ .w = 122, .h = 98, .title = "Archivo" },
+    .{ .w = 125, .h = 104, .title = "Calculadora" },
+    .{ .w = 125, .h = 98, .title = "Archivo" },
 };
 /// −(x + w) = ~x + (1 − w): la negación que pide Rect sale con un «no» y una suma.
 const extents: [3]draw.Rect = .{ extent(0), extent(1), extent(2) };
@@ -31,7 +31,7 @@ fn extent(i: usize) draw.Rect {
 const bar = 14;
 const default_windows = [3]disk.Point{ .{ .x = 10, .y = 23 }, .{ .x = 187, .y = 23 }, .{ .x = 187, .y = 133 } };
 
-var damaged: [4]draw.Rect = undefined;
+var damaged: [6]draw.Rect = undefined;
 var damaged_count: usize = undefined;
 var mouse: [2]i32 = undefined;
 var mouse_sent: [2]i32 = undefined;
@@ -108,12 +108,26 @@ pub fn openNote(n: u8) void {
     if (ok) touched() else show(.failed);
 }
 
+fn title(f: draw.Rect) draw.Rect {
+    return .{ f[0], f[1], f[2], -13 - f[1] };
+}
+/// Lo que `above` tapaba de `f` sale a la luz.
+fn expose(f: draw.Rect, above: draw.Rect) void {
+    if (draw.apart(f, above) < 0) damage(@max(f, above));
+}
+/// Trae una ventana al frente. Solo cambian los dos títulos y lo que estaba tapado.
 fn focus(app: u8) void {
     const o = &disk.session.order;
     if (o[2] == app) return;
-    damage(frame(o[2]));
-    damage(frame(app));
-    if (o[0] == app) o[0] = o[1];
+    const f = frame(app);
+    const old = frame(o[2]);
+    damage(title(old));
+    damage(title(f));
+    expose(f, old);
+    if (o[0] == app) {
+        expose(f, frame(o[1]));
+        o[0] = o[1];
+    }
     o[1] = o[2];
     o[2] = app;
     touched();
@@ -252,8 +266,12 @@ fn window(app: u8) void {
     const color: draw.Solid = if (active) .accent else .dim;
     const x: i32 = f[0];
     const y: i32 = f[1];
-    draw.fill(f, color); // título y borde de un píxel
-    draw.fill(f +% draw.Rect{ 1, 13, 1, 1 }, .panel);
+    const inner = f +% draw.Rect{ 1, 13, 1, 1 };
+    if (!draw.covers(inner, draw.clip)) {
+        draw.fill(f, .dim); // el borde es lo que asoma
+        if (active) draw.fill(title(f), .accent);
+    }
+    draw.fill(inner, .panel);
     draw.text(x + 5, y + 3, sizes[app].title, if (active) 0x10161f else 0xe8eef5, color);
     switch (@as(App, @enumFromInt(app))) {
         .notes => notes.paint(x, y),
