@@ -26,6 +26,8 @@ const slots = 16;
 pub const Solid = enum { panel, dim, desk, accent };
 const palette = [_]u32{ 0x1d2735, 0x34435a, 0x10161f, 0x2fb39a };
 const Entry = extern struct { addr: u64, len: u32, pad: u32 = 0 };
+/// Lo mismo en un registro: dirección y longitud.
+const Whole = @Vector(2, u64);
 
 /// Todas las órdenes que se usan caben aquí: cuatro enteros y dos campos de 64 bits.
 const Command = extern struct {
@@ -89,9 +91,15 @@ pub fn sync() void {
     kick();
     while (queue.done() != next) hw.wait();
 }
-fn send(kind: u32, a: i32, b: i32, c: i32, d: i32, e: u64, f: u64) void {
+/// Descriptor para la orden siguiente. Si no queda ninguno, espera.
+noinline fn reserve() u16 {
     if (next -% queue.done() == slots) sync();
-    const o = &commands[next % slots];
+    const id = queue.take(next, slots);
+    next +%= 1;
+    return id;
+}
+fn send(kind: u32, a: i32, b: i32, c: i32, d: i32, e: u64, f: u64) void {
+    const o = &commands[reserve() / 2];
     o.kind = kind;
     o.a = a;
     o.b = b;
@@ -99,7 +107,6 @@ fn send(kind: u32, a: i32, b: i32, c: i32, d: i32, e: u64, f: u64) void {
     o.d = d;
     o.e = e;
     o.f = f;
-    next +%= 1;
 }
 
 /// Las listas de memoria, que la GPU lee una sola vez, pasan por la banda, menos su
@@ -110,17 +117,22 @@ comptime {
     if (@sizeOf(Scratch) > band_bytes - stride) @compileError("la lista no cabe en la banda");
 }
 
+/// Cada orden tiene dos descriptores fijos: ella misma y la respuesta, que nadie mira.
+noinline fn describe() void {
+    for (0..slots) |i| queue.desc[i * 2 ..][0..2].* = .{
+        .{ .addr = hw.physical(&commands[i]), .len = 56, .flags = 1, .next = @intCast(i * 2 + 1) },
+        .{ .addr = hw.physical(&answer), .len = 24, .flags = 2, .next = 0 },
+    };
+}
+
 pub fn init(base: usize) void {
     dev = base;
     hw.open(base);
-    for (&queue.desc, 0..) |*d, i| d.* = if (i % 2 == 0)
-        .{ .addr = hw.physical(&commands[i / 2]), .len = 56, .flags = 1, .next = @intCast(i + 1) }
-    else
-        .{ .addr = hw.physical(&answer), .len = 24, .flags = 2, .next = 0 };
-    for (&queue.avail.ring, 0..) |*r, i| r.* = @intCast(i * 2 % (slots * 2));
+    describe();
+    for (queue.used.ring[slots..], 0..) |*r, i| r.id = @intCast(i * 2);
     for (&pointer.desc) |*d| d.* = .{ .addr = hw.physical(&pointer_command), .len = 56, .flags = 0, .next = 0 };
     pointer.avail.flags = 1;
-    pointer.avail.ring[1] = 1;
+    pointer.used.ring[1].id = 1;
     queue.setup(base, 0);
     pointer.setup(base, 1);
     hw.run(base);
@@ -129,15 +141,17 @@ pub fn init(base: usize) void {
         const wide: *[tile / 8]@Vector(8, u32) = @ptrCast(@alignCast(line));
         for (wide) |*w| w.* = @splat(color);
     }
-    const entries: [*]Entry = &scratch.entries;
-    entries[0] = .{ .addr = hw.physical(&pixels.band), .len = band_bytes };
-    var n: usize = 1;
-    for (&pixels.solid) |*line| for (0..solid_rows * tiles) |i| {
-        entries[n] = .{ .addr = hw.physical(line), .len = if (i % tiles == tiles - 1) stride - (tiles - 1) * tile * 4 else tile * 4 };
-        n += 1;
-    };
+    scratch.entries[0] = .{ .addr = hw.physical(&pixels.band), .len = band_bytes };
+    var row: [*][tiles]Whole = @ptrCast(@alignCast(&scratch.entries[1]));
+    for (&pixels.solid) |*line| {
+        const part: Whole = .{ hw.physical(line), tile * 4 };
+        for (0..solid_rows) |_| {
+            row[0] = .{ part, part, part, part, .{ part[0], stride - (tiles - 1) * tile * 4 } };
+            row += 1;
+        }
+    }
     send(0x101, 1, 2, pitch, height * 2, 0, 0);
-    attach(1, n);
+    attach(1, scratch.entries.len);
     send(0x103, 0, 0, width, height, 1 << 32, 0);
     kick();
 }
@@ -151,10 +165,9 @@ fn attach(resource: i32, n: usize) void {
     o.context = 0;
     o.a = resource;
     o.b = @intCast(n);
-    const d = &queue.desc[next % slots * 2];
+    const d = &queue.desc[reserve()];
     d.addr = hw.physical(scratch);
     d.len = @intCast(32 + n * @sizeOf(Entry));
-    next +%= 1;
 }
 /// Puntero por hardware: 64×64 píxeles que solo existen en la GPU.
 pub fn initPointer() void {
@@ -174,11 +187,7 @@ pub fn initPointer() void {
     attach(2, 75);
     send(0x105, 0, 0, 64, 64, 0, 2);
     sync();
-    // Devuelve a su sitio los descriptores que usó attach().
-    for (0..slots) |i| {
-        queue.desc[i * 2].addr = hw.physical(&commands[i]);
-        queue.desc[i * 2].len = 56;
-    }
+    describe(); // devuelve a su sitio los que usó attach()
 }
 pub fn movePointer(x: i32, y: i32) void {
     pointer_command.a = 0;
@@ -190,6 +199,7 @@ pub fn movePointer(x: i32, y: i32) void {
     // Mover solo vale cuando la GPU ya ha leído la orden que le dio forma.
     pointer_command.kind = if (pointer.done() == 0) 0x300 else 0x301;
     pointer_command.e = 2;
+    _ = pointer.take(idx, 2);
     pointer.publish(idx +% 1);
     pointer.kick(dev, 1);
 }

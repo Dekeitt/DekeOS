@@ -59,8 +59,8 @@ pub fn wait() void {
 
 const Desc = extern struct { addr: u64, len: u32, flags: u16, next: u16 };
 
-/// Cola con los descriptores fijos: el elemento i usa siempre el mismo búfer, y como el
-/// dispositivo los devuelve en orden solo cambia un índice por operación.
+/// Cola en la que cada descriptor tiene siempre el mismo búfer. El dispositivo puede
+/// terminar en cualquier orden: solo se reutiliza lo que él ha devuelto, por su número.
 pub fn Queue(comptime n: u16) type {
     return extern struct {
         desc: [n]Desc align(16),
@@ -76,6 +76,14 @@ pub fn Queue(comptime n: u16) type {
             const seen = @as(*volatile u16, &self.used.idx).*;
             barrier();
             return seen;
+        }
+        /// Pone en la posición `at` un descriptor libre y dice cuál. Con `depth` peticiones
+        /// en vuelo como mucho, el que devolvió la posición `at − depth` ya está libre. Las
+        /// primeras `depth` veces no ha devuelto ninguno: los deja escritos quien configura.
+        pub inline fn take(self: *Self, at: u16, depth: u16) u16 {
+            const id: u16 = @truncate((&self.used.ring)[(at -% depth) & mask].id & mask);
+            (&self.avail.ring)[at & mask] = id;
+            return id;
         }
         pub inline fn publish(self: *Self, idx: u16) void {
             barrier();
