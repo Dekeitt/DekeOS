@@ -9,7 +9,9 @@ NanoOS debe estar compilado: `zig build persistent-image persistent-low-image`.
   solo vale para comparar los dos sistemas. Máquinas de una en una, alternando el orden.
 - Instrucciones: las del invitado, por diferencia con una máquina de control que hace lo
   mismo menos la acción. No dependen del anfitrión.
-- Órdenes de GPU y operaciones de disco: contadas por QEMU.
+- Órdenes de GPU y operaciones de disco (lecturas + escrituras + FLUSH): contadas por QEMU.
+- Cola: P95 y máximo de las mismas muestras. A/A compara la mediana de las rondas pares con
+  la de las impares del mismo sistema: lo que se aparta de 1 es ruido.
 """
 import collections
 import concurrent.futures
@@ -34,7 +36,7 @@ LONG = b"".join(b"linea %03d del texto\n" % i for i in range(180))  # 3.780 byte
 DENSE = b"".join(b"%06d " % i for i in range(540))  # 3.780 bytes sin saltos: filas completas
 QUIET = 0.02  # sin órdenes durante este tiempo, la acción ha terminado
 REPEATS = 10
-TRACES = ["vm_state_notify", "input_event_key_qcode", "virtio_gpu_cmd_*", "virtio_gpu_update_cursor", "virtio_blk_handle_read", "virtio_blk_handle_write"]
+TRACES = ["vm_state_notify", "input_event_key_qcode", "virtio_gpu_cmd_*", "virtio_gpu_update_cursor", "virtio_blk_handle_read", "virtio_blk_handle_write", "virtio_blk_req_complete"]
 
 
 def at_end(image, text):
@@ -177,18 +179,30 @@ def boot(name, base, plugin=None, memory=None, rest=0):
 
 def summary(events, n=1):
     gpu = sum(v for k, v in events.items() if k.startswith("virtio_gpu_cmd")) / n
-    return gpu, events["virtio_blk_handle_read"] / n, events["virtio_blk_handle_write"] / n
+    read, write, every = (events["virtio_blk_" + e] / n for e in ("handle_read", "handle_write", "req_complete"))
+    return gpu, read, write, every - read - write
 
 
 def number(x):
     return f"{x:.0f}" if x >= 10 or x == int(x) else f"{x:.1f}"
 
 
+def tail(title, times, rounds):
+    """Una fila de la segunda tabla."""
+    cells = []
+    for s in NAMES:
+        v = sorted(times[s])
+        size = len(v) // rounds
+        halves = [statistics.median([t for i, t in enumerate(times[s]) if i // size % 2 == h]) for h in (0, 1)]
+        cells += [f"{v[-(-len(v) * 95 // 100) - 1]:.2f}", f"{v[-1]:.2f}", f"{halves[1] / halves[0]:.2f}"]
+    return f"| {title} | " + " | ".join(cells) + " |"
+
+
 def row(title, times, counts, events, n):
     ms = [statistics.median(times[s]) for s in NAMES]
     ops = [summary(events[s], n[s]) for s in NAMES]
     print(f"| {title} | {ms[0]:.2f} | {ms[1]:.2f} | {ms[1] / ms[0]:.1f}× | {counts[0]:.0f} | {counts[1]:.0f} | {counts[1] / counts[0]:.1f}× | "
-          + " / ".join(number(o[0]) for o in ops) + " | " + " / ".join(number(o[1] + o[2]) for o in ops) + " |", flush=True)
+          + " / ".join(number(o[0]) for o in ops) + " | " + " / ".join("+".join(number(x) for x in o[1:]) for o in ops) + " |", flush=True)
 
 
 def main():
@@ -220,6 +234,7 @@ def main():
                 times[s].append(t)
                 events[s] += seen
             small.append(boot("NanoOS", base, None, "216K")[0])
+        tails = [tail("Arrancar", times, rounds * 5)]
         row("Arrancar", times, [idle[s][0] for s in NAMES], events, {s: rounds * 5 for s in NAMES})
         for title in SCENES:
             times = {s: [] for s in NAMES}
@@ -231,6 +246,10 @@ def main():
                     times[s] += t
                     events[s] += seen
             row(title, times, [counted[title, s] for s in NAMES], events, {s: rounds * REPEATS for s in NAMES})
+            tails.append(tail(title, times, rounds))
+        print("\n| ms | P95 dekeOS | máx. dekeOS | A/A dekeOS | P95 NanoOS | máx. NanoOS | A/A NanoOS |")
+        print("|---|---:|---:|---:|---:|---:|---:|")
+        print("\n".join(tails))
         print(f"\nNanoOS con 216 KiB: arranque {statistics.median(small):.2f} ms, {low} instrucciones")
         for s in NAMES:
             print(f"{s} en reposo: {(idle[s][1] - idle[s][0]) / 5:.0f} instrucciones por segundo")

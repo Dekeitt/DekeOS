@@ -67,12 +67,23 @@ Las cuatro mejoras para dekeOS de [nano-os#50](https://github.com/Dekeitt/nano-o
 - De once errores introducidos a propósito, dos no se detectaban al principio (los descriptores del puntero y la rueda del ratón tomada por un movimiento). Reforzadas las pruebas, se detectan los once.
 - Un fallo encontrado leyendo el código generado, antes de probarlo: en Zig `|` y `&` tienen la misma precedencia, y se perdía el tipo de cada suceso.
 
+## 2026-12-30: el puntero, la entrada simultánea y NanoOS H36
+
+Los dos riesgos que dejó abiertos la mejora anterior. Decisión en la [actualización del ADR 0004](adr/0004-colas-y-banda.md#actualización-puntero-y-entrada-simultánea). 54 de 54 pruebas en QEMU 8.2.2 con 20 a la vez.
+
+- **Puntero:** la GPU de las pruebas lee ahora la orden justo antes de devolverla y comprueba que nadie la ha cambiado. La versión anterior la cambiaba decenas de veces por prueba.
+- **Fallo propio encontrado por esa prueba:** al dejar la cola en un elemento, su anillo de respuestas quedaba sin alinear a 4 bytes. El puntero se movía una vez y se quedaba clavado, y el recuento de instrucciones parecía mejor de lo que era.
+- **Entrada simultánea:** teclado y ratón entregan todo antes de avisar, en los dos órdenes, y el resultado es el mismo. Otra prueba llena la cola común y comprueba que no se pierde ni una tecla ni el botón que se suelta.
+- De ocho errores introducidos a propósito se detectan siete. El otro quita la segunda comprobación tras pedir el aviso: hace falta que la GPU termine en esas pocas instrucciones, y no se ha podido provocar.
+- **Comparativa** repetida contra NanoOS `ea28ac2`, ahora con P95, máximo, control A/A y los FLUSH contados.
+
 ## Pendiente
 
 - Mover el cursor sin escribir no se guarda hasta el siguiente cambio.
-- Quedan 48 bytes hasta el límite de imagen y 48 de RAM.
+- Quedan 72 bytes hasta el límite de imagen y 64 de RAM.
 - Medir el desplazamiento a pantalla completa con una pantalla conectada.
 - Ninguna prueba en hardware físico ni con KVM.
 - Repetir las pruebas en QEMU 10.
-- Entre un clic y una tecla que llegan a la vez, sin que el sistema despierte entre medias, no se garantiza el orden: son dos colas sin marca de hora.
+- Entre un clic y una tecla que llegan a la vez, sin que el sistema despierte entre medias, no se conserva el orden real: se atiende antes el teclado. Son dos colas sin marca de hora.
+- Los errores que devuelve la GPU se ignoran, y se supone que ejecuta en orden las órdenes de una cola.
 - Más de 24 teclas durante una espera, u 8 mientras calcula, se pierden y no hay forma de saberlo: las tira QEMU.
