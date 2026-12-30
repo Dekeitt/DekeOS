@@ -276,7 +276,6 @@ fn settle() void {
     mouse = @min(@max(@as(Point, mouse), Point{ 0, 0 }), Point{ draw.width - 1, draw.height - 1 });
     if (@as(u64, @bitCast(mouse)) == @as(u64, @bitCast(mouse_sent))) return;
     mouse_sent = mouse;
-    draw.movePointer(mouse[0], mouse[1]);
     if (mode == .game) return game.slide(mouse[0] - 24);
     if (drag) |grab| {
         const i = (&disk.session.order)[2];
@@ -432,11 +431,12 @@ export fn main() noreturn {
     state = if (ok) .saved else .failed;
     mouse = .{ draw.width / 2, draw.height / 2 };
     everything();
-    settle();
     paint();
     hw.reg(0x400000).* = 'D';
     while (true) {
-        if (poll()) {
+        const news = poll();
+        draw.movePointer(mouse);
+        if (news) {
             paint();
         } else if (hw.timer_fired) {
             hw.timer_fired = false;

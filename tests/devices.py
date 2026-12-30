@@ -153,11 +153,14 @@ class Device(threading.Thread):
 
 
 class Gpu(Device):
-    """Obedece en orden, pero avisa de que ha terminado en cualquiera."""
+    """Obedece en orden, pero avisa de que ha terminado en cualquiera. Las órdenes del puntero
+    las lee lo más tarde posible: justo antes de devolverlas."""
 
     def __init__(self, path, seed=0):
         self.resources = {}
         self.view = None
+        self.pointer = None  # dónde está el puntero
+        self.formed = False
         self.shown = [bytes(WIDTH * 4)] * HEIGHT
         self.flying = {0: [], 1: []}
         self.commands = 0
@@ -178,15 +181,16 @@ class Gpu(Device):
                 if index == 0:
                     sources += self.obey(data)
                     data = b"".join(self.read(a, n) for a, n in sources)
-                # El puntero comparte su orden a propósito: la GPU verá la posición más nueva.
-                flying.append({"head": head, "parts": parts, "sources": sources, "data": data if index == 0 else None,
+                flying.append({"head": head, "parts": parts, "sources": sources, "data": data,
                                "until": time.monotonic() + self.random.choice([0, 0, 0.001, 0.004, 0.03])})
             due = [f for f in flying if f["until"] <= time.monotonic()]
             self.random.shuffle(due)
             for f in due:
-                if f["data"] is not None and (self.chain(q, f["head"]) != f["parts"] or
-                                              b"".join(self.read(a, n) for a, n in f["sources"]) != f["data"]):
+                now = b"".join(self.read(a, n) for a, n in f["sources"])
+                if self.chain(q, f["head"]) != f["parts"] or now != f["data"]:
                     self.errors.append(f"cola {index}: el sistema ha cambiado una orden que la GPU aún no había devuelto")
+                if index == 1:
+                    self.point(now)
                 self.disordered += f is not flying[0]
                 flying.remove(f)
                 for address, size, flags in f["parts"]:
@@ -196,6 +200,14 @@ class Gpu(Device):
                 self.give_back(q, f["head"], 24)
             if due:
                 self.interrupt(q)
+
+    def point(self, data):
+        kind, = struct.unpack_from("<I", data)
+        self.pointer = struct.unpack_from("<II", data, 28)
+        if kind == 0x300:
+            self.formed = True
+        elif kind != 0x301 or not self.formed:
+            self.errors.append(f"orden del puntero {kind:#x} antes de darle forma")
 
     def obey(self, data):
         """Ejecuta una orden y devuelve qué más memoria ha leído."""
@@ -252,6 +264,7 @@ class Keyboard(Device):
     def __init__(self, path, seed=0):
         self.free = []
         self.pending = []
+        self.quiet = False  # entrega sin avisar
         super().__init__(path, seed)
 
     def work(self):
@@ -271,8 +284,18 @@ class Keyboard(Device):
             self.write(address, struct.pack("<HHi", *self.pending.pop(0)))
             self.give_back(q, head, 8)
             sent = True
-        if sent:
+        if sent and not self.quiet:
             self.interrupt(q)
+
+    def notify(self):
+        with self.lock:
+            self.interrupt(self.queues[0])
+
+    def send(self, *events):
+        """Sucesos (clase, código, valor), cada uno en su grupo."""
+        with self.lock:
+            for event in events:
+                self.pending += [event, (0, 0, 0)]
 
     def press(self, *codes):
         with self.lock:
@@ -287,7 +310,8 @@ def arguments(args, **sockets):
     memory = args[args.index("-m") + 1]
     args[args.index("-machine") + 1] += ",memory-backend=ram"
     args += ["-object", f"memory-backend-memfd,id=ram,size={memory},share=on"]
-    for name, (old, new) in {"gpu": ("virtio-gpu-device", "vhost-user-gpu"), "keyboard": ("virtio-keyboard-device", "vhost-user-input")}.items():
+    for name, (old, new) in {"gpu": ("virtio-gpu-device", "vhost-user-gpu"), "keyboard": ("virtio-keyboard-device", "vhost-user-input"),
+                              "mouse": ("virtio-tablet-device", "vhost-user-input")}.items():
         if name in sockets:
             args[args.index(old)] = f"{new},chardev={name}"
             args[1:1] = ["-chardev", f"socket,id={name},path={sockets[name]}"]

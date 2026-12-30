@@ -52,7 +52,7 @@ var commands: [slots]Command = undefined;
 var answer: [3]u64 = undefined;
 var next: u16 = undefined;
 var band_x: u32 = undefined;
-var pointer: hw.Queue(2) = undefined;
+var pointer: hw.Queue(1) = undefined;
 var pointer_command: Command = undefined;
 
 const Pixels = extern struct {
@@ -130,9 +130,7 @@ pub fn init(base: usize) void {
     hw.open(base);
     describe();
     for (queue.used.ring[slots..], 0..) |*r, i| r.id = @intCast(i * 2);
-    for (&pointer.desc) |*d| d.* = .{ .addr = hw.physical(&pointer_command), .len = 56, .flags = 0, .next = 0 };
-    pointer.avail.flags = 1;
-    pointer.used.ring[1].id = 1;
+    pointer.desc[0] = .{ .addr = hw.physical(&pointer_command), .len = 56, .flags = 0, .next = 0 };
     queue.setup(base, 0);
     pointer.setup(base, 1);
     hw.run(base);
@@ -189,18 +187,24 @@ pub fn initPointer() void {
     sync();
     describe(); // devuelve a su sitio los que usó attach()
 }
-pub fn movePointer(x: i32, y: i32) void {
-    pointer_command.a = 0;
-    pointer_command.b = x;
-    pointer_command.c = y;
-    // Con dos avisos sin leer, la GPU ya va a encontrar la posición nueva.
-    const idx = pointer.avail.idx;
-    if (idx -% pointer.done() == 2) return;
-    // Mover solo vale cuando la GPU ya ha leído la orden que le dio forma.
-    pointer_command.kind = if (pointer.done() == 0) 0x300 else 0x301;
-    pointer_command.e = 2;
-    _ = pointer.take(idx, 2);
-    pointer.publish(idx +% 1);
+/// Lleva el puntero a `at`. Hay una orden como mucho y no se toca hasta que la GPU la
+/// devuelve. Si aún no lo ha hecho se le pide que avise: el bucle principal volverá a
+/// pasar por aquí y saldrá la última posición, aunque el ratón ya no se mueva.
+pub fn movePointer(at: [2]i32) void {
+    const o = &pointer_command;
+    if (@as(u64, @bitCast(at)) == @as(u64, @bitCast([2]i32{ o.b, o.c }))) return;
+    const quiet = @as(*volatile u16, &pointer.avail.flags);
+    if (pointer.done() != pointer.avail.idx) {
+        quiet.* = 0;
+        hw.barrier();
+        if (pointer.done() != pointer.avail.idx) return; // si no, ha terminado sin avisar
+    }
+    quiet.* = 1;
+    o.kind = if (o.kind == 0) 0x300 else 0x301; // la primera le da forma
+    o.b = at[0];
+    o.c = at[1];
+    o.e = 2;
+    pointer.publish(pointer.avail.idx +% 1);
     pointer.kick(dev, 1);
 }
 

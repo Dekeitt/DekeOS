@@ -894,9 +894,16 @@ class Disorder(Case):
         m = self.boot_with(gpu=path)
         m.screen = gpu.picture
         m.wait_serial(b"D")
-        for i in range(150):  # el puntero tiene su cola, con dos órdenes como mucho
-            m.move(i * 2, i)
-            time.sleep(0.001)
+        r = random.Random(16)
+        for _ in range(12):  # el ratón se para de golpe y el puntero acaba donde él
+            for _ in range(12):
+                x, y = r.randrange(320), r.randrange(240)
+                m.move(x, y)
+                time.sleep(0.001)
+            deadline = time.monotonic() + 5
+            while gpu.pointer != (x, y):
+                self.assertLess(time.monotonic(), deadline, (gpu.pointer, (x, y)))
+                time.sleep(0.005)
         saved = self.work_out(m)
         self.wait_label(m, self.reference_label())
         seen = m.settled(0.2)
@@ -929,6 +936,53 @@ class Disorder(Case):
         self.assertEqual(keyboard.errors, [])
         self.assertGreater(keyboard.disordered, 100)
         self.assertEqual(m.serial, b"D")
+
+    def test_both_pending(self):
+        """Teclado y ratón entregan antes de que el sistema despierte. VirtIO no dice cuál fue
+        antes: se atiende siempre primero el mismo, cada uno en su orden y sin perder nada."""
+        seen = set()
+        for first in ("keyboard", "mouse"):  # quién entrega y avisa primero no cambia nada
+            self.image.write_bytes(disk.new(b""))
+            paths = {name: str(self.work / (name + first)) for name in ("keyboard", "mouse")}
+            inputs = {name: devices.Keyboard(path, seed=5) for name, path in paths.items()}
+            m = self.boot_with(**paths)
+            m.own = False  # preguntar a QEMU por estas colas las desconectaría
+            m.wait_serial(b"D")
+            m.settled(0.2)
+            both = sorted(inputs.values(), key=lambda d: d is not inputs[first])
+            for d in both:
+                d.quiet = True
+            point = lambda x, y: [(3, 0, -(-x * 32768 // 320)), (3, 1, -(-y * 32768 // 240))]
+            work = {
+                "keyboard": [e for code in (30, 48, 46) for e in ((1, code, 1), (1, code, 0))],  # abc
+                # Arrastra la nota, la suelta y pulsa en la calculadora. Las teclas van a la
+                # nota: el teclado, que es el primer dispositivo, se atiende antes.
+                "mouse": [*point(60, 27), (1, 0x110, 1), *point(80, 47), (1, 0x110, 0),
+                          *point(230, 27), (1, 0x110, 1), (1, 0x110, 0), *point(150, 150)],
+            }
+            for name in sorted(work, key=lambda n: n != first):
+                inputs[name].send(*work[name])
+            deadline = time.monotonic() + 5
+            while any(d.pending for d in both):
+                self.assertLess(time.monotonic(), deadline, [(d.pending, d.errors, d.free) for d in both])
+                time.sleep(0.005)
+            both[0].notify()
+            time.sleep(0.05)
+            for d in both:
+                d.quiet = False
+                d.notify()
+            inputs["keyboard"].press(60)  # F2
+            deadline = time.monotonic() + 10
+            while disk.read(self.disk(), 0) != b"abc":
+                self.assertLess(time.monotonic(), deadline, disk.read(self.disk(), 0))
+                time.sleep(0.02)
+            self.assertEqual([d.errors for d in both], [[], []])
+            state = fields(self.disk())
+            self.assertEqual(state["order"][2], 1)  # la calculadora, delante
+            seen.add(str(state["windows"]))
+            seen.add(m.settled(0.2))
+            m.stop()
+        self.assertEqual(len(seen), 2, seen)  # las mismas ventanas y la misma pantalla
 
 
 class SlowDisk(Case):
@@ -967,6 +1021,27 @@ class SlowDisk(Case):
         self.assertEqual(disk.read(image, 0), b"axy" + disk.WELCOME)
         self.assertEqual(fields(image)["entry"], 78)
         self.same_after_reset(m)
+
+    def test_full_queue(self):
+        """Con la cola común llena, lo demás espera en la de cada dispositivo: no se pierde ni
+        una tecla ni el botón que se suelta."""
+        m = self.stalled()
+        m.type("bcdefghijklmnop")  # con F2, los 32 sucesos que caben
+        self.still(m)
+        for name in "qrstuvw":
+            for down in (True, False):
+                m.qmp("input-send-event", events=[{"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": name}}}])
+        at = lambda x, y: [{"type": "abs", "data": {"axis": "x", "value": -(-x * 32768 // WIDTH)}},
+                           {"type": "abs", "data": {"axis": "y", "value": -(-y * 32768 // HEIGHT)}}]
+        for events in (at(230, 27), [True], [False], at(150, 150)):
+            m.qmp("input-send-event", events=events if len(events) == 2 else
+                  [{"type": "btn", "data": {"button": "left", "down": events[0]}}])
+        self.assertEqual(disk.read(self.disk(), 0), disk.WELCOME)
+        m.drain()
+        image = self.saved(m)
+        self.assertEqual(disk.read(image, 0), b"abcdefghijklmnopqrstuvw" + disk.WELCOME)
+        self.assertEqual(fields(image)["order"][2], 1)
+        self.assertEqual(fields(image)["windows"], [(10, 23), (187, 23), (187, 133)])
 
 
 class Durability(Case):
